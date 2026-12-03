@@ -26,10 +26,10 @@ $env:JAVA_HOME="$env:USERPROFILE\.frost-toolchain\jdk17"
    - formularz podatkowy (dla osób spoza USA: **W-8BEN**).
    Zgłoszenie jest sprawdzane ręcznie, zwykle kilka dni. GitHub nie pobiera prowizji od sponsorowania kont osobistych.
 3. Na stronie profilu sponsora dodaj krótki opis („Tworzę Frosta, darmową przeglądarkę bez reklam…”) i progi, np. 1 $, 3 $, 5 $ miesięcznie oraz dowolną jednorazową kwotę (napiwek).
-4. Adresy są już ustawione na konto `Yukii45` w `gradle.properties`:
+4. Adresy są już ustawione na konto `Veilxz211` w `gradle.properties`:
    ```
-   frost.supportUrl=https://github.com/sponsors/Yukii45
-   frost.sourceUrl=https://github.com/Yukii45/frost
+   frost.supportUrl=https://github.com/sponsors/Veilxz211
+   frost.sourceUrl=https://github.com/Veilxz211/FrostBrowser
    ```
    oraz w `.github/FUNDING.yml` i `README.md`. Przy zmianie nazwy konta lub repozytorium popraw wszystkie trzy pliki.
 5. W **Ustawienia → O Froście** jest karta „Wesprzyj Frosta” z przyciskiem **„Zostaw napiwek na GitHubie”** i link do kodu źródłowego; ten sam przycisk jest na ostatniej stronie samouczka. Strona sponsora działa dopiero po akceptacji zgłoszenia przez GitHub (do tego czasu link prowadzi do pustej strony).

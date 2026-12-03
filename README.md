@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Yukii45/frost/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Yukii45/frost?color=2F6BFF&label=download"></a>
-  <a href="https://github.com/Yukii45/frost/actions/workflows/build.yml"><img alt="Build" src="https://github.com/Yukii45/frost/actions/workflows/build.yml/badge.svg"></a>
+  <a href="https://github.com/Veilxz211/FrostBrowser/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Veilxz211/FrostBrowser?color=2F6BFF&label=download"></a>
+  <a href="https://github.com/Veilxz211/FrostBrowser/actions/workflows/build.yml"><img alt="Build" src="https://github.com/Veilxz211/FrostBrowser/actions/workflows/build.yml/badge.svg"></a>
   <img alt="Android 8+" src="https://img.shields.io/badge/Android-8.0%2B-38BDF8">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-64748B"></a>
-  <a href="https://github.com/sponsors/Yukii45"><img alt="Sponsor" src="https://img.shields.io/badge/%E2%9D%A4-leave%20a%20tip-DB61A2"></a>
+  <a href="https://github.com/sponsors/Veilxz211"><img alt="Sponsor" src="https://img.shields.io/badge/%E2%9D%A4-leave%20a%20tip-DB61A2"></a>
 </p>
 
 **Frost** is a free Android browser built around one bar at the bottom of the screen and a handful of gestures. It runs on **Gecko**, the open engine behind Firefox, so pages get strict tracking protection and a real alternative to Chromium. The bar, the tabs and the menus are made of frosted glass, and almost every action has its own haptic feedback.
@@ -50,21 +50,21 @@ No ads, no account, no tracking by Frost itself. Everything stays on your phone.
 
 ## Download
 
-Get the APK from [Releases](https://github.com/Yukii45/frost/releases/latest).
+Get the APK from [Releases](https://github.com/Veilxz211/FrostBrowser/releases/latest).
 
 Requirements: **Android 8.0+** on a **64-bit (arm64)** phone, which covers practically every phone from the last several years.
 
 ## Support Frost
 
-Frost is made by one person in their free time. If it makes your phone a little nicer, you can [**leave a tip on GitHub Sponsors**](https://github.com/sponsors/Yukii45) ❤. The same button is in the app under *Settings → About Frost*. Bug reports and ideas in [Issues](https://github.com/Yukii45/frost/issues) help just as much.
+Frost is made by one person in their free time. If it makes your phone a little nicer, you can [**leave a tip on GitHub Sponsors**](https://github.com/sponsors/Veilxz211) ❤. The same button is in the app under *Settings → About Frost*. Bug reports and ideas in [Issues](https://github.com/Veilxz211/FrostBrowser/issues) help just as much.
 
 ## Build it yourself
 
 You need **JDK 17** and the **Android SDK** with platform **37.2** (Android Studio installs both).
 
 ```bash
-git clone https://github.com/Yukii45/frost.git
-cd frost
+git clone https://github.com/Veilxz211/FrostBrowser.git
+cd FrostBrowser
 ./gradlew assemblePlayDebug          # Windows: gradlew.bat assemblePlayDebug
 adb install app/build/outputs/apk/play/debug/app-play-debug.apk
 ```
@@ -119,6 +119,6 @@ Frost is an independent project. It is not made by or affiliated with Mozilla or
 - Pobieranie w przycisku „+” z pierścieniem postępu.
 - Interfejs w 9 językach, interaktywny samouczek.
 
-APK: [Releases](https://github.com/Yukii45/frost/releases/latest). Jeśli Frost Ci się przydaje, możesz [zostawić napiwek na GitHub Sponsors](https://github.com/sponsors/Yukii45).
+APK: [Releases](https://github.com/Veilxz211/FrostBrowser/releases/latest). Jeśli Frost Ci się przydaje, możesz [zostawić napiwek na GitHub Sponsors](https://github.com/sponsors/Veilxz211).
 
 </details>
