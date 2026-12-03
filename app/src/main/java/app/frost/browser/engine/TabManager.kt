@@ -90,6 +90,40 @@ class TabManager(
     /** Let the user pick one of several saved logins; null = none. */
     var onLoginSelectRequest: (logins: List<Autocomplete.LoginEntry>, answer: (Int?) -> Unit) -> Unit = { _, a -> a(null) }
 
+    /**
+     * A page dialog waiting for an answer: a <select> list, alert/confirm/prompt, a date or colour
+     * picker, "leave this page?", an HTTP login or a share request. The UI shows it while its tab
+     * is in front and answers through [answerPrompt]. Without this Gecko gets no answer and the
+     * page silently gives up (dropdowns never open).
+     */
+    class PagePrompt(val tabId: String, val prompt: GeckoSession.PromptDelegate.BasePrompt) {
+        internal val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        internal var answered = false
+    }
+
+    var pagePrompt by mutableStateOf<PagePrompt?>(null)
+        private set
+
+    fun answerPrompt(response: GeckoSession.PromptDelegate.PromptResponse) {
+        val pp = pagePrompt ?: return
+        pagePrompt = null
+        if (!pp.answered) { pp.answered = true; pp.result.complete(response) }
+    }
+
+    private fun ask(tab: Tab, prompt: GeckoSession.PromptDelegate.BasePrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        // one at a time: a newer dialog replaces an unanswered older one
+        pagePrompt?.let { old -> answerPrompt(old.prompt.dismiss()) }
+        val pp = PagePrompt(tab.id, prompt)
+        // the page can take its own dialog back (e.g. a <select> removed by script)
+        prompt.delegate = object : GeckoSession.PromptDelegate.PromptInstanceDelegate {
+            override fun onPromptDismiss(p: GeckoSession.PromptDelegate.BasePrompt) {
+                if (pagePrompt === pp) pagePrompt = null
+            }
+        }
+        pagePrompt = pp
+        return pp.result
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** URLs the user typed or picked, so history records them as "typed" visits. */
@@ -380,6 +414,18 @@ class TabManager(
                 }
                 return result
             }
+
+            // page dialogs: all shown by PagePromptHost in the UI
+            override fun onChoicePrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.ChoicePrompt) = ask(tab, prompt)
+            override fun onAlertPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.AlertPrompt) = ask(tab, prompt)
+            override fun onButtonPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.ButtonPrompt) = ask(tab, prompt)
+            override fun onTextPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.TextPrompt) = ask(tab, prompt)
+            override fun onDateTimePrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.DateTimePrompt) = ask(tab, prompt)
+            override fun onColorPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.ColorPrompt) = ask(tab, prompt)
+            override fun onAuthPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.AuthPrompt) = ask(tab, prompt)
+            override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.BeforeUnloadPrompt) = ask(tab, prompt)
+            override fun onRepostConfirmPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.RepostConfirmPrompt) = ask(tab, prompt)
+            override fun onSharePrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.SharePrompt) = ask(tab, prompt)
 
             override fun onLoginSelect(
                 session: GeckoSession,

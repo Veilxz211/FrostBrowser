@@ -776,6 +776,24 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             }
         }
 
+        // dialogs the page asked for (<select>, alert, date picker…), only for the tab in front
+        val pagePrompt = tabs.pagePrompt?.takeIf { it.tabId == selected?.id }
+        var shownPrompt by remember { mutableStateOf<app.frost.browser.engine.TabManager.PagePrompt?>(null) }
+        if (pagePrompt != null) shownPrompt = pagePrompt
+        BackHandler(enabled = pagePrompt != null) { pagePrompt?.let { tabs.answerPrompt(it.prompt.dismiss()) } }
+        AnimatedVisibility(
+            visible = pagePrompt != null,
+            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 3 },
+            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 3 },
+        ) {
+            // keep drawing the last one while it slides away, but only the live one may answer
+            shownPrompt?.let { pp ->
+                androidx.compose.runtime.key(pp) {
+                    PagePromptHost(pp, pageHaze) { response -> if (tabs.pagePrompt === pp) tabs.answerPrompt(response) }
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = summary != null,
             enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 3 } +
