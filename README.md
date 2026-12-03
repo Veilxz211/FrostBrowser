@@ -7,6 +7,7 @@
   <a href="https://github.com/Veilxz211/FrostBrowser/actions/workflows/build.yml"><img alt="Build" src="https://github.com/Veilxz211/FrostBrowser/actions/workflows/build.yml/badge.svg"></a>
   <img alt="Android 8+" src="https://img.shields.io/badge/Android-8.0%2B-38BDF8">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-64748B"></a>
+  <a href="https://claude.com/claude-code"><img alt="Built with Claude Code" src="https://img.shields.io/badge/built%20with-Claude%20Code-D97757"></a>
   <a href="https://github.com/sponsors/Veilxz211"><img alt="Sponsor" src="https://img.shields.io/badge/%E2%9D%A4-leave%20a%20tip-DB61A2"></a>
 </p>
 
@@ -98,6 +99,10 @@ Every string is written in Polish and wrapped in `tr("…")`. Translations live 
 
 Frost has no servers and collects nothing. Pages, history, passwords and settings stay on the phone. Search suggestions come from the search engine you pick, and summaries go to the AI provider you configure, only when you ask. Full policy: [docs/polityka-prywatnosci.md](docs/polityka-prywatnosci.md) (Polish and English).
 
+## Made with Claude Code
+
+Frost was built with [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant. I came up with the idea, the look and the gestures, and tested every version on my phone. Claude Code wrote the code, from the GeckoView engine setup to the animations and the haptics.
+
 ## Licence
 
 Frost's own code is under the [MIT licence](LICENSE). It bundles GeckoView and other Mozilla components under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/); see *Settings → About Frost → Open-source licences* for the full list.
@@ -118,6 +123,8 @@ Frost is an independent project. It is not made by or affiliated with Mozilla or
 - Karty prywatne w drugiej talii (przeciągnij w dół w przełączniku).
 - Pobieranie w przycisku „+” z pierścieniem postępu.
 - Interfejs w 9 językach, interaktywny samouczek.
+
+Frosta zrobiłem z pomocą [Claude Code](https://claude.com/claude-code), asystenta programowania AI od Anthropic. Pomysł, wygląd i gesty są moje, każdą wersję testowałem na telefonie, a kod napisał Claude Code.
 
 APK: [Releases](https://github.com/Veilxz211/FrostBrowser/releases/latest). Jeśli Frost Ci się przydaje, możesz [zostawić napiwek na GitHub Sponsors](https://github.com/sponsors/Veilxz211).
 
