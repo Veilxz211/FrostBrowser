@@ -11,9 +11,17 @@
   <a href="https://github.com/sponsors/Veilxz211"><img alt="Sponsor" src="https://img.shields.io/badge/%E2%9D%A4-leave%20a%20tip-DB61A2"></a>
 </p>
 
-**Frost** is a free Android browser built around one bar at the bottom of the screen and a handful of gestures. It runs on **Gecko**, the open engine behind Firefox, so pages get strict tracking protection and a real alternative to Chromium. The bar, the tabs and the menus are made of frosted glass, and almost every action has its own haptic feedback.
+**Frost** is a free Android browser built around one bar at the bottom of the screen and a handful of gestures. The bar, the tabs and the menus are made of frosted glass, and almost every action has its own haptic feedback.
+
+Frost is its own app, not a version of Firefox. Under the hood it renders pages with **Gecko**, Mozilla's open-source engine, so you get strict tracking protection and an alternative to Chromium. You don't need a Firefox account or any other account.
 
 No ads, no account, no tracking by Frost itself. Everything stays on your phone.
+
+## Why Frost?
+
+I loved Arc Search. When it was announced that it was going away, I didn't want to give up the way it felt: one bar, quick gestures, nothing in the way. So I decided to build my own browser, and Frost is the result.
+
+It's still young and not fully polished. Some things will be rough around the edges. With feedback from the community I want to keep making it better, one release at a time. If you like where it's going, [a small tip on GitHub Sponsors](https://github.com/sponsors/Veilxz211) ❤ helps me spend more time on it. And [bug reports and ideas](https://github.com/Veilxz211/FrostBrowser/issues/new/choose) help just as much.
 
 <p align="center">
   <img src="docs/screenshots/showcase.png" alt="Start screen, the + menu and the private deck" width="100%">
@@ -57,7 +65,7 @@ Requirements: **Android 8.0+** on a **64-bit (arm64)** phone, which covers pract
 
 ## Support Frost
 
-Frost is made by one person in their free time. If it makes your phone a little nicer, you can [**leave a tip on GitHub Sponsors**](https://github.com/sponsors/Veilxz211) ❤. The same button is in the app under *Settings → About Frost*. Bug reports and ideas in [Issues](https://github.com/Veilxz211/FrostBrowser/issues) help just as much.
+Frost is made by one person in their free time. Every tip means more time for fixes and new features, so if Frost makes your phone a little nicer, you can [**leave a tip on GitHub Sponsors**](https://github.com/sponsors/Veilxz211) ❤. The same button is in the app under *Settings → About Frost*. Bug reports and ideas in [Issues](https://github.com/Veilxz211/FrostBrowser/issues) help just as much.
 
 ## Build it yourself
 
@@ -114,7 +122,9 @@ Frost is an independent project. It is not made by or affiliated with Mozilla or
 <details>
 <summary><b>Po polsku</b></summary>
 
-**Frost** to darmowa przeglądarka na Androida z jednym paskiem na dole ekranu i gestami zamiast przycisków. Działa na silniku **Gecko** (ten sam co w Firefoksie), ze ścisłą ochroną przed śledzeniem, ma „mrożone szkło” i dużo haptyki. Bez reklam, bez konta, wszystko zostaje w telefonie.
+**Frost** to darmowa przeglądarka na Androida z jednym paskiem na dole ekranu i gestami zamiast przycisków. Ma „mrożone szkło” i dużo haptyki. To osobna aplikacja, a nie odmiana Firefoksa. Strony wyświetla otwarty silnik **Gecko** od Mozilli, dzięki czemu ma ścisłą ochronę przed śledzeniem. Nie potrzebuje konta Firefox ani żadnego innego. Bez reklam, wszystko zostaje w telefonie.
+
+**Dlaczego Frost?** Uwielbiałem Arc Search. Kiedy ogłoszono, że znika, nie chciałem rezygnować z tego, jak się go używało: jeden pasek, szybkie gesty, nic nie przeszkadza. Postanowiłem więc zrobić własną przeglądarkę i tak powstał Frost. Nie jest jeszcze w pełni dopracowany, ale z pomocą społeczności chcę go dalej rozwijać, wydanie po wydaniu. Jeśli podoba Ci się ten kierunek, [napiwek na GitHub Sponsors](https://github.com/sponsors/Veilxz211) ❤ pozwoli mi poświęcić mu więcej czasu. Tak samo pomagają [zgłoszenia błędów i pomysły](https://github.com/Veilxz211/FrostBrowser/issues/new/choose).
 
 - Pasek w lewo/prawo: poprzednia/następna karta. Naciągnij pasek w górę i puść: karty.
 - Stuknij „+”: nowa karta. Przeciągnij od „+” w górę: menu jak korbka.
@@ -126,6 +136,6 @@ Frost is an independent project. It is not made by or affiliated with Mozilla or
 
 Frosta zrobiłem z pomocą [Claude Code](https://claude.com/claude-code), asystenta programowania AI od Anthropic. Pomysł, wygląd i gesty są moje, każdą wersję testowałem na telefonie, a kod napisał Claude Code.
 
-APK: [Releases](https://github.com/Veilxz211/FrostBrowser/releases/latest). Jeśli Frost Ci się przydaje, możesz [zostawić napiwek na GitHub Sponsors](https://github.com/sponsors/Veilxz211).
+APK: [Releases](https://github.com/Veilxz211/FrostBrowser/releases/latest).
 
 </details>
