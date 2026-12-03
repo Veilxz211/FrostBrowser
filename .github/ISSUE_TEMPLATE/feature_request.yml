@@ -1,14 +1,81 @@
-name: Idea
-description: Suggest a feature or a better gesture
-labels: [enhancement]
+name: ✨ Feature request
+description: Suggest a new feature, a better gesture or an improvement
+title: "[Idea] "
+labels: [enhancement, needs triage]
 body:
-  - type: textarea
-    id: idea
+  - type: markdown
     attributes:
-      label: What would you like Frost to do?
+      value: |
+        Got an idea for Frost? Great! 💡
+        You can write in **English or Polish** (*możesz pisać po polsku*).
+        Frost aims to stay simple and gesture-first, so ideas that remove steps are especially welcome.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the [existing issues](https://github.com/Veilxz211/FrostBrowser/issues?q=is%3Aissue) and this hasn't been suggested yet
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: Describe the situation where you miss this. Why is it annoying or slow today?
+      placeholder: I often want to send a page to my computer, but I have to copy the link and open another app.
     validations:
       required: true
+
   - type: textarea
-    id: why
+    id: proposal
     attributes:
-      label: Why does it matter to you?
+      label: How would you like it to work?
+      description: Describe the feature from your point of view. Which gesture, button or screen? What happens step by step?
+      placeholder: Hold the link bar → "Send to computer" → pick a device.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Frost?
+      options:
+        - Bottom bar and gestures
+        - + button and its menu
+        - Tab switcher / private tabs
+        - Web pages and reading
+        - Search and address bar
+        - Downloads and files
+        - AI summaries
+        - Favourites, history, passwords
+        - Privacy and tracking protection
+        - Settings
+        - Look and animations
+        - Translations / a new language
+        - Something else
+    validations:
+      required: true
+
+  - type: dropdown
+    id: importance
+    attributes:
+      label: How important is it for you?
+      options:
+        - Nice to have
+        - I would use it every day
+        - I can't use Frost as my main browser without it
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+      description: Other ways to solve it, or how another browser does it.
+
+  - type: textarea
+    id: mockups
+    attributes:
+      label: Sketches, mockups or examples
+      description: A quick drawing, screenshot or video helps a lot. Drag the files into this box.

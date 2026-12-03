@@ -1,38 +1,146 @@
-name: Bug report
-description: Something in Frost doesn't work as it should
-labels: [bug]
+name: 🐞 Bug report
+description: Something in Frost crashes, looks wrong or doesn't work as it should
+title: "[Bug] "
+labels: [bug, needs triage]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! 🙏
+        You can write in **English or Polish** (*możesz pisać po polsku*).
+        Please hide anything personal (accounts, addresses, open tabs) in screenshots and recordings.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the [existing issues](https://github.com/Veilxz211/FrostBrowser/issues?q=is%3Aissue) and this hasn't been reported yet
+          required: true
+        - label: I'm using the [latest release](https://github.com/Veilxz211/FrostBrowser/releases/latest) of Frost
+          required: false
+
   - type: textarea
     id: what
     attributes:
       label: What happened?
-      description: What did you do, what did you expect, and what happened instead?
+      description: A short, clear description of the problem.
+      placeholder: When I pull the bar up, the tab switcher opens but the cards are empty.
     validations:
       required: true
+
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
+      description: The exact steps that make the bug happen. The more precise, the faster it gets fixed.
       placeholder: |
-        1. Open a page…
-        2. Swipe…
+        1. Open wikipedia.org
+        2. Scroll down until the bar tucks into +
+        3. Swipe left from +
+        4. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Frost?
+      options:
+        - Bottom bar and gestures
+        - + button and its menu
+        - Tab switcher / private tabs
+        - Loading or displaying web pages
+        - Search and address bar
+        - Downloads and file uploads
+        - AI summaries
+        - Favourites, history, passwords
+        - Settings
+        - Tutorial
+        - Translations / text in the app
+        - Opening links in other apps
+        - Crash or freeze
+        - Something else
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Often
+        - Sometimes
+        - Only once so far
+    validations:
+      required: true
+
+  - type: input
+    id: url
+    attributes:
+      label: Website (if it's about a specific page)
+      description: Only public pages, please. No links with personal tokens or logins.
+      placeholder: https://example.com
+
   - type: input
     id: version
     attributes:
       label: Frost version
-      description: Settings → About Frost
+      description: Settings → About Frost, or the name of the APK you installed.
       placeholder: "0.12.0"
     validations:
       required: true
+
   - type: input
     id: device
     attributes:
-      label: Phone and Android version
-      placeholder: "Pixel 8, Android 16"
+      label: Phone model
+      placeholder: Samsung Galaxy S24, Pixel 8, Xiaomi 14…
     validations:
       required: true
+
+  - type: dropdown
+    id: android
+    attributes:
+      label: Android version
+      options:
+        - Android 16 or newer
+        - Android 15
+        - Android 14
+        - Android 13
+        - Android 12
+        - Android 11
+        - Android 10
+        - Android 8 or 9
+        - I don't know
+    validations:
+      required: true
+
   - type: textarea
     id: media
     attributes:
       label: Screenshots or a screen recording
-      description: A short recording helps a lot with gesture and animation bugs. Please hide anything personal.
+      description: |
+        For gestures and animations a short recording helps the most. Drag the files into this box.
+        Hide anything personal before uploading.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional, for advanced users)
+      description: Output of `adb logcat` around the moment of the bug. It will be formatted as code automatically.
+      render: shell
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Did it start after an update? Does it also happen in a private tab?
