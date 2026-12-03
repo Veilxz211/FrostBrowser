@@ -28,27 +28,6 @@ android {
         buildConfigField("String", "PRIVACY_URL", "\"${providers.gradleProperty("frost.privacyUrl").getOrElse("")}\"")
     }
 
-    // Two editions from one code base:
-    //  - play: the public one (GitHub, Google Play, F-Droid); no Firefox account,
-    //    bookmarks/history/passwords stay on the phone
-    //  - personal: own builds that sync through a Firefox account. Its OAuth client ID is not in
-    //    this repository: put frost.personalFxaClientId=… into local.properties (never committed).
-    //    Without it the personal build behaves exactly like play.
-    val localProps = Properties().apply {
-        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-    }
-    flavorDimensions += "edition"
-    productFlavors {
-        create("personal") {
-            dimension = "edition"
-            buildConfigField("String", "FXA_CLIENT_ID", "\"${localProps.getProperty("frost.personalFxaClientId", "")}\"")
-        }
-        create("play") {
-            dimension = "edition"
-            buildConfigField("String", "FXA_CLIENT_ID", "\"${providers.gradleProperty("frost.fxaClientId").getOrElse("")}\"")
-        }
-    }
-
     // Release signing: keystore.properties next to this project (never commit it), e.g.
     //   storeFile=C:/Users/you/frost-release.jks
     //   storePassword=…  keyAlias=frost  keyPassword=…
@@ -63,12 +42,36 @@ android {
         }
     }
 
+    // Two editions from one code base:
+    //  - play: the public one (GitHub, Google Play, F-Droid); no Firefox account,
+    //    bookmarks/history/passwords stay on the phone
+    //  - personal: own builds that sync through a Firefox account. Its OAuth client ID is not in
+    //    this repository: put frost.personalFxaClientId=… into local.properties (never committed).
+    //    Without it the personal build behaves exactly like play.
+    val localProps = Properties().apply {
+        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    flavorDimensions += "edition"
+    productFlavors {
+        create("personal") {
+            dimension = "edition"
+            // stays on the debug key, so it keeps updating the copy already on the phone
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("String", "FXA_CLIENT_ID", "\"${localProps.getProperty("frost.personalFxaClientId", "")}\"")
+        }
+        create("play") {
+            dimension = "edition"
+            // public releases: own key from keystore.properties (debug key when it is missing, e.g. CI)
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            buildConfigField("String", "FXA_CLIENT_ID", "\"${providers.gradleProperty("frost.fxaClientId").getOrElse("")}\"")
+        }
+    }
+
     buildTypes {
         release {
             // R8 stays off: the AI SDK (Jackson + Kotlin reflection) and Mozilla's Rust bridges
             // break under shrinking, and the engine is ~95% of the size anyway.
             isMinifyEnabled = false
-            signingConfig = if (keystoreFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
