@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Frost mark: an ice crystal – hexagon ring with an icy, see-through face and a
+     dot at its heart. Sits well inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- icy face -->
+    <path android:fillColor="#38FFFFFF"
+        android:pathData="M54,35 L70.45,44.5 L70.45,63.5 L54,73 L37.55,63.5 L37.55,44.5 Z" />
+    <!-- ring -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineJoin="round"
+        android:pathData="M54,35 L70.45,44.5 L70.45,63.5 L54,73 L37.55,63.5 L37.55,44.5 Z" />
+    <!-- heart -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,49 A5,5 0 1 1 54,59 A5,5 0 1 1 54,49 Z" />
+</vector>

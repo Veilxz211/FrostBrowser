@@ -1,0 +1,23 @@
+{
+  "manifest_version": 2,
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "fxa@frost.browser"
+    }
+  },
+  "name": "Frost – Firefox Accounts WebChannel",
+  "version": "1.0",
+  "content_scripts": [
+    {
+      "matches": ["https://accounts.firefox.com/*"],
+      "js": ["fxawebchannel.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": [
+    "mozillaAddons",
+    "geckoViewAddons",
+    "nativeMessaging",
+    "nativeMessagingFromContent"
+  ]
+}

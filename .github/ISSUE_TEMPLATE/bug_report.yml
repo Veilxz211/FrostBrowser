@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in Frost doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a page…
+        2. Swipe…
+  - type: input
+    id: version
+    attributes:
+      label: Frost version
+      description: Settings → About Frost
+      placeholder: "0.12.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      placeholder: "Pixel 8, Android 16"
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or a screen recording
+      description: A short recording helps a lot with gesture and animation bugs. Please hide anything personal.

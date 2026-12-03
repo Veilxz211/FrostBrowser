@@ -1,0 +1,124 @@
+<p align="center">
+  <img src="docs/brand/banner.png" alt="Frost: a gesture-first Android browser built on Gecko" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Yukii45/frost/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Yukii45/frost?color=2F6BFF&label=download"></a>
+  <a href="https://github.com/Yukii45/frost/actions/workflows/build.yml"><img alt="Build" src="https://github.com/Yukii45/frost/actions/workflows/build.yml/badge.svg"></a>
+  <img alt="Android 8+" src="https://img.shields.io/badge/Android-8.0%2B-38BDF8">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-64748B"></a>
+  <a href="https://github.com/sponsors/Yukii45"><img alt="Sponsor" src="https://img.shields.io/badge/%E2%9D%A4-leave%20a%20tip-DB61A2"></a>
+</p>
+
+**Frost** is a free Android browser built around one bar at the bottom of the screen and a handful of gestures. It runs on **Gecko**, the open engine behind Firefox, so pages get strict tracking protection and a real alternative to Chromium. The bar, the tabs and the menus are made of frosted glass, and almost every action has its own haptic feedback.
+
+No ads, no account, no tracking by Frost itself. Everything stays on your phone.
+
+<p align="center">
+  <img src="docs/screenshots/showcase.png" alt="Start screen, the + menu and the private deck" width="100%">
+</p>
+
+## Features
+
+**One bar, many gestures**
+
+| Gesture | What it does |
+|---|---|
+| Swipe the bar left / right | Previous / next tab |
+| Pull the bar up and let go | Open the tab switcher (the page morphs into its card) |
+| Tap + | New tab |
+| Drag up from + | Unroll the menu like a crank, one haptic tick per row |
+| Drag the back arrow to the right | Tuck the bar into + to read full screen; drag left from + to bring it back |
+| Pull the page down | Reload |
+| Pinch the page | Summarise it with AI |
+
+**Tabs.** A carousel of large cards: swipe a card up to close it, tap to open. Private tabs live in a second deck. Pull down to switch to it; the controls take on a violet tint.
+
+**Downloads in the + button.** While a file downloads, + turns into a download icon with a progress ring. When it finishes it flashes green; tap it to see your downloads.
+
+**Summaries.** Pinch a page, or use the address sheet, to get a short summary as it streams in. Bring your own key: Claude, or the free tiers of Groq, OpenRouter and Gemini, or any OpenAI-compatible server (Ollama, LM Studio). The key is stored only on the phone, and page text is sent only when you ask for a summary.
+
+**And also**
+- Strict Enhanced Tracking Protection (Gecko)
+- Top bar that takes its colour from the page
+- Favourites on the start screen, history and saved passwords (all on the device)
+- Opens links in the right app (YouTube, Maps…), only when you tap them
+- Desktop site, text size, forced zoom, JavaScript switch, no autoplay with sound
+- Interactive tutorial: you learn each gesture by doing it on a tiny Frost
+- 9 languages: English, Polski, Deutsch, Español, Français, Italiano, Українська, Čeština, Português
+- Can be set as the default browser
+
+## Download
+
+Get the APK from [Releases](https://github.com/Yukii45/frost/releases/latest).
+
+Requirements: **Android 8.0+** on a **64-bit (arm64)** phone, which covers practically every phone from the last several years.
+
+## Support Frost
+
+Frost is made by one person in their free time. If it makes your phone a little nicer, you can [**leave a tip on GitHub Sponsors**](https://github.com/sponsors/Yukii45) ❤. The same button is in the app under *Settings → About Frost*. Bug reports and ideas in [Issues](https://github.com/Yukii45/frost/issues) help just as much.
+
+## Build it yourself
+
+You need **JDK 17** and the **Android SDK** with platform **37.2** (Android Studio installs both).
+
+```bash
+git clone https://github.com/Yukii45/frost.git
+cd frost
+./gradlew assemblePlayDebug          # Windows: gradlew.bat assemblePlayDebug
+adb install app/build/outputs/apk/play/debug/app-play-debug.apk
+```
+
+There are two build flavours:
+
+- **play**: the public edition, the one in Releases.
+- **personal**: the same app plus Firefox Account sync. It needs an OAuth client ID from Mozilla in `local.properties` (`frost.personalFxaClientId=…`). Without it, it behaves exactly like *play*.
+
+Links shown in the app (sponsor page, source code, privacy policy) come from `gradle.properties`.
+
+### Stack
+
+Kotlin · Jetpack Compose · [GeckoView](https://firefox-source-docs.mozilla.org/mobile/android/geckoview/) 161 · [Mozilla Android Components](https://github.com/mozilla-firefox/firefox/tree/main/mobile/android/android-components) · [Haze](https://github.com/chrisbanes/haze) for the glass · AGP 9.5
+
+```
+app/src/main/java/app/frost/browser/
+  engine/     tabs and Gecko sessions, downloads, file uploads, links to apps
+  ui/         bottom bar, tab switcher, search, menus, settings, tutorial
+  ai/         page summaries (Claude + OpenAI-compatible providers)
+  sync/       Firefox Account, synced tabs, passwords (personal flavour)
+  haptics/    every vibration in one place
+  util/       preferences, favourites, translations
+```
+
+### Translations
+
+Every string is written in Polish and wrapped in `tr("…")`. Translations live in [`util/Translations.kt`](app/src/main/java/app/frost/browser/util/Translations.kt), one row per string. To fix or add a translation, edit that row and open a pull request.
+
+## Privacy
+
+Frost has no servers and collects nothing. Pages, history, passwords and settings stay on the phone. Search suggestions come from the search engine you pick, and summaries go to the AI provider you configure, only when you ask. Full policy: [docs/polityka-prywatnosci.md](docs/polityka-prywatnosci.md) (Polish and English).
+
+## Licence
+
+Frost's own code is under the [MIT licence](LICENSE). It bundles GeckoView and other Mozilla components under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/); see *Settings → About Frost → Open-source licences* for the full list.
+
+Frost is an independent project. It is not made by or affiliated with Mozilla or The Browser Company. Firefox is a trademark of the Mozilla Foundation. The gestures were inspired by Arc Search.
+
+---
+
+<details>
+<summary><b>Po polsku</b></summary>
+
+**Frost** to darmowa przeglądarka na Androida z jednym paskiem na dole ekranu i gestami zamiast przycisków. Działa na silniku **Gecko** (ten sam co w Firefoksie), ze ścisłą ochroną przed śledzeniem, ma „mrożone szkło” i dużo haptyki. Bez reklam, bez konta, wszystko zostaje w telefonie.
+
+- Pasek w lewo/prawo: poprzednia/następna karta. Naciągnij pasek w górę i puść: karty.
+- Stuknij „+”: nowa karta. Przeciągnij od „+” w górę: menu jak korbka.
+- Przeciągnij strzałkę w prawo: pasek chowa się w „+”.
+- Ściśnij stronę: streszczenie przez AI (własny klucz: Claude, Groq, OpenRouter, Gemini lub dowolne API zgodne z OpenAI).
+- Karty prywatne w drugiej talii (przeciągnij w dół w przełączniku).
+- Pobieranie w przycisku „+” z pierścieniem postępu.
+- Interfejs w 9 językach, interaktywny samouczek.
+
+APK: [Releases](https://github.com/Yukii45/frost/releases/latest). Jeśli Frost Ci się przydaje, możesz [zostawić napiwek na GitHub Sponsors](https://github.com/sponsors/Yukii45).
+
+</details>

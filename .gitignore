@@ -1,0 +1,20 @@
+.gradle/
+.kotlin/
+build/
+captures/
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# signing: never commit
+keystore.properties
+*.jks
+*.keystore
+
+# built packages go to GitHub Releases, not into git
+*.apk
+*.aab
+
+# private working notes
+CLAUDE.md
