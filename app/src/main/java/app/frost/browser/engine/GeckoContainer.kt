@@ -9,17 +9,40 @@ import android.widget.FrameLayout
 import kotlin.math.abs
 import kotlin.math.max
 import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.PanZoomController
 
 /**
  * Hosts the GeckoView and *observes* touches (never steals them) to add
  * Arc-style gestures on top of the page:
- *  - pull down while the page is at the top  -> close tab
+ *  - pull down while the page is at the top  -> reload
  *  - pinch inwards (two fingers together)    -> summarize page
  */
 @SuppressLint("ViewConstructor")
 class GeckoContainer(context: Context) : FrameLayout(context) {
 
-    val geckoView = GeckoView(context).apply {
+    /**
+     * Whether the content under the finger was at its very top when the touch started,
+     * as Gecko's APZ reports it. Window scrollY alone is not enough: many sites scroll an
+     * inner container while the window stays at 0, and the pull used to fire mid-page.
+     */
+    private var contentAtTop = false
+    private var downGen = 0
+
+    val geckoView = object : GeckoView(context) {
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked != MotionEvent.ACTION_DOWN || session == null) return super.onTouchEvent(event)
+            contentAtTop = false
+            val gen = ++downGen
+            onTouchEventForDetailResult(event).accept { d ->
+                if (gen == downGen && d != null) {
+                    contentAtTop = d.handledResult() != PanZoomController.INPUT_RESULT_HANDLED_CONTENT &&
+                        (d.scrollableDirections() and PanZoomController.SCROLLABLE_FLAG_TOP) == 0 &&
+                        (d.overscrollDirections() and PanZoomController.OVERSCROLL_FLAG_VERTICAL) != 0
+                }
+            }
+            return true
+        }
+    }.apply {
         // TextureView lets the frosted-glass bar blur the page underneath it.
         setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
     }
@@ -92,7 +115,7 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> if (!multiTouch && topAtDown) {
                 val dy = ev.y - downY
                 val dx = abs(ev.x - downX)
-                if (!pulling && dy > slop && dy > dx * 1.5f) pulling = true
+                if (!pulling && dy > slop && dy > dx * 1.5f && contentAtTop) pulling = true
                 if (pulling) onPull(max(0f, dy - slop))
             }
             MotionEvent.ACTION_UP -> if (pulling) {
