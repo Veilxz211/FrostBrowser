@@ -45,6 +45,9 @@ class Tab(val id: String, url: String, title: String, lastActive: Long, val priv
     /** Last vertical scroll offset reported by Gecko (px). */
     var scrollY = 0
 
+    /** When the current page finished loading (0 while loading), for the redirect guard. */
+    var loadedAt = 0L
+
     internal var session: GeckoSession? = null
 }
 
@@ -80,6 +83,9 @@ class TabManager(
 
     /** A link went to an installed app instead of loading here. */
     var onOpenedInApp: (Tab) -> Unit = {}
+
+    /** Pop-up and redirect blocker (set by BrowserApp). */
+    var popupGuard: PopupGuard? = null
 
     /** A response the page can't show (a file): hand it to the downloader. */
     var onDownload: (org.mozilla.geckoview.WebResponse, private: Boolean) -> Unit = { _, _ -> }
@@ -268,12 +274,14 @@ class TabManager(
             override fun onPageStart(session: GeckoSession, url: String) {
                 tab.loading = true
                 tab.progress = 5
+                tab.loadedAt = 0L
                 events?.onPageStart(tab)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false
                 tab.progress = 100
+                tab.loadedAt = System.currentTimeMillis()
                 persist()
                 events?.onPageLoaded(tab)
             }
@@ -315,6 +323,12 @@ class TabManager(
                 val url = request.uri
                 val deny = GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
                 val byUser = request.hasUserGesture || url in typed
+                popupGuard?.let { g ->
+                    val verdict =
+                        if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) g.onNewWindow(tab, session, request)
+                        else if (url !in typed) g.onNavigate(tab, request, tab.loadedAt) else null
+                    if (verdict != null) return verdict
+                }
                 if (!AppLinks.isWebScheme(url)) {
                     if (!byUser && !request.isRedirect) return deny
                     return when (val r = AppLinks.openExternal(context, url)) {

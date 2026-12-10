@@ -489,6 +489,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
     // ---- page gestures (pull to close, pinch to summarize) ----
     SideEffect {
         container.isAtTop = { prefs.pullToClose && (tabs.selected?.scrollY ?: 0) <= 0 }
+        container.onTouchDown = { app.popupGuard.lastTouch = System.currentTimeMillis() }
         container.onPull = { d ->
             val f = d / pullPx
             val before = pull
@@ -761,6 +762,40 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                     .navigationBarsPadding()
                     .padding(end = 14.dp, bottom = 8.dp + 54.dp + 10.dp),
             )
+        }
+
+        // what the pop-up guard just stopped, with a way to let it through
+        val blockedNow = app.popupGuard.blocked?.takeIf { it.tabId == selected?.id && !showSwitcher && search == null }
+        var shownBlocked by remember { mutableStateOf<app.frost.browser.engine.PopupGuard.Blocked?>(null) }
+        if (blockedNow != null) shownBlocked = blockedNow
+        LaunchedEffect(blockedNow) {
+            if (blockedNow != null) { kotlinx.coroutines.delay(7000); if (app.popupGuard.blocked === blockedNow) app.popupGuard.dismiss() }
+        }
+        AnimatedVisibility(
+            visible = blockedNow != null,
+            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
+            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp + 54.dp + 12.dp),
+        ) {
+            shownBlocked?.let { b ->
+                BlockedChip(
+                    b, pageHaze,
+                    onOpen = {
+                        haptics.confirm()
+                        app.popupGuard.dismiss()
+                        val t = tabs.tabs.firstOrNull { it.id == b.tabId }
+                        if (b.redirect && t != null) tabs.load(t, b.url) else tabs.open(b.url, private = t?.private == true)
+                    },
+                    onAllowSite = {
+                        haptics.confirm()
+                        app.popupGuard.dismiss()
+                        if (b.site.isNotEmpty()) prefs.allowPopups(b.site, true)
+                        val t = tabs.tabs.firstOrNull { it.id == b.tabId }
+                        if (b.redirect && t != null) tabs.load(t, b.url) else tabs.open(b.url, private = t?.private == true)
+                    },
+                    onDismiss = { haptics.dismiss(); app.popupGuard.dismiss() },
+                )
+            }
         }
 
         AnimatedVisibility(

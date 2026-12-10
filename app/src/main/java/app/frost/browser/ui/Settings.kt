@@ -46,6 +46,8 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.GppGood
+import app.frost.browser.engine.AdBlock
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Vibration
@@ -276,6 +278,48 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Toggle(tr("Otwieraj linki w aplikacjach"), tr("Np. YouTube czy Spotify, jeśli są zainstalowane"), prefs.openLinksInApps) { prefs.openLinksInApps = it }
                     Toggle(tr("Blokuj autoodtwarzanie z dźwiękiem"), tr("Filmy z dźwiękiem ruszą dopiero po stuknięciu"), prefs.blockAutoplay) { prefs.blockAutoplay = it }
                     Toggle(tr("JavaScript"), tr("Wyłączenie psuje wiele stron, ale bywa szybsze"), prefs.javaScript) { prefs.javaScript = it; changed() }
+                }
+            }
+
+            // ------------------------------------------------ blocking
+            item { Section(tr("Reklamy i wyskakujące okna"), Icons.Rounded.GppGood, 0xFFEF4444) }
+            item {
+                LaunchedEffect(Unit) { app.adBlock.retry() }
+                Card {
+                    val status = when (app.adBlock.status) {
+                        AdBlock.Status.Active -> tr("uBlock Origin działa")
+                        AdBlock.Status.Installing -> tr("Pobieram uBlock Origin…")
+                        AdBlock.Status.Failed -> tr("Nie udało się pobrać uBlock Origin, spróbuję ponownie")
+                        AdBlock.Status.Off -> tr("Wyłączone")
+                    }
+                    Toggle(tr("Blokuj reklamy"), status, prefs.blockAds) { prefs.blockAds = it; app.adBlock.apply() }
+                    Toggle(
+                        tr("Blokuj wyskakujące okna i przekierowania"),
+                        tr("Okna i linki, które naprawdę stukniesz, otwierają się normalnie"),
+                        prefs.blockPopups,
+                    ) { prefs.blockPopups = it }
+                    val options = app.adBlock.optionsUrl
+                    if (prefs.blockAds && options != null && app.adBlock.status == AdBlock.Status.Active) {
+                        Spacer(Modifier.height(8.dp))
+                        PrimaryButton(tr("Filtry i wyjątki uBlock Origin")) { app.tabs.open(options); onDismiss() }
+                    }
+                    val sites = prefs.popupSites
+                    if (sites.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Label(tr("Strony, które mogą otwierać okna"))
+                        sites.forEach { site ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(site, color = p.content, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    tr("Usuń"), color = p.danger, fontSize = 13.sp,
+                                    modifier = Modifier.bouncyClick { prefs.allowPopups(site, false) }.padding(6.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

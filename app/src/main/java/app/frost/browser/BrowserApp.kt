@@ -26,6 +26,8 @@ class BrowserApp : Application() {
     val webChannel by lazy { WebChannel(sync) }
     val downloads by lazy { app.frost.browser.engine.Downloads(this) }
     val favorites by lazy { app.frost.browser.util.Favorites(this) }
+    val adBlock by lazy { app.frost.browser.engine.AdBlock(prefs) }
+    val popupGuard by lazy { app.frost.browser.engine.PopupGuard(prefs) }
 
     // Created lazily: Gecko content processes also run Application.onCreate,
     // and only the main process may own the runtime.
@@ -51,13 +53,19 @@ class BrowserApp : Application() {
             .build()
         GeckoRuntime.create(this, settings).also {
             if (sync.available) webChannel.install(it)
+            popupGuard.install(it)
+            adBlock.start(it)
             it.autocompleteStorageDelegate = PasswordStorageDelegate(sync.logins) { prefs.savePasswords }
         }
     }
 
     val tabs: TabManager by lazy {
         TabManager(this, runtime, prefs).also { tm ->
-            tm.onSessionCreated = { if (sync.available) webChannel.attach(it) }
+            tm.onSessionCreated = {
+                if (sync.available) webChannel.attach(it)
+                popupGuard.attach(it)
+            }
+            tm.popupGuard = popupGuard
             tm.onVisit = { url, typed -> if (prefs.recordHistory) sync.recordVisit(url, typed) }
             tm.onTitle = { url, title -> if (prefs.recordHistory) sync.recordTitle(url, title) }
             tm.isVisited = { urls -> sync.history.getVisited(urls) }

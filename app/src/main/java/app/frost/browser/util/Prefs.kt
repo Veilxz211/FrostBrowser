@@ -141,6 +141,17 @@ class Prefs(context: Context) {
     var blockAutoplay by bool("block_autoplay", true)
     var openLinksInApps by bool("open_links_in_apps", true)
 
+    // ---- blocking ----
+    var blockAds by bool("block_ads", true)
+    var blockPopups by bool("block_popups", true)
+    var adBlockChecked by Pref({ sp.getLong("adblock_checked", 0L) }, { putLong("adblock_checked", it) })
+    /** Sites (registrable domains) allowed to open pop-ups and redirect, one per line. */
+    private var popupSitesRaw by string("popup_sites", "")
+    val popupSites: Set<String> get() = popupSitesRaw.split('\n').filter { it.isNotBlank() }.toSet()
+    fun allowPopups(site: String, allow: Boolean) {
+        popupSitesRaw = (if (allow) popupSites + site else popupSites - site).sorted().joinToString("\n")
+    }
+
     // ---- start screen & downloads ----
     var showFavorites by bool("show_favorites", true)
     var showGreeting by bool("show_greeting", true)

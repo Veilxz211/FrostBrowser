@@ -48,6 +48,7 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
     }
 
     var isAtTop: () -> Boolean = { false }
+    var onTouchDown: () -> Unit = {}
     var onPull: (Float) -> Unit = {}
     var onPullEnd: (Float) -> Unit = {}
     var onPinch: (Float) -> Unit = {}
@@ -104,6 +105,7 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x; downY = ev.y
+                onTouchDown()
                 topAtDown = isAtTop()
                 pulling = false
                 multiTouch = false

@@ -47,6 +47,8 @@ It's still young and not fully polished. Some things will be rough around the ed
 
 **Summaries.** Pinch a page, or use the address sheet, to get a short summary as it streams in. Bring your own key: Claude, or the free tiers of Groq, OpenRouter and Gemini, or any OpenAI-compatible server (Ollama, LM Studio). The key is stored only on the phone, and page text is sent only when you ask for a summary.
 
+**Ads and pop-ups blocked.** Frost installs [uBlock Origin](https://github.com/gorhill/uBlock) from addons.mozilla.org on first start (it is not bundled) and keeps it on in private tabs too. On top of that, Frost's own guard stops pop-unders and pages that send you elsewhere on their own, while links and buttons you actually tap still open. When something is blocked, a small chip lets you open it once or always allow that site.
+
 **And also**
 - Strict Enhanced Tracking Protection (Gecko)
 - Top bar that takes its colour from the page
