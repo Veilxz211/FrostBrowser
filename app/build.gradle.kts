@@ -55,8 +55,8 @@ android {
     productFlavors {
         create("personal") {
             dimension = "edition"
-            // stays on the debug key, so it keeps updating the copy already on the phone
-            signingConfig = signingConfigs.getByName("debug")
+            // same key as play, so either edition updates the other in place (tabs and settings stay)
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             buildConfigField("String", "FXA_CLIENT_ID", "\"${localProps.getProperty("frost.personalFxaClientId", "")}\"")
         }
         create("play") {
