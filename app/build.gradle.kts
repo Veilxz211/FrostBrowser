@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "app.frost.browser"
-    // GeckoView 161 requires compileSdk 37.2; Compose 1.12 (pulled in by Haze) requires AGP 9.1+.
+    // GeckoView 161 requires compileSdk 37.2; Compose requires AGP 9.1+.
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
@@ -17,8 +17,10 @@ android {
         applicationId = "app.frost.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.13.0"
+        versionCode = 15
+        versionName = "0.14.0"
+        // -Pfrost.idSuffix=.preview builds a copy that installs next to the real Frost (own tabs and settings)
+        providers.gradleProperty("frost.idSuffix").orNull?.let { applicationIdSuffix = it }
         ndk { abiFilters += listOf("arm64-v8a") }
 
         // Links shown in Settings -> "O Froście". Set them in gradle.properties
@@ -108,7 +110,7 @@ dependencies {
     // Firefox engine (Gecko), arm64 phones
     implementation("org.mozilla.geckoview:geckoview-arm64-v8a:161.0.20261118180411")
 
-    val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
@@ -119,8 +121,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
 
-    // Frosted glass (real backdrop blur on Android 12+)
-    implementation("dev.chrisbanes.haze:haze-android:1.7.3")
+    // Frosted glass: backdrop blur (Android 12+), refraction and light on the edges (13+)
+    implementation("dev.chrisbanes.haze:haze-android:2.3.0")
+    implementation("dev.chrisbanes.haze:haze-blur-android:2.3.0")
+    implementation("dev.chrisbanes.haze:haze-glass-android:2.3.0")
 
     // Firefox Account + Sync (history, bookmarks, tabs) – shared with Zen/Firefox on the PC.
     // Versions match GeckoView 161.

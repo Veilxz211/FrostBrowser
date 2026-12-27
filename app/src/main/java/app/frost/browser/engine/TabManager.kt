@@ -48,8 +48,60 @@ class Tab(val id: String, url: String, title: String, lastActive: Long, val priv
     /** When the current page finished loading (0 while loading), for the redirect guard. */
     var loadedAt = 0L
 
+    /** The page fills the whole screen (a video, a game, a presentation). */
+    var fullscreen by mutableStateOf(false)
+    /** The fullscreen content is wider than tall: turn the phone. Null = unknown. */
+    var fullscreenWide by mutableStateOf<Boolean?>(null)
+
+    /** A page is making sound here. */
+    var playing by mutableStateOf(false)
+
+    /** The tab that opened this one (target=_blank, window.open); it gets the screen back on close. */
+    var parentId: String? = null
+
+    /** What the engine knows about the connection (certificate, host), for the site panel. */
+    var security by mutableStateOf<GeckoSession.ProgressDelegate.SecurityInformation?>(null)
+    /** Permissions the engine has on record for this page, tracking protection exception included. */
+    var permissions by mutableStateOf<List<ContentPermission>>(emptyList())
+    /** Trackers and ads the engine stopped on this page. */
+    var trackersBlocked by mutableIntStateOf(0)
+
+    /** Web app manifest of the page, if it has one (name, icon and start address for the home screen). */
+    var manifest: JSONObject? = null
+
+    /** Language of the page when the engine can translate it to the user's; null = nothing to offer. */
+    var translateFrom by mutableStateOf<String?>(null)
+    var translated by mutableStateOf(false)
+    var translating by mutableStateOf(false)
+
+    /** The page is zoomed in: pinching means zooming out, not a gesture of ours. */
+    var zoomed = false
+    internal var baseZoom = 0f
+
+    /** Back/forward history, scroll and form contents, so the tab survives a restart. */
+    internal var state: GeckoSession.SessionState? = null
+    internal var stateUrl: String? = null
+    internal var stateDirty = false
+    /** Recent crashes of the page's process: a page that keeps crashing is not reloaded for ever. */
+    internal val crashes = ArrayDeque<Long>()
+
     internal var session: GeckoSession? = null
 }
+
+/** A tab closed a moment ago, for "undo". */
+class ClosedTab internal constructor(
+    val url: String, val title: String, val index: Int, val private: Boolean, val desktop: Boolean,
+    internal val state: GeckoSession.SessionState?,
+)
+
+/** A page wants to use something that needs a yes from the user. */
+class SiteAsk(val tabId: String, val site: String, val kind: Kind, internal val answer: (Boolean) -> Unit) {
+    enum class Kind { Location, Notifications, Camera, Microphone, CameraAndMicrophone, StorageAccess, LocalNetwork, Vr }
+    internal var answered = false
+}
+
+/** What is under a long press. */
+data class PressedElement(val link: String?, val image: String?, val video: String?, val text: String?)
 
 data class ArchivedTab(val url: String, val title: String, val archivedAt: Long)
 
@@ -58,6 +110,8 @@ interface TabEvents {
     fun onScroll(tab: Tab, dy: Int, y: Int) {}
     fun onPageStart(tab: Tab) {}
     fun onPageLoaded(tab: Tab) {}
+    /** The page scrolled somewhere the bar should be visible again. */
+    fun onShowBar(tab: Tab) {}
 }
 
 class TabManager(
@@ -79,7 +133,18 @@ class TabManager(
     var isVisited: suspend (List<String>) -> List<Boolean> = { urls -> urls.map { false } }
 
     /** A page wants files (<input type="file">): show a picker, answer with file:// Uris (null/empty = cancelled). */
-    var onFileRequest: (accept: List<String>, multiple: Boolean, answer: (List<android.net.Uri>?) -> Unit) -> Unit = { _, _, a -> a(null) }
+    var onFileRequest: (request: FileRequest, answer: (List<android.net.Uri>?) -> Unit) -> Unit = { _, a -> a(null) }
+
+    class FileRequest(val accept: List<String>, val multiple: Boolean, val capture: Boolean, val folder: Boolean = false)
+
+    /** Android's own permission dialog (camera, location…): the screen shows it. */
+    var onAndroidPermissions: (permissions: Array<String>, answer: (Map<String, Boolean>) -> Unit) -> Unit = { _, a -> a(emptyMap()) }
+
+    /** Long press on a link, an image or a video. */
+    var onLongPress: (Tab, PressedElement) -> Unit = { _, _ -> }
+
+    /** Media controls and playback in the background (set by BrowserApp). */
+    var media: Media? = null
 
     /** A link went to an installed app instead of loading here. */
     var onOpenedInApp: (Tab) -> Unit = {}
@@ -107,33 +172,64 @@ class TabManager(
         internal var answered = false
     }
 
-    var pagePrompt by mutableStateOf<PagePrompt?>(null)
-        private set
+    private val pagePrompts = mutableStateListOf<PagePrompt>()
 
-    fun answerPrompt(response: GeckoSession.PromptDelegate.PromptResponse) {
-        val pp = pagePrompt ?: return
-        pagePrompt = null
+    /** The dialog the given tab is waiting on. */
+    fun promptOf(tab: Tab?): PagePrompt? = tab?.let { t -> pagePrompts.firstOrNull { it.tabId == t.id } }
+
+    fun answerPrompt(pp: PagePrompt, response: GeckoSession.PromptDelegate.PromptResponse) {
+        pagePrompts.remove(pp)
         if (!pp.answered) { pp.answered = true; pp.result.complete(response) }
     }
 
     private fun ask(tab: Tab, prompt: GeckoSession.PromptDelegate.BasePrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
-        // one at a time: a newer dialog replaces an unanswered older one
-        pagePrompt?.let { old -> answerPrompt(old.prompt.dismiss()) }
+        // one at a time per tab: a newer dialog replaces an unanswered older one
+        promptOf(tab)?.let { old -> answerPrompt(old, old.prompt.dismiss()) }
         val pp = PagePrompt(tab.id, prompt)
         // the page can take its own dialog back (e.g. a <select> removed by script)
         prompt.delegate = object : GeckoSession.PromptDelegate.PromptInstanceDelegate {
             override fun onPromptDismiss(p: GeckoSession.PromptDelegate.BasePrompt) {
-                if (pagePrompt === pp) pagePrompt = null
+                pagePrompts.remove(pp)
             }
         }
-        pagePrompt = pp
+        pagePrompts.add(pp)
         return pp.result
+    }
+
+    // ---- questions about camera, location, notifications… ----
+
+    private val siteAsks = mutableStateListOf<SiteAsk>()
+
+    fun askOf(tab: Tab?): SiteAsk? = tab?.let { t -> siteAsks.firstOrNull { it.tabId == t.id } }
+
+    fun answerAsk(a: SiteAsk, yes: Boolean) {
+        siteAsks.remove(a)
+        if (!a.answered) { a.answered = true; a.answer(yes) }
+    }
+
+    private fun askSite(tab: Tab, uri: String?, kind: SiteAsk.Kind, answer: (Boolean) -> Unit) {
+        siteAsks.add(SiteAsk(tab.id, Urls.displayHost(uri).ifEmpty { Urls.displayHost(tab.url) }, kind, answer))
+    }
+
+    /** Questions of a tab that is gone or moved to another page are answered "no". */
+    private fun dropQuestions(tab: Tab, prompts: Boolean) {
+        siteAsks.filter { it.tabId == tab.id }.forEach { answerAsk(it, false) }
+        if (prompts) promptOf(tab)?.let { answerPrompt(it, it.prompt.dismiss()) }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** URLs the user typed or picked, so history records them as "typed" visits. */
     private val typed = mutableSetOf<String>()
+
+    /** Tabs closed in this run, newest first. Private ones are kept in memory only. */
+    val closed = mutableStateListOf<ClosedTab>()
+
+    private val states = SessionStates(context)
+
+    /** Addresses typed without a scheme: https is a guess there, so http may be tried when it fails. */
+    private val guessedHttps = mutableSetOf<String>()
+    fun mayFallBackToHttp(url: String) { if (url.startsWith("https://")) guessedHttps += url.trimEnd('/') }
 
     init {
         restore()
@@ -156,40 +252,72 @@ class TabManager(
     fun load(tab: Tab, url: String, typedByUser: Boolean = false) {
         if (typedByUser && !tab.private) typed += url
         tab.url = url
+        tab.parentId = tab.parentId.takeIf { url != Urls.HOME }
         val existing = tab.session
         if (existing != null) existing.loadUri(url) else ensureSession(tab)
         persist()
     }
 
     fun select(tab: Tab?) {
+        val before = selected
         selected = tab
+        if (before !== tab) {
+            // pages in the background stop drawing and give their memory up first
+            before?.session?.let { s ->
+                s.setFocused(false); s.setActive(false)
+                s.setPriorityHint(GeckoSession.PRIORITY_DEFAULT)
+            }
+            if (before?.fullscreen == true) before.session?.exitFullScreen()
+        }
         tab?.let {
             it.lastActive = System.currentTimeMillis()
-            ensureSession(it)
+            ensureSession(it).setPriorityHint(GeckoSession.PRIORITY_HIGH)
         }
         prefs.selectedTabId = tab?.id
     }
 
-    fun close(tab: Tab) {
+    /** Closes a tab; with [undo] it can be brought back with [reopen]. */
+    fun close(tab: Tab, undo: Boolean = true) {
         val i = tabs.indexOf(tab)
         if (i < 0) return
+        if (undo && tab.url != Urls.HOME) {
+            closed.add(0, ClosedTab(tab.url, tab.title, i, tab.private, tab.desktop, tab.state.takeIf { tab.stateUrl == tab.url }))
+            while (closed.size > 20) closed.removeAt(closed.lastIndex)
+        }
+        dropQuestions(tab, prompts = true)
+        media?.closed(tab)
         tab.session?.close()
         tab.session = null
         tabs.removeAt(i)
-        if (selected == tab) select(tabs.getOrNull(i) ?: tabs.getOrNull(i - 1))
+        states.delete(tab.id)
+        if (selected == tab) {
+            val parent = tab.parentId?.let { id -> tabs.firstOrNull { it.id == id } }
+            select(parent ?: tabs.getOrNull(i) ?: tabs.getOrNull(i - 1))
+        }
+        // the last private tab is gone: so is every trace of them
+        if (tab.private && tabs.none { it.private }) closed.removeAll { it.private }
         persist()
     }
 
-    fun closeAll() {
-        tabs.toList().forEach { it.session?.close() }
-        tabs.clear()
-        select(null)
+    /** Brings back the tab closed last, with its history. */
+    fun reopen(item: ClosedTab? = closed.firstOrNull()): Tab? {
+        if (item == null || !closed.remove(item)) return null
+        val tab = Tab(UUID.randomUUID().toString(), item.url, item.title, System.currentTimeMillis(), item.private)
+        tab.desktop = item.desktop
+        tab.state = item.state
+        tab.stateUrl = item.url
+        tab.stateDirty = true
+        tabs.add(item.index.coerceIn(0, tabs.size), tab)
+        select(tab)
         persist()
+        return tab
     }
+
+    fun closeAll() = tabs.toList().forEach { close(it) }
 
     fun archiveTab(tab: Tab) {
         if (tab.url != Urls.HOME && !tab.private) archive.add(0, ArchivedTab(tab.url, tab.title, System.currentTimeMillis()))
-        close(tab)
+        close(tab, undo = false)
     }
 
     fun restoreFromArchive(item: ArchivedTab) {
@@ -221,6 +349,18 @@ class TabManager(
     fun reload(tab: Tab) = tab.session?.reload()
     fun stop(tab: Tab) = tab.session?.stop()
 
+    /**
+     * Back: the page's own history first; then a tab opened by another page closes and gives the
+     * screen back to it. False = nothing to go back to.
+     */
+    fun back(tab: Tab): Boolean {
+        if (tab.canGoBack) { tab.session?.goBack(); return true }
+        if (tab.parentId != null && tabs.any { it.id == tab.parentId }) { close(tab); return true }
+        return false
+    }
+
+    fun hasBack(tab: Tab?): Boolean = tab != null && (tab.canGoBack || (tab.parentId != null && tabs.any { it.id == tab.parentId }))
+
     /** Session for a tab, opened lazily so restored tabs cost nothing until used. */
     fun ensureSession(tab: Tab): GeckoSession {
         tab.session?.let { return it }
@@ -230,7 +370,13 @@ class TabManager(
         s.open(runtime)
         onSessionCreated(s)
         tab.session = s
-        if (tab.url != Urls.HOME) s.loadUri(tab.url)
+        if (tab.state == null && !tab.private) states.read(tab.id)?.let { (url, st) -> tab.state = st; tab.stateUrl = url }
+        val state = tab.state?.takeIf { tab.stateUrl == tab.url }
+        when {
+            tab.url == Urls.HOME -> Unit
+            state != null -> s.restoreState(state)
+            else -> s.loadUri(tab.url)
+        }
         return s
     }
 
@@ -246,15 +392,42 @@ class TabManager(
                 .build()
         )
 
-    private fun recover(tab: Tab, dead: GeckoSession) {
+    private fun recover(tab: Tab, dead: GeckoSession, crashed: Boolean) {
         if (tab.session !== dead) return
         runCatching { dead.close() }
         tab.session = null
         tab.loading = false
         tab.progress = 100
+        tab.fullscreen = false
+        tab.playing = false
+        media?.closed(tab)
+        dropQuestions(tab, prompts = true)
+        val now = System.currentTimeMillis()
+        if (crashed) {
+            tab.crashes.addLast(now)
+            while (tab.crashes.isNotEmpty() && now - tab.crashes.first() > 60_000) tab.crashes.removeFirst()
+            // a page that takes its process down again and again: drop its state, then stop at the start screen
+            if (tab.crashes.size >= 2) { tab.state = null; states.delete(tab.id) }
+            if (tab.crashes.size >= 4) { tab.crashes.clear(); tab.url = Urls.HOME }
+        }
         tab.sessionGen++
         if (tab == selected) ensureSession(tab)
     }
+
+    /** Opens the browser window a page or a service worker asks for (a tapped web notification). */
+    fun openForWorker(url: String): GeckoSession {
+        val tab = Tab(UUID.randomUUID().toString(), url, "", System.currentTimeMillis())
+        val s = newSession(false)
+        attachDelegates(tab, s)
+        tab.session = s // Gecko opens it for us
+        onSessionCreated(s)
+        tabs.add(tab)
+        select(tab)
+        persist()
+        return s
+    }
+
+    fun tabOf(session: GeckoSession?): Tab? = session?.let { s -> tabs.firstOrNull { it.session === s } }
 
     // ---- archive ----------------------------------------------------------
 
@@ -275,6 +448,14 @@ class TabManager(
                 tab.loading = true
                 tab.progress = 5
                 tab.loadedAt = 0L
+                tab.trackersBlocked = 0
+                tab.manifest = null
+                tab.translateFrom = null
+                tab.translated = false
+                tab.translating = false
+                tab.zoomed = false
+                tab.baseZoom = 0f
+                dropQuestions(tab, prompts = false)
                 events?.onPageStart(tab)
             }
 
@@ -292,6 +473,13 @@ class TabManager(
 
             override fun onSecurityChange(session: GeckoSession, securityInfo: GeckoSession.ProgressDelegate.SecurityInformation) {
                 tab.secure = securityInfo.isSecure
+                tab.security = securityInfo
+            }
+
+            override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
+                tab.state = GeckoSession.SessionState(sessionState)
+                tab.stateUrl = tab.url
+                tab.stateDirty = true
             }
         }
 
@@ -302,7 +490,12 @@ class TabManager(
                 perms: MutableList<ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
-                if (url != null) { tab.url = url; tab.committedUrl = url }
+                if (url == null) return
+                tab.permissions = perms.toList()
+                // the empty page every new session starts with, before its real address loads
+                if (url == Urls.HOME && tab.committedUrl == null && tab.url != Urls.HOME) return
+                tab.url = url
+                tab.committedUrl = url
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -354,6 +547,7 @@ class TabManager(
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> {
                 val newTab = Tab(UUID.randomUUID().toString(), uri, "", System.currentTimeMillis(), tab.private)
                 newTab.desktop = tab.desktop
+                newTab.parentId = tab.id
                 val ns = newSession(tab.private, tab.desktop)
                 attachDelegates(newTab, ns)
                 newTab.session = ns // Gecko opens it for us
@@ -362,6 +556,16 @@ class TabManager(
                 select(newTab)
                 persist()
                 return GeckoResult.fromValue(ns)
+            }
+
+            override fun onLoadError(session: GeckoSession, uri: String?, error: org.mozilla.geckoview.WebRequestError): GeckoResult<String>? {
+                val address = uri ?: tab.url
+                // "example.com" was typed, https was our guess and nobody answers there: try http
+                if (guessedHttps.remove(address.trimEnd('/')) && !prefs.httpsOnly && ErrorPages.canTryHttp(error)) {
+                    scope.launch { session.loadUri("http://" + address.removePrefix("https://")) }
+                    return null
+                }
+                return GeckoResult.fromValue(ErrorPages.page(address, error))
             }
         }
 
@@ -372,13 +576,34 @@ class TabManager(
             }
 
             override fun onCloseRequest(session: GeckoSession) {
-                close(tab)
+                close(tab, undo = false)
             }
+
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+                if (!fullScreen) tab.fullscreenWide = null
+                tab.fullscreen = fullScreen
+            }
+
+            override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
+                val type = element.type
+                val src = element.srcUri
+                val pressed = PressedElement(
+                    link = element.linkUri?.takeIf { it.isNotBlank() },
+                    image = src.takeIf { type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE },
+                    video = src.takeIf { type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO || type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO },
+                    text = element.textContent ?: element.title ?: element.altText,
+                )
+                if (pressed.link != null || pressed.image != null || pressed.video != null) onLongPress(tab, pressed)
+            }
+
+            override fun onWebAppManifest(session: GeckoSession, manifest: JSONObject) { tab.manifest = manifest }
+
+            override fun onShowDynamicToolbar(session: GeckoSession) { events?.onShowBar(tab) }
 
             // The page's content process crashed or was killed by Android to free memory: without
             // this the tab would stay blank for good. Start a fresh session on the same address.
-            override fun onCrash(session: GeckoSession) = recover(tab, session)
-            override fun onKill(session: GeckoSession) = recover(tab, session)
+            override fun onCrash(session: GeckoSession) = recover(tab, session, crashed = true)
+            override fun onKill(session: GeckoSession) = recover(tab, session, crashed = false)
 
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
                 onDownload(response, tab.private)
@@ -386,16 +611,97 @@ class TabManager(
         }
 
         s.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onAndroidPermissionsRequest(
+                session: GeckoSession,
+                permissions: Array<out String>?,
+                callback: GeckoSession.PermissionDelegate.Callback,
+            ) {
+                val wanted = permissions.orEmpty().toList().toTypedArray()
+                if (wanted.isEmpty()) { callback.grant(); return }
+                onAndroidPermissions(wanted) { result ->
+                    // approximate location is enough for a page that asked for the exact one
+                    val location = wanted.all { it.endsWith("_LOCATION") }
+                    val ok = if (location) result.values.any { it } else result.isNotEmpty() && result.values.all { it }
+                    if (ok) callback.grant() else callback.reject()
+                }
+            }
+
             override fun onContentPermissionRequest(session: GeckoSession, perm: ContentPermission): GeckoResult<Int>? {
+                val allow = GeckoResult.fromValue(ContentPermission.VALUE_ALLOW)
+                val deny = GeckoResult.fromValue(ContentPermission.VALUE_DENY)
+                fun ask(kind: SiteAsk.Kind, uri: String? = perm.uri): GeckoResult<Int> {
+                    val r = GeckoResult<Int>()
+                    askSite(tab, uri, kind) { yes -> r.complete(if (yes) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY) }
+                    return r
+                }
                 return when (perm.permission) {
                     // silent videos may play; ones with sound wait for a tap (if the setting says so)
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> GeckoResult.fromValue(ContentPermission.VALUE_ALLOW)
-                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> GeckoResult.fromValue(
-                        if (prefs.blockAutoplay) ContentPermission.VALUE_DENY else ContentPermission.VALUE_ALLOW
-                    )
-                    // as before this delegate existed: everything else is declined
-                    else -> GeckoResult.fromValue(ContentPermission.VALUE_DENY)
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> allow
+                    GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> if (prefs.blockAutoplay) deny else allow
+                    // protected video (Netflix, Spotify, HBO…) and "please don't evict my data"
+                    GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> allow
+                    GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> if (tab.private) deny else allow
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> ask(SiteAsk.Kind.Location)
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION ->
+                        if (tab.private) deny else {
+                            val r = GeckoResult<Int>()
+                            askSite(tab, perm.uri, SiteAsk.Kind.Notifications) { yes ->
+                                if (!yes) r.complete(ContentPermission.VALUE_DENY)
+                                else if (android.os.Build.VERSION.SDK_INT < 33) r.complete(ContentPermission.VALUE_ALLOW)
+                                else onAndroidPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS)) { res ->
+                                    r.complete(if (res.values.any { it }) ContentPermission.VALUE_ALLOW else ContentPermission.VALUE_DENY)
+                                }
+                            }
+                            r
+                        }
+                    // "sign in with…" boxes and embedded players that need their own cookies here
+                    GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS -> ask(SiteAsk.Kind.StorageAccess, perm.thirdPartyOrigin ?: perm.uri)
+                    GeckoSession.PermissionDelegate.PERMISSION_XR -> ask(SiteAsk.Kind.Vr)
+                    else -> deny
                 }
+            }
+
+            override fun onMediaPermissionRequest(
+                session: GeckoSession,
+                uri: String,
+                video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback,
+            ) {
+                // the front camera first: calls and photo checks want the face
+                val cam = video?.firstOrNull { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_CAMERA && it.name?.contains("front", true) == true }
+                    ?: video?.firstOrNull { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_CAMERA }
+                val mic = audio?.firstOrNull { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_MICROPHONE } ?: audio?.firstOrNull()
+                val kind = when {
+                    cam != null && mic != null -> SiteAsk.Kind.CameraAndMicrophone
+                    cam != null -> SiteAsk.Kind.Camera
+                    mic != null -> SiteAsk.Kind.Microphone
+                    else -> { callback.reject(); return }
+                }
+                askSite(tab, uri, kind) { yes -> if (yes) callback.grant(cam, mic) else callback.reject() }
+            }
+        }
+
+        s.mediaSessionDelegate = media?.delegate(tab)
+
+        s.contentBlockingDelegate = object : org.mozilla.geckoview.ContentBlocking.Delegate {
+            override fun onContentBlocked(session: GeckoSession, event: org.mozilla.geckoview.ContentBlocking.BlockEvent) { tab.trackersBlocked++ }
+        }
+
+        s.translationsSessionDelegate = object : org.mozilla.geckoview.TranslationsController.SessionTranslation.Delegate {
+            override fun onOfferTranslate(session: GeckoSession) = Unit
+            override fun onExpectedTranslate(session: GeckoSession) = Unit
+            override fun onTranslationStateChange(
+                session: GeckoSession,
+                translationState: org.mozilla.geckoview.TranslationsController.SessionTranslation.TranslationState?,
+            ) {
+                val detected = translationState?.detectedLanguages
+                val from = detected?.docLangTag
+                tab.translateFrom = from?.takeIf {
+                    detected.isDocLangTagSupported && it.substringBefore('-') != prefs.language.code
+                }
+                tab.translated = translationState?.requestedTranslationPair != null && translationState.error == null
+                if (translationState?.requestedTranslationPair == null || translationState.error != null) tab.translating = false
             }
         }
 
@@ -419,7 +725,9 @@ class TabManager(
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
                 val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
                 val multiple = prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE
-                onFileRequest(prompt.mimeTypes?.toList().orEmpty(), multiple) { uris ->
+                val folder = prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER
+                val capture = prompt.capture != GeckoSession.PromptDelegate.FilePrompt.Capture.NONE
+                onFileRequest(FileRequest(prompt.mimeTypes?.toList().orEmpty(), multiple, capture, folder)) { uris ->
                     result.complete(
                         if (uris.isNullOrEmpty()) prompt.dismiss()
                         else if (multiple) prompt.confirm(context, uris.toTypedArray())
@@ -487,14 +795,49 @@ class TabManager(
                 events?.onScroll(tab, dy, scrollY)
             }
         }
+
+        s.compositorScrollDelegate = GeckoSession.CompositorScrollDelegate { _, update ->
+            // the smallest zoom seen on this page is its natural size
+            if (tab.baseZoom == 0f || update.zoom < tab.baseZoom) tab.baseZoom = update.zoom
+            tab.zoomed = update.zoom > tab.baseZoom * 1.03f
+        }
     }
+
+    // ---- page tools ------------------------------------------------------
+
+    fun translate(tab: Tab) {
+        val from = tab.translateFrom ?: return
+        val t = tab.session?.sessionTranslation ?: return
+        if (tab.translated) {
+            t.restoreOriginalPage().accept({ tab.translated = false }, {})
+            return
+        }
+        tab.translating = true
+        t.translate(from, prefs.language.code, null).accept({ tab.translating = false; tab.translated = true }, { tab.translating = false })
+    }
+
+    /** Tracking protection for the site in this tab, remembered by the engine. Reloads the page. */
+    fun setTrackingProtection(tab: Tab, on: Boolean) {
+        val perm = tab.permissions.firstOrNull { it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING } ?: return
+        runtime.storageController.setPermission(perm, if (on) ContentPermission.VALUE_DENY else ContentPermission.VALUE_ALLOW)
+        tab.session?.reload()
+    }
+
+    fun trackingProtected(tab: Tab): Boolean =
+        tab.permissions.firstOrNull { it.permission == GeckoSession.PermissionDelegate.PERMISSION_TRACKING }?.value != ContentPermission.VALUE_ALLOW
 
     // ---- persistence ------------------------------------------------------
 
     fun persist() {
         prefs.tabsJson = JSONArray().apply {
             tabs.filter { !it.private }.forEach {
-                put(JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("last", it.lastActive))
+                put(
+                    JSONObject().put("id", it.id).put("url", it.url).put("title", it.title).put("last", it.lastActive)
+                        .put("parent", it.parentId ?: "").put("desktop", it.desktop)
+                )
+                val st = it.state
+                val at = it.stateUrl
+                if (it.stateDirty && st != null && at != null) { it.stateDirty = false; states.write(it.id, at, st) }
             }
         }.toString()
         prefs.archiveJson = JSONArray().apply {
@@ -507,8 +850,14 @@ class TabManager(
             val arr = JSONArray(prefs.tabsJson)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                tabs.add(Tab(o.getString("id"), o.getString("url"), o.optString("title"), o.optLong("last")))
+                tabs.add(
+                    Tab(o.getString("id"), o.getString("url"), o.optString("title"), o.optLong("last")).apply {
+                        parentId = o.optString("parent").ifEmpty { null }
+                        desktop = o.optBoolean("desktop")
+                    }
+                )
             }
+            states.keepOnly(tabs.map { it.id }.toSet())
         }
         runCatching {
             val arr = JSONArray(prefs.archiveJson)

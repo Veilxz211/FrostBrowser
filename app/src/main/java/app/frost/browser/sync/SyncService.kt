@@ -176,6 +176,21 @@ class SyncService(private val context: Context) {
             override fun onAuthenticationProblems() = post { account = AccountState.NeedsReauth }
         })
 
+        // "Send tab" from Zen or Firefox: commands arrive with the account's events
+        manager.registerForAccountEvents(
+            object : mozilla.components.concept.sync.AccountEventsObserver {
+                override fun onEvents(events: List<mozilla.components.concept.sync.AccountEvent>) {
+                    val received = events.filterIsInstance<mozilla.components.concept.sync.AccountEvent.DeviceCommandIncoming>()
+                        .mapNotNull { it.command as? mozilla.components.concept.sync.DeviceCommandIncoming.TabReceived }
+                        .flatMap { c -> c.entries.map { ReceivedTab(it.url, it.title, c.from?.displayName) } }
+                        .filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
+                    if (received.isNotEmpty()) post { onTabsReceived(received) }
+                }
+            },
+            ProcessLifecycleOwner.get(),
+            false,
+        )
+
         manager.registerForSyncEvents(
             object : SyncStatusObserver {
                 override fun onStarted() = post { syncing = true }
@@ -371,6 +386,38 @@ class SyncService(private val context: Context) {
                 runCatching { manager.syncNow(SyncReason.User, debounce = true, customEngineSubset = listOf(SyncEngine.Tabs)) }
             }
         }
+    }
+
+    // ---- "send tab" ----
+
+    data class ReceivedTab(val url: String, val title: String, val from: String?)
+
+    /** Tabs another device sent here. */
+    var onTabsReceived: (List<ReceivedTab>) -> Unit = {}
+
+    /** A device that can take a tab. */
+    data class Target(val id: String, val name: String, val desktop: Boolean)
+
+    /** Asks the account whether something was sent here (there is no push service in Frost, so on every return to it). */
+    fun checkForTabs(): Job = scope.launch {
+        if (!available) return@launch
+        runCatching { manager.authenticatedAccount()?.deviceConstellation()?.pollForCommands() }
+    }
+
+    suspend fun sendTargets(): List<Target> {
+        val c = manager.takeIf { available }?.authenticatedAccount()?.deviceConstellation() ?: return emptyList()
+        runCatching { c.refreshDevices() }
+        return c.state()?.otherDevices.orEmpty()
+            .filter { DeviceCapability.SEND_TAB in it.capabilities }
+            .map { Target(it.id, it.displayName, it.deviceType == DeviceType.DESKTOP) }
+            .sortedByDescending { it.desktop }
+    }
+
+    suspend fun sendTab(target: Target, url: String, title: String): Boolean {
+        val c = manager.takeIf { available }?.authenticatedAccount()?.deviceConstellation() ?: return false
+        return runCatching {
+            c.sendCommandToDevice(target.id, mozilla.components.concept.sync.DeviceCommandOutgoing.SendTab(title.ifBlank { url }, url))
+        }.getOrDefault(false)
     }
 
     /** Fetch the latest tabs from other devices right away (opening the library). */

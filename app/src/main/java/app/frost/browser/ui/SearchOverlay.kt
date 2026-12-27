@@ -78,6 +78,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -106,6 +108,8 @@ fun SearchOverlay(
     haze: HazeState,
     webSuggestions: Boolean,
     historySuggestions: suspend (String) -> List<Pair<String, String?>>,
+    openTabs: (query: String, private: Boolean) -> List<Pair<String, String>> = { _, _ -> emptyList() },
+    onOpenTab: (id: String) -> Unit = {},
     onSubmit: (text: String, private: Boolean) -> Unit,
     onDismiss: () -> Unit,
     actions: List<QuickAction> = emptyList(),
@@ -150,11 +154,15 @@ fun SearchOverlay(
     // Opened on the current page and not edited yet: show page actions instead of suggestions.
     val showActions = actions.isNotEmpty() && value.text == initial
 
-    LaunchedEffect(value.text) {
+    // switching to a tab that is already open beats opening the page twice
+    val typedNow = value.text.trim()
+    val open = if (showActions || typedNow.length < 2) emptyList() else remember(typedNow, privateSel) { openTabs(typedNow, privateSel) }
+
+    LaunchedEffect(value.text, privateSel) {
         if (showActions) { suggestions = emptyList(); visited = emptyList(); return@LaunchedEffect }
         delay(120)
         val h = historySuggestions(value.text.trim())
-        val s = if (webSuggestions) Urls.suggestions(value.text) else emptyList()
+        val s = if (webSuggestions && !privateSel) Urls.suggestions(value.text) else emptyList()
         if ((s.isNotEmpty() && s != suggestions) || (h.isNotEmpty() && h != visited)) haptics.tick(0.25f)
         visited = h
         suggestions = s.filter { q -> h.none { it.first == q } }.take(6 - h.size.coerceAtMost(3))
@@ -167,6 +175,10 @@ fun SearchOverlay(
         onSubmit(text, privateSel)   // start loading right away; the field animates home meanwhile
         leave(labelAfter(text))
     }
+
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res -> res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { submit(it) } }
 
     val m = morph.value
     // private: the field takes a violet tint, smoothly
@@ -237,7 +249,7 @@ fun SearchOverlay(
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                .padding(start = BAR_SIDE, end = BAR_SIDE, bottom = BAR_BOTTOM),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             val typed = value.text.trim()
@@ -263,6 +275,9 @@ fun SearchOverlay(
                         SuggestionRow(rows.size - 1 - i, icon, label) { submit(target) }
                     }
                 }
+                open.forEach { (id, title) ->
+                    key("tab$id") { SuggestionRow(0, Icons.Rounded.Tab, tr("Karta: %s", title)) { haptics.confirm(); onOpenTab(id); leave(barLabel) } }
+                }
                 if (looksLikeUrl) {
                     key("typed-url") { SuggestionRow(0, Icons.Rounded.Public, typed, accent = true) { submit(typed) } }
                 }
@@ -272,9 +287,10 @@ fun SearchOverlay(
             // the field: the capsule's exact size and spot; its right edge leaves room for the "+" bubble when m -> 0
             Box(
                 Modifier
-                    .padding(end = (62f * (1f - m)).coerceAtLeast(0f).dp)
+                    .padding(end = ((p.bar + BAR_GAP).value * (1f - m)).coerceAtLeast(0f).dp)
                     .fillMaxWidth()
-                    .height(54.dp)
+                    // the capsule's height at rest, a comfortable field while typing
+                    .height(androidx.compose.ui.unit.lerp(p.bar, maxOf(p.bar, 50.dp), m.coerceIn(0f, 1f)))
                     .floating(CircleShape, p)
                     .glass(haze, CircleShape, p)
                     .background(tint, CircleShape)
@@ -291,10 +307,10 @@ fun SearchOverlay(
                 ) {
                     Icon(
                         if (privateSel) FrostIcons.Incognito else if (homeLabel == tr("Szukaj lub wpisz adres")) Icons.Rounded.Search else Icons.Rounded.Lock,
-                        null, Modifier.size(14.dp), tint = if (privateSel) Color(0xFFB79CFF) else p.secondary,
+                        null, Modifier.size(13.dp), tint = if (privateSel) Color(0xFFB79CFF) else p.secondary,
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(homeLabel, color = p.content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(homeLabel, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 // the real field
@@ -348,10 +364,24 @@ fun SearchOverlay(
                             contentAlignment = Alignment.Center,
                         ) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp), tint = p.secondary) }
                     }
+                    // voice, while there is nothing to clear
+                    if (value.text.isEmpty() && !leaving) {
+                        val ask = remember {
+                            android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                        }
+                        Box(
+                            Modifier.size(40.dp).bouncyClick(0.8f) {
+                                haptics.rise()
+                                if (runCatching { voice.launch(ask) }.isFailure) haptics.error()
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Mic, tr("Szukaj głosem"), Modifier.size(20.dp), tint = p.secondary) }
+                    }
                     // incognito switch: the mask flips and the field turns violet
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(38.dp)
                             .onGloballyPositioned { maskCenter = it.boundsInRoot().center }
                             .clip(CircleShape)
                             .background(if (privateSel) violet.copy(alpha = 0.85f) else p.chip, CircleShape)
@@ -422,7 +452,7 @@ private fun ActionGrid(actions: List<QuickAction>) {
                     ) {
                         Box(
                             Modifier
-                                .size(54.dp)
+                                .size(52.dp)
                                 .clip(CircleShape)
                                 .background(
                                     when {

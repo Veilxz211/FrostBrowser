@@ -69,14 +69,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
-import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import app.frost.browser.engine.Tab
 import app.frost.browser.haptics.LocalHaptics
@@ -124,6 +122,7 @@ fun BottomBar(
     onPullEnd: () -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    canBack: Boolean = tab?.canGoBack == true,
     swipeEnabled: Boolean = true,
     /** Visual lift of the bar while it is being pulled (px, up is positive). */
     pullUp: Float = 0f,
@@ -209,32 +208,32 @@ fun BottomBar(
     val host = query ?: Urls.displayHost(tab?.url)
     val label = barLabel(tab)
     val private = tab?.private == true
-    val canBack by animateFloatAsState(if (tab?.canGoBack == true) 1f else 0f, Motion.bouncy(p), label = "back")
+    val backShown by animateFloatAsState(if (canBack) 1f else 0f, Motion.bouncy(p), label = "back")
 
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp)
-            .padding(bottom = 8.dp)
-            .height(54.dp),
+            .padding(horizontal = BAR_SIDE)
+            .padding(bottom = BAR_BOTTOM)
+            .height(p.bar),
     ) {
         val full = maxWidth
-        val bubble = 54.dp
-        val gap = 8.dp
+        val bubble = p.bar
+        val gap = BAR_GAP
         val capFull = full - bubble - gap
 
         // while pulling: become the switcher's link bar (between its ⋯ and +), centred
-        val linkPill = (full - 124.dp).coerceAtLeast(96.dp)
+        val linkPill = (full - (p.bar + BAR_GAP) * 2).coerceAtLeast(96.dp)
 
         // ---- geometry of the morph (scroll collapse, then pull) ----
         val right: Dp = capFull + (gap + bubble) * close
         val restW: Dp = lerp(right, bubble, squeeze)
         val restX: Dp = right - restW
         val capW: Dp = lerp(restW, linkPill, pull)
-        val capX: Dp = lerp(restX, (full + 28.dp - linkPill) / 2 - 14.dp, pull)
+        val capX: Dp = lerp(restX, (full - linkPill) / 2, pull)
         // a little liquid wobble: thinner while it stretches, plump again as it lands
-        val capH: Dp = 54.dp - 8.dp * sin(PI.toFloat() * squeeze)
+        val capH: Dp = p.bar - 7.dp * sin(PI.toFloat() * squeeze)
         val capY: Dp = 0.dp
         val capAlpha = 1f - ramp(t, 0.75f, 1f)
         val corner = capH / 2
@@ -252,7 +251,7 @@ fun BottomBar(
             progress = (tab?.progress ?: 0) / 100f,
             corner = corner,
             modifier = Modifier
-                .offset(x = capX, y = capY + (54.dp - capH) / 2)
+                .offset(x = capX, y = capY + (p.bar - capH) / 2)
                 .size(capW, capH)
                 .graphicsLayer { translationY = lift },
         )
@@ -260,7 +259,7 @@ fun BottomBar(
         // ---- the capsule (drains into the "+" bubble when scrolling down) ----
         if (!capsuleHidden && capAlpha > 0.01f) Box(
             Modifier
-                .offset(x = capX, y = capY + (54.dp - capH) / 2)
+                .offset(x = capX, y = capY + (p.bar - capH) / 2)
                 .size(capW, capH)
                 .graphicsLayer {
                     translationY = lift; alpha = capAlpha
@@ -269,9 +268,9 @@ fun BottomBar(
                     scaleX = 1f + 0.05f * j; scaleY = 1f - 0.08f * j
                     transformOrigin = TransformOrigin(1f, 0.5f)
                 }
-                .floating(RoundedCornerShape(corner), p, elevation = lerp(18.dp, 10.dp, shrink))
-                .glass(haze, RoundedCornerShape(corner), p, blur = 48)
-                .then(if (private) Modifier.background(Color(0xFF5B2BD6).copy(alpha = 0.28f), RoundedCornerShape(corner)) else Modifier)
+                .floating(RoundedCornerShape(corner), p, elevation = lerp(14.dp, 8.dp, shrink))
+                .glass(haze, RoundedCornerShape(corner), p, blur = 30)
+                .then(if (private) Modifier.background(PrivateTint, RoundedCornerShape(corner)) else Modifier)
                 .pointerInput(tab?.id, swipeEnabled, collapsed, hideZone, travel) {
                     if (collapsed) return@pointerInput
                     // axis: 1 = swipe tabs, 2 = pull up, 3 = hide (started at the left end, by the back arrow)
@@ -363,7 +362,7 @@ fun BottomBar(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(horizontal = lerp(lerp(50.dp, 12.dp, shrink), 16.dp, pull))
+                    .padding(horizontal = lerp(lerp(p.bar - 2.dp, 12.dp, shrink), 16.dp, pull))
                     .then(
                         if (!collapsed) Modifier
                             .clip(CircleShape)
@@ -391,7 +390,7 @@ fun BottomBar(
                         tab?.secure == false -> Icons.Rounded.Warning
                         else -> Icons.Rounded.Lock
                     }
-                    Icon(icon, null, Modifier.size(14.dp), tint = if (private) Color(0xFFB79CFF) else p.secondary)
+                    Icon(icon, null, Modifier.size(13.dp), tint = if (private) Color(0xFFB79CFF) else p.secondary)
                     Spacer(Modifier.width(6.dp))
                     AnimatedContent(
                         targetState = label,
@@ -401,7 +400,7 @@ fun BottomBar(
                         Text(
                             l,
                             color = if (host.isEmpty()) p.secondary else p.content,
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -411,22 +410,21 @@ fun BottomBar(
             }
 
             // back (left) – only when there is somewhere to go
-            if (sides > 0.01f && canBack > 0.01f) {
+            if (sides > 0.01f && backShown > 0.01f) {
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 5.dp)
-                        .size(44.dp)
+                        .size(p.bar)
                         .graphicsLayer {
-                            alpha = sides * canBack
-                            val s = 0.6f + 0.4f * canBack
+                            alpha = sides * backShown
+                            val s = 0.6f + 0.4f * backShown
                             scaleX = s; scaleY = s
                         }
                         .clip(CircleShape)
-                        .bouncyClick(0.78f, enabled = !collapsed && canBack > 0.5f) { haptics.tap(); onBack() },
+                        .bouncyClick(0.78f, enabled = !collapsed && backShown > 0.5f) { haptics.tap(); onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, tr("Wstecz"), Modifier.size(18.dp).padding(start = 3.dp), tint = p.content)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, tr("Wstecz"), Modifier.size(17.dp).padding(start = 3.dp), tint = p.content)
                 }
             }
         }
@@ -481,9 +479,9 @@ fun BottomBar(
                     scaleY = (1f + 0.12f * gulp + hungry + pulled * 0.5f - 0.12f * j) * plusPress
                     translationY = lift
                 }
-                .floating(CircleShape, p)
-                .glass(haze, CircleShape, p, blur = 48)
-                .then(if (private) Modifier.background(Color(0xFF5B2BD6).copy(alpha = 0.28f), CircleShape) else Modifier)
+                .floating(CircleShape, p, elevation = 14.dp)
+                .glass(haze, CircleShape, p, blur = 30)
+                .then(if (private) Modifier.background(PrivateTint, CircleShape) else Modifier)
                 // finished download: the bubble turns green for a moment
                 .then(if (doneTint > 0.01f) Modifier.background(Brush.linearGradient(listOf(DoneA, DoneB)), CircleShape, alpha = doneTint) else Modifier)
                 // tap = new tab (or expand / close the menu / open downloads);
@@ -573,10 +571,10 @@ fun BottomBar(
                         // a gentle bob while it loads
                         val bob = rememberInfiniteTransition(label = "bob")
                         val y by bob.animateFloat(-2f, 2f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "bobY")
-                        Icon(Icons.Rounded.Download, tr("Pobrane"), Modifier.size(24.dp).graphicsLayer { translationY = y.dp.toPx() }, tint = p.content)
+                        Icon(Icons.Rounded.Download, tr("Pobrane"), Modifier.size(21.dp).graphicsLayer { translationY = y.dp.toPx() }, tint = p.content)
                     }
-                    2 -> Icon(Icons.Rounded.DownloadDone, tr("Pobrane"), Modifier.size(26.dp), tint = Color.White)
-                    else -> Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(26.dp).graphicsLayer { rotationZ = spin }, tint = p.content)
+                    2 -> Icon(Icons.Rounded.DownloadDone, tr("Pobrane"), Modifier.size(22.dp), tint = Color.White)
+                    else -> Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(23.dp).graphicsLayer { rotationZ = spin }, tint = p.content)
                 }
             }
         }
@@ -596,7 +594,7 @@ fun BottomBar(
                     .graphicsLayer { translationY = lift },
             ) {
                 val c = center
-                val r = size.minDimension / 2 + 4.dp.toPx()
+                val r = size.minDimension / 2 + 3.dp.toPx()
                 val stroke = 3.dp.toPx()
                 val box = androidx.compose.ui.geometry.Size(r * 2, r * 2)
                 val tl = Offset(c.x - r, c.y - r)

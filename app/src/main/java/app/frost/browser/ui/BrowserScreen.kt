@@ -1,12 +1,16 @@
 package app.frost.browser.ui
 
+import org.mozilla.geckoview.GeckoSession
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
 import app.frost.browser.util.tr
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
 import android.graphics.Bitmap
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -38,12 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ControlPointDuplicate
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.animation.animateColorAsState
@@ -62,7 +61,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
@@ -100,11 +98,27 @@ private data class SearchTarget(
     val private: Boolean = false,
 )
 
+/** Something from outside: a link, a shortcut, a tapped notification. */
+sealed interface Incoming {
+    data class Url(val url: String) : Incoming
+    data class Search(val private: Boolean) : Incoming
+    data class ShowTab(val id: String?) : Incoming
+    data object Downloads : Incoming
+}
+
 /** How the next page should appear when the selected tab changes. */
 private enum class PageEnter { None, FromRight, FromLeft, Pop }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -> Unit, coldStart: Boolean = false) {
+fun BrowserScreen(
+    app: BrowserApp,
+    incoming: Incoming?,
+    onIncomingHandled: () -> Unit,
+    coldStart: Boolean = false,
+    /** Shrunk into the little floating window: only the page is drawn. */
+    inPip: Boolean = false,
+) {
     val tabs = app.tabs
     val prefs = app.prefs
     val haptics = app.haptics
@@ -136,6 +150,18 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
     LaunchedEffect(downloadJustDone) { if (downloadJustDone) { kotlinx.coroutines.delay(4500); downloadJustDone = false } }
     var showTour by remember { mutableStateOf(!prefs.tourDone) }
     var bookmarked by remember { mutableStateOf(false) }
+    var pageMenu by remember { mutableStateOf(false) }
+    var siteInfo by remember { mutableStateOf(false) }
+    var sendTab by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf<app.frost.browser.engine.PressedElement?>(null) }
+    var reader by remember { mutableStateOf<app.frost.browser.engine.Article?>(null) }
+    var readerAloud by remember { mutableStateOf(false) }
+    // find in page: the text, which hit is shown and how many there are
+    var find by remember { mutableStateOf<String?>(null) }
+    var findAt by remember { mutableStateOf(0 to 0) }
+    var fileAsk by remember { mutableStateOf<app.frost.browser.engine.TabManager.FileRequest?>(null) }
+    /** The page has the whole screen to itself. */
+    val immersive = selected?.fullscreen == true || inPip
     var signInTab by remember { mutableStateOf<Tab?>(null) }
     var search by remember { mutableStateOf<SearchTarget?>(null) }
     var summary by remember { mutableStateOf<SummaryState?>(null) }
@@ -246,7 +272,9 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         summaryJob?.cancel()
         summaryJob = scope.launch {
             try {
-                val page = Summarizer.readPage(tab.url)
+                // the open page itself; a private tab is never fetched again behind the user's back
+                val page = app.pages.read(tab.session)?.let { Summarizer.pageOf(it) }
+                    ?: if (tab.private) error(tr("na tej stronie nie ma tekstu")) else Summarizer.readPage(tab.url)
                 summary = SummaryState.Streaming("", false)
                 var latest = ""
                 var lastBuzz = 0
@@ -273,6 +301,33 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         }
     }
 
+    fun openReader(aloud: Boolean) {
+        val tab = tabs.selected ?: return
+        scope.launch {
+            val a = app.pages.read(tab.session)
+            if (a == null || !a.readable) {
+                haptics.error()
+                Toast.makeText(context, tr("Nie ma tu artykułu do czytania"), Toast.LENGTH_SHORT).show()
+            } else { haptics.rise(); readerAloud = aloud; reader = a }
+        }
+    }
+
+    fun findText(text: String, backwards: Boolean = false) {
+        find = text
+        val finder = tabs.selected?.session?.finder ?: return
+        if (text.isEmpty()) { finder.clear(); findAt = 0 to 0; return }
+        finder.displayFlags = GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL
+        finder.find(text, if (backwards) GeckoSession.FINDER_FIND_BACKWARDS else GeckoSession.FINDER_FIND_FORWARD).accept(
+            { res -> if (find == text) findAt = if (res?.found == true) res.current to res.total else 0 to 0 }, {},
+        )
+    }
+
+    fun closeFind() {
+        find = null
+        findAt = 0 to 0
+        tabs.selected?.session?.finder?.clear()
+    }
+
     fun closeSummary() {
         summaryJob?.cancel()
         summary = null
@@ -280,6 +335,8 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
 
     fun submitSearch(target: SearchTarget, text: String, private: Boolean) {
         val url = Urls.fromInput(text)
+        // the "https" was ours, not typed
+        if (!text.trim().startsWith("https://", ignoreCase = true)) tabs.mayFallBackToHttp(url)
         val tab = tabs.selected
         // a private search never reuses a normal tab (and vice versa)
         if (target.newTab || tab == null || tab.private != private) {
@@ -340,14 +397,64 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             answer?.invoke(files)
         }
     }
+    var cameraFile by remember { mutableStateOf<java.io.File?>(null) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val answer = fileAnswer
+        fileAnswer = null
+        val shot = cameraFile?.takeIf { res.resultCode == android.app.Activity.RESULT_OK && it.length() > 0 }
+        cameraFile = null
+        answer?.invoke(shot?.let { listOf(android.net.Uri.fromFile(it)) })
+    }
+    // Android's own permission dialogs, one at a time
+    var permissionAnswer by remember { mutableStateOf<((Map<String, Boolean>) -> Unit)?>(null) }
+    val permissions = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { res -> val a = permissionAnswer; permissionAnswer = null; a?.invoke(res) }
+    fun askAndroid(wanted: Array<String>, answer: (Map<String, Boolean>) -> Unit) {
+        fun has(x: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, x) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (wanted.all { has(it) }) { answer(wanted.associateWith { true }); return }
+        permissionAnswer?.invoke(emptyMap())
+        permissionAnswer = answer
+        permissions.launch(wanted)
+    }
+    fun openCamera(video: Boolean) {
+        askAndroid(arrayOf(android.Manifest.permission.CAMERA)) { res ->
+            val (intent, file) = FilePicks.camera(context, video)
+            cameraFile = file
+            if (!res.values.any { it } || runCatching { camera.launch(intent) }.isFailure) {
+                cameraFile = null
+                fileAnswer?.invoke(null)
+                fileAnswer = null
+                haptics.error()
+            }
+        }
+    }
+    fun openPicker(request: app.frost.browser.engine.TabManager.FileRequest, anyFile: Boolean) {
+        if (runCatching { filePicker.launch(FilePicks.intent(context, request.accept, request.multiple, anyFile)) }.isFailure) {
+            fileAnswer?.invoke(null)
+            fileAnswer = null
+            haptics.error()
+        }
+    }
     DisposableEffect(tabs) {
-        tabs.onFileRequest = { accept, multiple, answer ->
+        tabs.onFileRequest = { request, answer ->
             fileAnswer?.invoke(null)
             fileAnswer = answer
-            val ok = runCatching { filePicker.launch(FilePicks.intent(context, accept, multiple)) }.isSuccess
-            if (!ok) { fileAnswer = null; answer(null); haptics.error() }
+            when {
+                request.capture && FilePicks.wantsMedia(request.accept) -> openCamera(video = !FilePicks.wantsImages(request.accept))
+                FilePicks.wantsMedia(request.accept) -> { haptics.rise(); fileAsk = request }
+                else -> openPicker(request, anyFile = true)
+            }
         }
-        onDispose { tabs.onFileRequest = { _, _, a -> a(null) } }
+        tabs.onAndroidPermissions = { wanted, answer -> askAndroid(wanted, answer) }
+        tabs.onLongPress = { t, e -> if (t == tabs.selected && !t.fullscreen) { haptics.longPress(); pressed = e } }
+        onDispose {
+            tabs.onFileRequest = { _, a -> a(null) }
+            tabs.onAndroidPermissions = { _, a -> a(emptyMap()) }
+            tabs.onLongPress = { _, _ -> }
+        }
     }
 
     // Back from the background: the page's surface was dropped, so wake the session to repaint
@@ -357,7 +464,11 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             val s = container.geckoView.session ?: return@LifecycleEventObserver
             when (e) {
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> s.setActive(false)
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    // closed from the floating window, or the user wants silence in the background
+                    if (!prefs.backgroundPlay) app.media.pause()
+                    s.setActive(false)
+                }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
                     s.setActive(true)
                     container.geckoView.requestLayout()
@@ -374,7 +485,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
     DisposableEffect(tabs) {
         tabs.onOpenedInApp = { t ->
             haptics.rise()
-            if (!t.canGoBack && t.committedUrl == null && tabs.tabs.size > 1) tabs.close(t)
+            if (!t.canGoBack && t.committedUrl == null && tabs.tabs.size > 1) tabs.close(t, undo = false)
         }
         onDispose { tabs.onOpenedInApp = {} }
     }
@@ -388,7 +499,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
     // When the account connects: close the sign-in tab and celebrate.
     DisposableEffect(app.sync) {
         app.sync.onSignedIn = {
-            signInTab?.let { if (it in tabs.tabs) tabs.close(it) }
+            signInTab?.let { if (it in tabs.tabs) tabs.close(it, undo = false) }
             signInTab = null
             haptics.magic()
             Toast.makeText(context, tr("Połączono z kontem Firefox ✨"), Toast.LENGTH_SHORT).show()
@@ -402,9 +513,16 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         val s = selected?.let { tabs.sessionOf(it) }
         if (gv.session !== s) {
             if (gv.session != null) gv.releaseSession()
-            if (s != null) gv.setSession(s)
+            // the new page's own colour until it paints, not a white flash
+            gv.coverUntilFirstPaint((if (selected?.private == true || p.dark) 0xFF0B0F17 else 0xFFFFFFFF).toInt())
+            if (s != null) { gv.setSession(s); s.setFocused(true); s.setActive(true) }
         }
         collapsed = false
+        find = null
+        pressed = null
+        pageMenu = false
+        siteInfo = false
+        reader = null
 
         // slide / pop the new page in
         val w = container.width.toFloat().takeIf { it > 0 } ?: 1000f
@@ -428,20 +546,55 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         }
     }
 
-    // ---- links opened from other apps ----
-    LaunchedEffect(incomingUrl) {
-        if (incomingUrl != null) {
-            tabs.open(incomingUrl)
-            showSwitcher = false
-            search = null
-            onIncomingHandled()
+    // ---- links opened from other apps, shortcuts, tapped notifications ----
+    LaunchedEffect(incoming) {
+        val i = incoming ?: return@LaunchedEffect
+        showSwitcher = false
+        showSettings = false
+        showLibrary = false
+        reader = null
+        search = null
+        when (i) {
+            is Incoming.Url -> tabs.open(i.url)
+            is Incoming.Search -> search = SearchTarget("", true, private = i.private)
+            is Incoming.ShowTab -> tabs.tabs.firstOrNull { it.id == i.id }?.let { tabs.select(it) }
+            Incoming.Downloads -> showDownloads = true
+        }
+        onIncomingHandled()
+    }
+
+    // ---- tabs sent from Zen or another phone ----
+    var arrived by remember { mutableStateOf<List<SyncService.ReceivedTab>>(emptyList()) }
+    DisposableEffect(app.sync) {
+        app.sync.onTabsReceived = { list -> haptics.magic(); arrived = list }
+        onDispose { app.sync.onTabsReceived = {} }
+    }
+    LaunchedEffect(arrived) { if (arrived.isNotEmpty()) { delay(20_000); arrived = emptyList() } }
+
+    // ---- "closed · undo" ----
+    var undo by remember { mutableStateOf<app.frost.browser.engine.ClosedTab?>(null) }
+    val lastClosed = tabs.closed.firstOrNull()
+    var seenClosed by remember { mutableStateOf(lastClosed) }
+    LaunchedEffect(lastClosed) {
+        if (lastClosed != null && lastClosed !== seenClosed) { undo = lastClosed; seenClosed = lastClosed; delay(5000); undo = null }
+        else if (lastClosed == null) undo = null
+    }
+
+    // ---- "this page is in English · translate" ----
+    var offerTranslate by remember { mutableStateOf(false) }
+    val offered = remember { mutableSetOf<String>() }
+    LaunchedEffect(selected?.id, selected?.translateFrom) {
+        offerTranslate = false
+        val host = Urls.displayHost(selected?.url)
+        if (selected?.translateFrom != null && !selected.translated && offered.add(host)) {
+            delay(900); offerTranslate = true; delay(8000); offerTranslate = false
         }
     }
 
     // ---- first launch: straight into search, like Arc Search ----
     LaunchedEffect(Unit) {
-        if (tabs.tabs.isEmpty() && incomingUrl == null) search = SearchTarget("", true)
-        else if (coldStart && incomingUrl == null) {
+        if (tabs.tabs.isEmpty() && incoming == null) search = SearchTarget("", true)
+        else if (coldStart && incoming == null) {
             // back after being swiped away: start on the welcome screen (reusing an empty tab if there is one)
             val home = tabs.tabs.firstOrNull { !it.private && it.url == Urls.HOME }
             if (home != null) tabs.select(home) else tabs.open(Urls.HOME)
@@ -473,8 +626,13 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             }
 
             override fun onPageStart(tab: Tab) {
-                if (tab == tabs.selected) setCollapsed(false)
+                if (tab != tabs.selected) return
+                setCollapsed(false)
+                find = null
+                reader = null
             }
+
+            override fun onShowBar(tab: Tab) { if (tab == tabs.selected) setCollapsed(false) }
 
             override fun onPageLoaded(tab: Tab) {
                 if (tab != tabs.selected) return
@@ -488,7 +646,8 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
 
     // ---- page gestures (pull to close, pinch to summarize) ----
     SideEffect {
-        container.isAtTop = { prefs.pullToClose && (tabs.selected?.scrollY ?: 0) <= 0 }
+        container.isAtTop = { prefs.pullToClose && tabs.selected?.fullscreen != true && (tabs.selected?.scrollY ?: 0) <= 0 }
+        container.isZoomed = { tabs.selected?.zoomed == true }
         container.onTouchDown = { app.popupGuard.lastTouch = System.currentTimeMillis() }
         container.onPull = { d ->
             val f = d / pullPx
@@ -529,10 +688,17 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
     }
 
     // ---- back ----
-    val canBack = selected?.canGoBack == true
-    BackHandler(enabled = showTour || plusMenu || showDownloads || showSettings || showLibrary || showArchive || summary != null || search != null || showSwitcher || canBack) {
+    val canBack = tabs.hasBack(selected)
+    BackHandler(enabled = immersive || pressed != null || fileAsk != null || pageMenu || siteInfo || sendTab || reader != null || find != null || showTour || plusMenu || showDownloads || showSettings || showLibrary || showArchive || summary != null || search != null || showSwitcher || canBack) {
         haptics.fall()
         when {
+            selected?.fullscreen == true -> selected.session?.exitFullScreen()
+            pressed != null -> pressed = null
+            fileAsk != null -> { fileAsk = null; fileAnswer?.invoke(null); fileAnswer = null }
+            sendTab -> sendTab = false
+            siteInfo -> siteInfo = false
+            pageMenu -> pageMenu = false
+            reader != null -> reader = null
             showTour -> { prefs.tourDone = true; showTour = false }
             plusMenu -> plusMenu = false
             showDownloads -> showDownloads = false
@@ -543,13 +709,15 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             search != null && tabs.tabs.isNotEmpty() -> search = null
             search != null -> search = null
             showSwitcher -> showSwitcher = false
-            canBack -> tabs.goBack(selected)
+            find != null -> closeFind()
+            canBack && selected != null -> tabs.back(selected)
         }
     }
 
     val isPrivate = selected?.private == true
     LaunchedEffect(isPrivate) { app.setPrivateLook(isPrivate) }
-    val onStart = selected == null || selected.url == Urls.HOME
+    // a window a page opened empty (to fill it in itself) is a page, not the start screen
+    val onStart = selected == null || (selected.url == Urls.HOME && selected.parentId == null)
 
     // new tab -> forget the old page's colour until we sample the new one
     LaunchedEffect(selected?.id) { pageTopColor = null; delay(600); capture(tabs.selected, thumbnail = false) }
@@ -572,6 +740,48 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkSurface
+        // private tabs stay out of screenshots and the recents preview
+        val secure = isPrivate && prefs.hidePrivate
+        if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    // ---- fullscreen video and games: no system bars, turned to fit, the screen stays on ----
+    val wide = selected?.fullscreenWide
+    DisposableEffect(selected?.fullscreen == true, wide) {
+        val activity = view.context as? android.app.Activity
+        val window = activity?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (selected?.fullscreen == true) {
+            bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (wide != null) activity?.requestedOrientation =
+                if (wide) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        onDispose {
+            bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    // a question from the page would be invisible behind a fullscreen video: leave it first
+    val question = tabs.promptOf(selected) ?: tabs.askOf(selected)
+    LaunchedEffect(question) { if (question != null && selected?.fullscreen == true) selected.session?.exitFullScreen() }
+
+    // ---- room for the bar and the keyboard ----
+    // Pages learn how much of the bottom the bar covers, so chat boxes, cookie notices and other things
+    // stuck to the bottom sit above it, and slide down when it is tucked away.
+    val imeHeight = WindowInsets.imeAnimationTarget.getBottom(density)
+    val ownKeyboard = search != null || showSettings || showSwitcher || tabs.promptOf(selected) != null
+    val pageIme = if (ownKeyboard || immersive) 0 else imeHeight
+    val barRoom = if (immersive || imeHeight > 0) 0
+    else with(density) { (p.bar + BAR_BOTTOM).roundToPx() } + WindowInsets.navigationBars.getBottom(density)
+    val barGone = animateFloatAsState(if (collapsed) 1f else 0f, spring(dampingRatio = 1f, stiffness = 240f), label = "barRoom")
+    LaunchedEffect(barRoom) {
+        container.geckoView.setDynamicToolbarMaxHeight(barRoom)
+        androidx.compose.runtime.snapshotFlow { barGone.value }.collect { t -> container.geckoView.setVerticalClipping(-(barRoom * t.coerceIn(0f, 1f)).toInt()) }
     }
 
     // how far the pull-to-open transition has come (0..1); drives the page -> card morph
@@ -620,8 +830,9 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                 factory = { container },
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .intoCard(statusH),
+                    .then(if (immersive) Modifier.background(Color.Black) else Modifier.statusBarsPadding())
+                    .padding(bottom = with(density) { pageIme.toDp() })
+                    .intoCard(if (immersive) 0f else statusH),
             )
             if (onStart) Box(Modifier.fillMaxSize().intoCard(0f)) {
                 StartScreen(
@@ -638,7 +849,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         }
 
         // status bar strip in the page's own colour (changes live as you scroll)
-        if (!onStart) {
+        if (!onStart && !immersive) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -663,14 +874,17 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             )
         }
 
+        if (immersive) return@Box
+
         PullToReloadIndicator(pull, pageHaze, Modifier.align(Alignment.TopCenter))
         PinchIndicator(pinch, pageHaze, Modifier.align(Alignment.Center))
 
-        BottomBar(
+        if (find == null) BottomBar(
             tab = selected,
+            canBack = canBack,
             collapsed = collapsed && search == null && pullP.value == 0f,
             haze = pageHaze,
-            onBack = { selected?.let { tabs.goBack(it) } },
+            onBack = { selected?.let { tabs.back(it) } },
             onAddress = {
                 val url = selected?.url
                 val initial = Urls.searchQuery(url) ?: url?.takeIf { it != Urls.HOME } ?: ""
@@ -679,7 +893,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                 search = SearchTarget(initial, newTab = selected == null, withActions = onPage)
             },
             onAddressLongPress = {
-                selected?.url?.let { copyLink(context, it) }
+                selected?.url?.let { copyText(context, it) }
             },
             onNewTab = { search = SearchTarget("", true, private = selected?.private == true) },
             swipeEnabled = prefs.swipeBarForTabs,
@@ -735,7 +949,6 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                     downloadsRunning = app.downloads.items.count { it.state == DownloadState.Running },
                     onPage = onPage,
                     liked = app.favorites.isFavorite(t?.url),
-                    desktop = t?.desktop == true,
                     onDownloads = go { showDownloads = true },
                     onLibrary = go { librarySection = 0; showLibrary = true },
                     onHistory = go { librarySection = 2; showLibrary = true },
@@ -752,7 +965,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                             if (now) haptics.confirm() else haptics.dismiss()
                         }
                     },
-                    onDesktop = go { if (t != null) { haptics.confirm(); tabs.setDesktop(t, !t.desktop) } },
+                    onPageMenu = go { haptics.rise(); scope.launch { bookmarked = t != null && app.sync.isBookmarked(t.url) }; pageMenu = true },
                     onSettings = go { showSettings = true },
                 ),
                 haze = pageHaze,
@@ -760,8 +973,41 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 14.dp, bottom = 8.dp + 54.dp + 10.dp),
+                    .padding(end = BAR_SIDE, bottom = p.aboveBar),
             )
+        }
+
+        // ---- find in page ----
+        find?.let { q ->
+            FindBar(
+                pageHaze, q, findAt.first, findAt.second,
+                onQuery = { findText(it) }, onNext = { findText(q) }, onPrevious = { findText(q, backwards = true) }, onClose = { closeFind() },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        // ---- translate / tabs that arrived ----
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val rise = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 }
+            val fall = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 }
+            AnimatedVisibility(arrived.isNotEmpty() && search == null, enter = rise, exit = fall) {
+                val first = remember { arrived.first() }
+                ActionChip(pageHaze, tr("Z %s: %s", first.from ?: "Zen", first.title.ifBlank { hostOrUrl(first.url) }), tr("Otwórz"), Icons.AutoMirrored.Rounded.ArrowForward) {
+                    pageEnter = PageEnter.Pop
+                    arrived.forEachIndexed { i, t -> tabs.open(t.url, select = i == 0) }
+                    arrived = emptyList()
+                }
+            }
+            AnimatedVisibility((offerTranslate || selected?.translating == true) && search == null, enter = rise, exit = fall) {
+                val lang = remember { java.util.Locale.forLanguageTag(selected?.translateFrom ?: "en").getDisplayLanguage(java.util.Locale.forLanguageTag(prefs.language.code)) }
+                ActionChip(
+                    pageHaze, if (selected?.translating == true) tr("Tłumaczę…") else tr("Język strony: %s", lang), tr("Przetłumacz"), Icons.Rounded.Translate,
+                ) { offerTranslate = false; selected?.let { if (!it.translating) tabs.translate(it) } }
+            }
         }
 
         // what the pop-up guard just stopped, with a way to let it through
@@ -775,7 +1021,7 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             visible = blockedNow != null,
             enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
             exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 },
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp + 54.dp + 12.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar),
         ) {
             shownBlocked?.let { b ->
                 BlockedChip(
@@ -812,10 +1058,10 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
         }
 
         // dialogs the page asked for (<select>, alert, date picker…), only for the tab in front
-        val pagePrompt = tabs.pagePrompt?.takeIf { it.tabId == selected?.id }
+        val pagePrompt = tabs.promptOf(selected)
         var shownPrompt by remember { mutableStateOf<app.frost.browser.engine.TabManager.PagePrompt?>(null) }
         if (pagePrompt != null) shownPrompt = pagePrompt
-        BackHandler(enabled = pagePrompt != null) { pagePrompt?.let { tabs.answerPrompt(it.prompt.dismiss()) } }
+        BackHandler(enabled = pagePrompt != null) { pagePrompt?.let { tabs.answerPrompt(it, it.prompt.dismiss()) } }
         AnimatedVisibility(
             visible = pagePrompt != null,
             enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 3 },
@@ -824,9 +1070,82 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             // keep drawing the last one while it slides away, but only the live one may answer
             shownPrompt?.let { pp ->
                 androidx.compose.runtime.key(pp) {
-                    PagePromptHost(pp, pageHaze) { response -> if (tabs.pagePrompt === pp) tabs.answerPrompt(response) }
+                    PagePromptHost(pp, pageHaze) { response -> if (tabs.promptOf(selected) === pp) tabs.answerPrompt(pp, response) }
                 }
             }
+        }
+
+        // ---- cards about the page ----
+        @Composable
+        fun <T : Any> Risen(value: T?, content: @Composable (T) -> Unit) {
+            // keeps drawing the last one while it slides away
+            var last by remember { mutableStateOf(value) }
+            if (value != null) last = value
+            AnimatedVisibility(
+                visible = value != null,
+                enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 4 },
+                exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 4 },
+            ) { last?.let { androidx.compose.runtime.key(it) { content(it) } } }
+        }
+        val current = selected
+        Risen(current.takeIf { pageMenu }) { t ->
+            fun go(block: () -> Unit): () -> Unit = { pageMenu = false; block() }
+            PageMenuCard(
+                t, pageHaze, bookmarked, canSend = app.sync.account is AccountState.SignedIn && !t.private,
+                actions = PageMenuActions(
+                    reload = go { tabs.reload(t) }, forward = go { tabs.goForward(t) },
+                    share = go { shareText(context, t.url, t.title) }, copy = go { copyText(context, t.url) },
+                    find = go { find = "" }, reader = go { openReader(false) }, listen = go { openReader(true) },
+                    summarize = go { summarize() }, translate = go { tabs.translate(t) },
+                    bookmark = { scope.launch { bookmarked = app.sync.toggleBookmark(t.url, t.title); if (bookmarked) haptics.confirm() else haptics.dismiss() } },
+                    desktop = go { haptics.confirm(); tabs.setDesktop(t, !t.desktop) },
+                    print = go { t.session?.printPageContent() },
+                    homeScreen = go { if (!pinToHomeScreen(context, app, t)) haptics.error() },
+                    send = go { sendTab = true }, site = go { siteInfo = true },
+                ),
+            ) { pageMenu = false }
+        }
+        Risen(current.takeIf { siteInfo }) { t -> SiteCard(t, app, pageHaze) { siteInfo = false } }
+        Risen(current.takeIf { sendTab }) { t ->
+            SendTabCard(app.sync, pageHaze, onPick = { target ->
+                sendTab = false
+                scope.launch {
+                    val ok = app.sync.sendTab(target, t.url, t.title)
+                    if (ok) haptics.magic() else haptics.error()
+                    Toast.makeText(context, if (ok) tr("Wysłano do: %s", target.name) else tr("Nie udało się wysłać"), Toast.LENGTH_SHORT).show()
+                }
+            }) { sendTab = false }
+        }
+        Risen(pressed) { e ->
+            LongPressCard(
+                e, pageHaze,
+                onOpen = { url, background, private ->
+                    val from = tabs.selected
+                    val opened = tabs.open(url, select = !background, private = private || from?.private == true)
+                    if (opened.private == (from?.private == true)) opened.parentId = from?.id
+                    if (background) haptics.confirm() else haptics.newTab()
+                },
+                onDownload = { url -> app.downloads.fetch(url, tabs.selected?.private == true, tabs.selected?.url) },
+            ) { pressed = null }
+        }
+        Risen(fileAsk) { req ->
+            FileSourceCard(
+                req, pageHaze,
+                onCamera = { video -> fileAsk = null; openCamera(video) },
+                onGallery = { fileAsk = null; openPicker(req, anyFile = false) },
+                onFiles = { fileAsk = null; openPicker(req, anyFile = true) },
+            ) { fileAsk = null; fileAnswer?.invoke(null); fileAnswer = null }
+        }
+        Risen(tabs.askOf(selected)) { ask -> SiteAskCard(ask, pageHaze) { yes -> tabs.answerAsk(ask, yes) } }
+
+        AnimatedVisibility(
+            visible = reader != null,
+            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 6 },
+            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 6 },
+        ) {
+            var last by remember { mutableStateOf(reader) }
+            if (reader != null) last = reader
+            last?.let { ReaderSheet(it, selected?.url.orEmpty(), prefs, readerAloud) { reader = null } }
         }
 
         AnimatedVisibility(
@@ -869,6 +1188,20 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             )
         }
 
+        // over the switcher too: that is where most tabs are closed
+        AnimatedVisibility(
+            visible = undo != null && search == null,
+            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
+            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar + if (showSwitcher) 64.dp else 0.dp),
+        ) {
+            ActionChip(pageHaze, tr("Zamknięto kartę"), tr("Cofnij")) {
+                val item = undo
+                undo = null
+                if (tabs.reopen(item) != null) { pageEnter = PageEnter.Pop; showSwitcher = false }
+            }
+        }
+
         if (showArchive) {
             ArchiveSheet(
                 items = tabs.archive,
@@ -892,8 +1225,9 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
             // page actions, shown in the address sheet (Frost has no separate "…" menu)
             fun act(block: () -> Unit): () -> Unit = { search = null; block() }
             val actions = if (!target.value.withActions || tab == null) emptyList() else listOf(
-                QuickAction(Icons.Rounded.ContentCopy, tr("Kopiuj"), onClick = act { copyLink(context, tab.url) }),
-                QuickAction(Icons.AutoMirrored.Rounded.ArrowForward, tr("Dalej"), enabled = tab.canGoForward, onClick = act { tabs.goForward(tab) }),
+                QuickAction(Icons.Rounded.Tune, tr("Narzędzia"), onClick = act { scope.launch { bookmarked = app.sync.isBookmarked(tab.url) }; pageMenu = true }),
+                QuickAction(Icons.Rounded.ContentCopy, tr("Kopiuj"), onClick = act { copyText(context, tab.url) }),
+                QuickAction(Icons.Rounded.Share, tr("Udostępnij"), onClick = act { shareText(context, tab.url, tab.title) }),
                 QuickAction(Icons.Rounded.AutoAwesome, tr("Streść"), highlight = true, onClick = act { summarize() }),
                 QuickAction(Icons.Rounded.ControlPointDuplicate, tr("Powiel kartę"), onClick = act {
                     haptics.newTab()
@@ -906,6 +1240,11 @@ fun BrowserScreen(app: BrowserApp, incomingUrl: String?, onIncomingHandled: () -
                 haze = pageHaze,
                 webSuggestions = prefs.searchSuggestions,
                 historySuggestions = { q -> if (prefs.historySuggestions) app.sync.historySuggestions(q) else emptyList() },
+                openTabs = { q, priv ->
+                    tabs.tabs.filter { it.private == priv && it != tab && it.url.startsWith("http") && (it.title.contains(q, true) || it.url.contains(q, true)) }
+                        .take(2).map { it.id to it.title.ifBlank { hostOrUrl(it.url) } }
+                },
+                onOpenTab = { id -> tabs.tabs.firstOrNull { it.id == id }?.let { pageEnter = PageEnter.Pop; tabs.select(it); showSwitcher = false } },
                 onSubmit = { text, priv -> submitSearch(target.value, text, priv) },
                 onDismiss = { search = null },
                 actions = actions,
@@ -980,20 +1319,4 @@ private fun topColorOf(bmp: Bitmap): Color {
     }
     if (n == 0) return Color.White
     return Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
-}
-
-private fun copyLink(context: android.content.Context, url: String) {
-    val cm = context.getSystemService(ClipboardManager::class.java)
-    cm?.setPrimaryClip(ClipData.newPlainText("link", url))
-    // Android 13+ shows its own clipboard confirmation
-    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, tr("Skopiowano link"), Toast.LENGTH_SHORT).show()
-}
-
-private fun share(context: android.content.Context, tab: Tab) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, tab.url)
-        putExtra(Intent.EXTRA_SUBJECT, tab.title)
-    }
-    context.startActivity(Intent.createChooser(send, null))
 }

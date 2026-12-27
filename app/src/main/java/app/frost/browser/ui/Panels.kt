@@ -11,13 +11,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,17 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,121 +46,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.frost.browser.haptics.LocalHaptics
 import dev.chrisbanes.haze.HazeState
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlinx.coroutines.delay
-
-// ---------------------------------------------------------------- menu
-
-enum class MenuAction { Forward, Reload, Share, Summarize, CopyLink, Archive, Bookmark, Library, NewSearch, Settings }
-
-/** Grid of actions that springs out of the "…" button; buttons cascade in one after another. */
-@Composable
-fun MenuSheet(
-    haze: HazeState,
-    canForward: Boolean,
-    bookmarked: Boolean,
-    onAction: (MenuAction) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val p = palette()
-    val haptics = LocalHaptics.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .combinedClickableNoRipple { haptics.fall(); onDismiss() },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
-                .fillMaxWidth()
-                .glass(haze, RoundedCornerShape(30.dp), p, strong = true)
-                .combinedClickableNoRipple { }
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            var i = 0
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MenuButton(i++, Icons.Rounded.AutoAwesome, tr("Streść"), highlight = true) { onAction(MenuAction.Summarize) }
-                MenuButton(i++, Icons.Rounded.Refresh, tr("Odśwież")) { onAction(MenuAction.Reload) }
-                MenuButton(i++, Icons.AutoMirrored.Rounded.ArrowForward, tr("Dalej"), enabled = canForward) { onAction(MenuAction.Forward) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MenuButton(i++, if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (bookmarked) tr("W zakładkach") else tr("Zakładka"), active = bookmarked) {
-                    onAction(MenuAction.Bookmark)
-                }
-                MenuButton(i++, Icons.Rounded.Share, tr("Udostępnij")) { onAction(MenuAction.Share) }
-                MenuButton(i++, Icons.Rounded.ContentCopy, tr("Kopiuj link")) { onAction(MenuAction.CopyLink) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MenuButton(i++, Icons.Rounded.AutoStories, tr("Biblioteka")) { onAction(MenuAction.Library) }
-                MenuButton(i++, Icons.Rounded.Inventory2, tr("Archiwizuj")) { onAction(MenuAction.Archive) }
-                MenuButton(i, Icons.Rounded.Settings, tr("Ustawienia")) { onAction(MenuAction.Settings) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.MenuButton(
-    index: Int,
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean = true,
-    highlight: Boolean = false,
-    active: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val p = palette()
-    val haptics = LocalHaptics.current
-    // staggered entrance
-    val t = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        delay(index * 22L)
-        t.animateTo(1f, Motion.bouncy(p))
-    }
-    Column(
-        Modifier
-            .weight(1f)
-            .graphicsLayer {
-                alpha = t.value.coerceIn(0f, 1f) * (if (enabled) 1f else 0.35f)
-                val s = 0.6f + 0.4f * t.value
-                scaleX = s; scaleY = s
-                translationY = (1f - t.value) * 30.dp.toPx()
-            }
-            .height(76.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                when {
-                    highlight -> Brush.linearGradient(listOf(p.accent.copy(alpha = 0.30f), p.accent2.copy(alpha = 0.30f)))
-                    active -> SolidColor(p.accent.copy(alpha = 0.22f))
-                    else -> SolidColor(p.chip)
-                }
-            )
-            .bouncyClick(0.9f) { if (enabled) { haptics.tap(); onClick() } else haptics.error() },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = if (active) p.accent else p.content)
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = p.content, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1)
-    }
-}
 
 // ---------------------------------------------------------------- summary
 
@@ -200,7 +86,7 @@ fun SummarySheet(
         Column(
             Modifier
                 .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = p.aboveBar)
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
                 .glass(haze, RoundedCornerShape(30.dp), p, strong = true)
@@ -381,7 +267,6 @@ fun PinchIndicator(fraction: Float, haze: HazeState, modifier: Modifier = Modifi
     }
 }
 
-// ---------------------------------------------------------------- start screen
 // ---------------------------------------------------------------- start screen
 
 /** Blurred colour blobs drifting slowly behind the logo; violet and quiet when private. */

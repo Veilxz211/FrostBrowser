@@ -83,7 +83,9 @@ import androidx.compose.runtime.key
 import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.sync.AccountState
 import app.frost.browser.util.Accent
+import app.frost.browser.util.BarSize
 import app.frost.browser.util.GlassLevel
+import app.frost.browser.util.SecureDns
 import app.frost.browser.util.HapticStrength
 import app.frost.browser.util.SearchEngine
 import app.frost.browser.util.ThemeMode
@@ -214,6 +216,9 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Label(tr("Szkło"))
                     Segmented(GlassLevel.entries, prefs.glass, { tr(it.label) }) { prefs.glass = it; haptics.tick() }
                     Spacer(Modifier.height(14.dp))
+                    Label(tr("Rozmiar paska"))
+                    Segmented(BarSize.entries, prefs.barSize, { tr(it.label) }) { prefs.barSize = it; haptics.tick() }
+                    Spacer(Modifier.height(14.dp))
                     Label(tr("Kolor"))
                     AccentPicker(prefs.accent) { prefs.accent = it; haptics.confirm() }
                     Spacer(Modifier.height(6.dp))
@@ -228,7 +233,7 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Label(tr("Wyszukiwarka"))
                     Chips(SearchEngine.entries, prefs.searchEngine, { it.label }) { prefs.searchEngine = it; changed() }
                     Spacer(Modifier.height(6.dp))
-                    Toggle(tr("Podpowiedzi wyszukiwania"), tr("Wysyła wpisywany tekst do Google"), prefs.searchSuggestions) { prefs.searchSuggestions = it }
+                    Toggle(tr("Podpowiedzi wyszukiwania"), tr("Wysyła wpisywany tekst do wybranej wyszukiwarki, nigdy w trybie prywatnym"), prefs.searchSuggestions) { prefs.searchSuggestions = it }
                     Toggle(tr("Podpowiedzi z historii"), tr("Strony, które już odwiedziłeś"), prefs.historySuggestions) { prefs.historySuggestions = it }
                 }
             }
@@ -277,6 +282,7 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Toggle(tr("Wersja na komputer domyślnie"), tr("Nowe karty otwierają strony w wersji desktopowej"), prefs.desktopByDefault) { prefs.desktopByDefault = it }
                     Toggle(tr("Otwieraj linki w aplikacjach"), tr("Np. YouTube czy Spotify, jeśli są zainstalowane"), prefs.openLinksInApps) { prefs.openLinksInApps = it }
                     Toggle(tr("Blokuj autoodtwarzanie z dźwiękiem"), tr("Filmy z dźwiękiem ruszą dopiero po stuknięciu"), prefs.blockAutoplay) { prefs.blockAutoplay = it }
+                    Toggle(tr("Graj w tle"), tr("Muzyka i filmy ze stron nie milkną po wyjściu z Frosta"), prefs.backgroundPlay) { prefs.backgroundPlay = it }
                     Toggle(tr("JavaScript"), tr("Wyłączenie psuje wiele stron, ale bywa szybsze"), prefs.javaScript) { prefs.javaScript = it; changed() }
                 }
             }
@@ -349,6 +355,16 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Segmented(Tracking.entries, prefs.tracking, { tr(it.label) }) { prefs.tracking = it; changed() }
                     Spacer(Modifier.height(6.dp))
                     Toggle(tr("Tylko HTTPS"), tr("Ostrzega przed stronami bez szyfrowania"), prefs.httpsOnly) { prefs.httpsOnly = it; changed() }
+                    Toggle(tr("Nie sprzedawaj moich danych"), tr("Mówi stronom, żeby nie udostępniały ani nie sprzedawały Twoich danych (GPC)"), prefs.globalPrivacyControl) { prefs.globalPrivacyControl = it; changed() }
+                    Toggle(tr("Ukryj karty prywatne"), tr("Bez zrzutów ekranu i podglądu w ostatnich aplikacjach"), prefs.hidePrivate) { prefs.hidePrivate = it }
+                    Spacer(Modifier.height(8.dp))
+                    Label(tr("Szyfrowany DNS"))
+                    Chips(SecureDns.entries, prefs.secureDns, { tr(it.label) }) { prefs.secureDns = it; changed() }
+                    Text(
+                        tr("Sieć Wi-Fi ani operator nie zobaczą, o jakie strony pytasz. AdGuard blokuje też część reklam."),
+                        color = p.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Toggle(tr("Zapisuj historię"), tr("Wyłączone: nic nie trafia do historii ani do synchronizacji"), prefs.recordHistory) { prefs.recordHistory = it }
                     var pwCount by remember { mutableStateOf<Long?>(null) }
                     LaunchedEffect(sync.lastSyncedAt) { pwCount = sync.passwordCount() }
@@ -362,6 +378,7 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Spacer(Modifier.height(8.dp))
                     ConfirmButton(tr("Wyczyść ciasteczka i dane stron")) {
                         app.runtime.storageController.clearData(StorageController.ClearFlags.ALL)
+                        app.icons.clear()
                     }
                 }
             }

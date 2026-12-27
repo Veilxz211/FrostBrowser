@@ -17,6 +17,18 @@ enum class SearchEngine(val label: String, private val base: String, val host: S
     Ecosia("Ecosia", "https://www.ecosia.org/search?q=", "ecosia.org");
 
     fun url(q: String) = base + URLEncoder.encode(q, "UTF-8")
+
+    /** Where suggestions come from. Startpage has no public service, so it gets DuckDuckGo's. */
+    internal fun suggestUrl(q: String): String {
+        val e = URLEncoder.encode(q, "UTF-8")
+        return when (this) {
+            Google -> "https://suggestqueries.google.com/complete/search?client=firefox&q=$e"
+            Bing -> "https://api.bing.com/osjson.aspx?query=$e"
+            Brave -> "https://search.brave.com/api/suggest?q=$e"
+            Ecosia -> "https://ac.ecosia.org/autocomplete?type=list&q=$e"
+            DuckDuckGo, Startpage -> "https://duckduckgo.com/ac/?type=list&q=$e"
+        }
+    }
 }
 
 object Urls {
@@ -26,16 +38,39 @@ object Urls {
     @Volatile var engine: SearchEngine = SearchEngine.Google
 
     private val schemeRe = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
-    private val hostRe = Regex("^(localhost|[\\w-]+(\\.[\\w-]+)+|\\d{1,3}(\\.\\d{1,3}){3})(:\\d+)?(/.*)?$")
+    /** Schemes that work without "//". Anything else before a colon is a host with a port, or just text. */
+    private val bareSchemes = setOf("about", "mailto", "tel", "sms", "smsto", "geo", "market", "intent", "data", "blob", "view-source", "javascript", "magnet", "moz-extension")
+    private val ipRe = Regex("^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:]+])$")
+    private val nameRe = Regex("^[\\p{L}\\p{N}_]([\\p{L}\\p{N}_-]*[\\p{L}\\p{N}_])?(\\.[\\p{L}\\p{N}_]([\\p{L}\\p{N}_-]*[\\p{L}\\p{N}_])?)*\\.?$")
+    private val addressRe = Regex("^([^/?#\\s]+)([/?#].*)?$")
+
+    /** The address behind what was typed, or null when it reads like a search. */
+    fun addressOf(input: String): String? {
+        val t = input.trim()
+        if (t.isEmpty() || t.any { it.isWhitespace() }) return null
+        if (t.contains("://") && schemeRe.containsMatchIn(t)) return t
+        val scheme = t.substringBefore(':', "").lowercase()
+        if (scheme in bareSchemes && t.length > scheme.length + 1) return t
+        val authority = addressRe.matchEntire(t)?.groupValues?.get(1) ?: return null
+        if ('@' in authority) return null   // an e-mail address is looked up, not visited
+        val port = Regex(":(\\d{1,5})$").find(authority)
+        val host = authority.removeSuffix(port?.value ?: "")
+        // this network and this machine rarely speak https
+        if (ipRe.matches(host)) return if (host.startsWith("[") || host.split('.').all { it.toInt() <= 255 }) "http://$t" else null
+        if (!nameRe.matches(host)) return null
+        if (host.equals("localhost", true) || host.endsWith(".local", true) || host.endsWith(".lan", true)) return "http://$t"
+        val tld = host.trimEnd('.').substringAfterLast('.', "")
+        return when {
+            // "3.14", "v1.2", "node.js?": an ending is letters only (or punycode)
+            tld.length >= 2 && (tld.all { it.isLetter() } || tld.startsWith("xn--")) -> "https://$t"
+            // "router:8080"
+            '.' !in host && port != null -> "http://$t"
+            else -> null
+        }
+    }
 
     /** Turns whatever the user typed into a URL to load. */
-    fun fromInput(input: String): String {
-        val t = input.trim()
-        if (t.isEmpty()) return HOME
-        if (schemeRe.containsMatchIn(t) && !t.contains(' ')) return t
-        if (!t.contains(' ') && hostRe.matches(t)) return "https://$t"
-        return searchUrl(t)
-    }
+    fun fromInput(input: String): String = if (input.isBlank()) HOME else addressOf(input) ?: searchUrl(input.trim())
 
     fun searchUrl(q: String) = engine.url(q)
 
@@ -56,17 +91,16 @@ object Urls {
         return uri.getQueryParameter(e.queryParam)?.takeIf { it.isNotBlank() }
     }
 
+    /** Suggestions from the search engine the user chose. Never called for private tabs. */
     suspend fun suggestions(q: String): List<String> = withContext(Dispatchers.IO) {
         if (q.isBlank()) return@withContext emptyList()
         runCatching {
-            val url = URL(
-                "https://suggestqueries.google.com/complete/search?client=firefox&q=" +
-                    URLEncoder.encode(q, "UTF-8")
-            )
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            val conn = (URL(engine.suggestUrl(q)).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3000; readTimeout = 3000
             }
-            conn.inputStream.bufferedReader().use { r ->
+            // Google answers in the charset it names in the header, not always UTF-8
+            val charset = conn.contentType?.substringAfter("charset=", "")?.trim()?.ifEmpty { null } ?: "UTF-8"
+            conn.inputStream.bufferedReader(java.nio.charset.Charset.forName(charset)).use { r ->
                 val arr = JSONArray(r.readText()).getJSONArray(1)
                 List(minOf(arr.length(), 6)) { arr.getString(it) }
             }

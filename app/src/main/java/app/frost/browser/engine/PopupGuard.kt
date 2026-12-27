@@ -29,7 +29,7 @@ import org.mozilla.geckoview.WebExtension
  * Taps are reported by the tiny built-in extension in assets/extensions/frostguard; nothing
  * is stored except the allow-list of sites in settings.
  */
-class PopupGuard(private val prefs: Prefs) {
+class PopupGuard(private val prefs: Prefs, private val pages: PageHelper) {
 
     class Blocked(val tabId: String, val url: String, val site: String, val redirect: Boolean, val count: Int)
 
@@ -62,6 +62,7 @@ class PopupGuard(private val prefs: Prefs) {
     fun attach(session: GeckoSession) {
         val ext = extension ?: run { pending += session; return }
         session.webExtensionController.setMessageDelegate(ext, delegate, NATIVE_APP)
+        session.webExtensionController.setMessageDelegate(ext, pages.delegate, PageHelper.NATIVE_APP)
     }
 
     private val delegate = object : WebExtension.MessageDelegate {

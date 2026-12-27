@@ -3,7 +3,6 @@ package app.frost.browser.ui
 import app.frost.browser.util.tr
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
@@ -13,13 +12,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import app.frost.browser.util.Accent
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -28,12 +24,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,7 +74,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,7 +85,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,7 +128,7 @@ fun TabSwitcher(
     dropFromPx: Float = 0f,
 ) {
     val base = palette()
-    val dark = remember(base) { FrostPalette(true, Accent.Frost, base.glassLevel, base.reduceMotion) }
+    val dark = remember(base) { base.asDark() }
     val haptics = LocalHaptics.current
     val haze = remember { HazeState() }
     val scope = rememberCoroutineScope()
@@ -265,30 +255,30 @@ fun TabSwitcher(
                 Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
-                    .padding(start = 14.dp, bottom = 8.dp)
+                    .padding(start = BAR_SIDE, bottom = BAR_BOTTOM)
                     .graphicsLayer { alpha = chromeAlpha; translationY = drop.value }
-                    .size(54.dp)
-                    .floating(CircleShape, base)
-                    .glass(haze, CircleShape, base, blur = 48)
-                    .background(Color(0xFF5B2BD6).copy(alpha = 0.28f * deck.value.coerceIn(0f, 1f)), CircleShape)
+                    .size(base.bar)
+                    .floating(CircleShape, base, elevation = 14.dp)
+                    .glass(haze, CircleShape, base, blur = 30)
+                    .background(Color(0xFF5B2BD6).copy(alpha = 0.30f * deck.value.coerceIn(0f, 1f)), CircleShape)
                     .bouncyClick(0.85f) { haptics.rise(); more = !more },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.MoreHoriz, tr("Więcej"), Modifier.size(24.dp), tint = base.content) }
+            ) { Icon(Icons.Rounded.MoreHoriz, tr("Więcej"), Modifier.size(22.dp), tint = base.content) }
 
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 14.dp, bottom = 8.dp)
+                    .padding(end = BAR_SIDE, bottom = BAR_BOTTOM)
                     .graphicsLayer { translationY = drop.value }
-                    .size(54.dp)
-                    .floating(CircleShape, base)
-                    .glass(haze, CircleShape, base, blur = 48)
-                    .background(Color(0xFF5B2BD6).copy(alpha = 0.28f * deck.value.coerceIn(0f, 1f)), CircleShape)
+                    .size(base.bar)
+                    .floating(CircleShape, base, elevation = 14.dp)
+                    .glass(haze, CircleShape, base, blur = 30)
+                    .background(Color(0xFF5B2BD6).copy(alpha = 0.30f * deck.value.coerceIn(0f, 1f)), CircleShape)
                     .bouncyClick(0.8f) { haptics.newTab(); onNew(inPrivate) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(26.dp), tint = base.content)
+                Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(23.dp), tint = base.content)
             }
 
             // the link bar: the pulled-up bar lands here, scrolls with the cards, and on opening a
@@ -299,14 +289,14 @@ fun TabSwitcher(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(start = lerp(76f, 14f, openT.value.coerceIn(0f, 1f)).dp, end = 76.dp, bottom = 8.dp)
+                    .padding(start = lerp((BAR_SIDE + base.bar + BAR_GAP).value, BAR_SIDE.value, openT.value.coerceIn(0f, 1f)).dp, end = BAR_SIDE + base.bar + BAR_GAP, bottom = BAR_BOTTOM)
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(base.bar)
                     .graphicsLayer { translationY = drop.value }
-                    .floating(CircleShape, base)
-                    .glass(haze, CircleShape, base, blur = 48)
+                    .floating(CircleShape, base, elevation = 14.dp)
+                    .glass(haze, CircleShape, base, blur = 30)
                     // the same violet wash the bar has on a private tab, fading in with the deck
-                    .background(Color(0xFF5B2BD6).copy(alpha = 0.28f * deck.value.coerceIn(0f, 1f)), CircleShape)
+                    .background(Color(0xFF5B2BD6).copy(alpha = 0.30f * deck.value.coerceIn(0f, 1f)), CircleShape)
                     .clip(CircleShape)
                     .bouncyClick(
                         0.95f,
@@ -323,8 +313,7 @@ fun TabSwitcher(
                         Box(
                             Modifier
                                 .align(Alignment.CenterStart)
-                                .padding(start = 5.dp)
-                                .size(44.dp)
+                                .size(base.bar)
                                 .graphicsLayer {
                                     alpha = o
                                     // comes out from behind the link (to its right) into its place
@@ -371,7 +360,7 @@ fun TabSwitcher(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 74.dp),
+                    .padding(bottom = base.aboveBar),
             ) {
                 val t = current
                 Column(
@@ -416,7 +405,7 @@ fun TabSwitcher(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
-                    .padding(start = 14.dp, bottom = 74.dp),
+                    .padding(start = BAR_SIDE, bottom = base.aboveBar),
             ) {
                 Column(
                     Modifier
@@ -454,12 +443,12 @@ private fun LinkLabel(t: Tab, p: FrostPalette, modifier: Modifier) {
         val q = Urls.searchQuery(t.url)
         Icon(
             when { t.private -> FrostIcons.Incognito; q != null || t.url == Urls.HOME -> Icons.Rounded.Search; else -> Icons.Rounded.Lock },
-            null, Modifier.size(14.dp), tint = if (t.private) Color(0xFFB79CFF) else p.secondary,
+            null, Modifier.size(13.dp), tint = if (t.private) Color(0xFFB79CFF) else p.secondary,
         )
         Spacer(Modifier.width(6.dp))
         Text(
             (q ?: Urls.displayHost(t.url)).ifEmpty { tr("Nowa karta") },
-            color = p.content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -786,11 +775,23 @@ fun CornerFavicon(tab: Tab, modifier: Modifier = Modifier) {
             .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            Urls.displayHost(tab.url).take(1).uppercase().ifEmpty { "✦" },
-            color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
-        )
+        SiteIcon(tab.url, 19f)
     }
+}
+
+/** Where site icons come from (compose state: null until the icon is known). */
+val LocalSiteIcons = androidx.compose.runtime.staticCompositionLocalOf<(String?) -> androidx.compose.ui.graphics.ImageBitmap?> { { null } }
+
+/** The site's own icon on white, or its initial while there is none. Fills the badge around it. */
+@Composable
+fun SiteIcon(url: String?, letterSize: Float) {
+    val icon = LocalSiteIcons.current(url)
+    if (icon != null) Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+        Image(icon, null, Modifier.fillMaxSize(0.68f), contentScale = ContentScale.Fit, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+    } else Text(
+        Urls.displayHost(url).take(1).uppercase().ifEmpty { "✦" },
+        color = Color.White, fontSize = letterSize.sp, fontWeight = FontWeight.Bold,
+    )
 }
 
 @Composable
@@ -806,10 +807,7 @@ fun Favicon(url: String?, size: Dp = 18.dp) {
             .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            Urls.displayHost(url).take(1).uppercase().ifEmpty { "✦" },
-            color = Color.White, fontSize = (size.value * 0.55f).sp, fontWeight = FontWeight.Bold,
-        )
+        SiteIcon(url, size.value * 0.55f)
     }
 }
 
@@ -826,7 +824,7 @@ fun RoundGlassButton(
         Modifier
             .size(size)
             .floating(CircleShape, p, elevation = 10.dp)
-            .glass(haze, CircleShape, p, blur = if (size > 50.dp) 48 else 20)
+            .glass(haze, CircleShape, p, blur = 30)
             .bouncyClick(0.85f, onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), tint = p.content) }
@@ -907,7 +905,7 @@ private fun DeckIndicator(deck: Float, haze: HazeState, modifier: Modifier = Mod
                 .height(40.dp)
                 .floating(CircleShape, p, elevation = 8.dp)
                 .glass(haze, CircleShape, p, blur = 28)
-                .background(Color(0xFF5B2BD6).copy(alpha = 0.28f * d), CircleShape)
+                .background(Color(0xFF5B2BD6).copy(alpha = 0.30f * d), CircleShape)
                 .padding(4.dp),
         ) {
             // the sliding highlight, blue-ish chip on the regular side, violet on the private side

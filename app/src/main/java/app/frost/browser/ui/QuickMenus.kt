@@ -4,7 +4,6 @@ import app.frost.browser.util.tr
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -44,8 +44,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +65,6 @@ import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.util.Favorite
 import app.frost.browser.util.Urls
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.delay
 
 class PlusMenuItem(
     val icon: ImageVector,
@@ -93,8 +90,8 @@ fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier
     val over = (r - 1f).coerceAtLeast(0f)
     // the panel is a column of glass that rises out of the bubble: as wide as the bubble at
     // first, it widens, then grows taller and uncovers its rows from the bottom up
-    val width = androidx.compose.ui.unit.lerp(54.dp, 236.dp, ramp(open, 0f, 0.22f))
-    val minH = 54.dp
+    val width = androidx.compose.ui.unit.lerp(p.bar, 236.dp, ramp(open, 0f, 0.22f))
+    val minH = p.bar
     Box(
         modifier
             .width(width)
@@ -106,7 +103,7 @@ fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier
                 alpha = ramp(r, 0f, 0.06f)
             }
             .floating(RoundedCornerShape(26.dp), p, elevation = 14.dp)
-            .glass(haze, RoundedCornerShape(26.dp), p, blur = 48, strong = true)
+            .glass(haze, RoundedCornerShape(26.dp), p, blur = 40, strong = true)
             .clip(RoundedCornerShape(26.dp))
             .layout { measurable, constraints ->
                 // measure at full width/height, show only the bottom part that's been cranked out
@@ -132,7 +129,7 @@ fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier
                     .clip(RoundedCornerShape(18.dp))
                     .then(if (item.active) Modifier.background(p.accent.copy(alpha = 0.14f)) else Modifier)
                     .bouncyClick(0.96f, enabled = item.enabled) { haptics.tap(); item.onClick() }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(item.icon, null, Modifier.size(20.dp), tint = if (item.active) p.accent else p.content)
@@ -158,21 +155,20 @@ fun plusMenuItems(
     downloadsRunning: Int,
     onPage: Boolean,
     liked: Boolean,
-    desktop: Boolean,
     onDownloads: () -> Unit,
     onLibrary: () -> Unit,
     onHistory: () -> Unit,
     onArchive: () -> Unit,
     onLike: () -> Unit,
-    onDesktop: () -> Unit,
     onSettings: () -> Unit,
+    onPageMenu: () -> Unit = {},
 ) = listOf(
     PlusMenuItem(Icons.Rounded.Download, tr("Pobrane"), badge = downloadsRunning.takeIf { it > 0 }?.toString(), onClick = onDownloads),
     PlusMenuItem(Icons.Rounded.AutoStories, tr("Biblioteka"), onClick = onLibrary),
     PlusMenuItem(Icons.Rounded.History, tr("Historia"), onClick = onHistory),
     PlusMenuItem(Icons.Rounded.Inventory2, tr("Archiwizuj kartę"), enabled = onPage, onClick = onArchive),
     PlusMenuItem(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) tr("Polubione") else tr("Polub"), active = liked, enabled = onPage, onClick = onLike),
-    PlusMenuItem(Icons.Rounded.Computer, tr("Wersja na komputer"), active = desktop, enabled = onPage, onClick = onDesktop),
+    PlusMenuItem(Icons.Rounded.Tune, tr("Narzędzia strony"), enabled = onPage, onClick = onPageMenu),
     PlusMenuItem(Icons.Rounded.Settings, tr("Ustawienia"), onClick = onSettings),
 )
 
@@ -215,7 +211,12 @@ fun DownloadsSheet(haze: HazeState, downloads: Downloads, onDismiss: () -> Unit)
                 modifier = Modifier.navigationBarsPadding(),
             ) {
                 items(downloads.items, key = { it.id }) { d ->
-                    DownloadRow(d, onOpen = { if (d.state == DownloadState.Done) { haptics.tap(); downloads.open(d) } }) {
+                    DownloadRow(
+                        d,
+                        onOpen = { if (d.state == DownloadState.Done) { haptics.tap(); downloads.open(d) } },
+                        onCancel = { haptics.dismiss(); downloads.cancel(d) },
+                        onRetry = { haptics.confirm(); downloads.retry(d) },
+                    ) {
                         haptics.dismiss(); downloads.remove(d)
                     }
                 }
@@ -232,7 +233,7 @@ fun DownloadsSheet(haze: HazeState, downloads: Downloads, onDismiss: () -> Unit)
 }
 
 @Composable
-private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onRemove: () -> Unit) {
     val p = palette()
     val context = LocalContext.current
     val icon = when {
@@ -267,7 +268,7 @@ private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onRemove: () -> Uni
             Text(d.name, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val size = if (d.total > 0) Formatter.formatShortFileSize(context, d.total) else null
             val sub = when (d.state) {
-                DownloadState.Running -> if (size != null) tr("%s z %s", Formatter.formatShortFileSize(context, d.done), size) else tr("Pobieram… %s", Formatter.formatShortFileSize(context, d.done))
+                DownloadState.Running -> (if (size != null) tr("%s z %s", Formatter.formatShortFileSize(context, d.done), size) else tr("Pobieram… %s", Formatter.formatShortFileSize(context, d.done))) + (if (d.speed > 0) " · ${Formatter.formatShortFileSize(context, d.speed)}/s" else "")
                 DownloadState.Failed -> tr("Nie udało się")
                 DownloadState.Done -> listOfNotNull(size, Urls.displayHost(d.url).ifEmpty { null },
                     DateUtils.getRelativeTimeSpanString(d.startedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()).joinToString(" · ")
@@ -281,10 +282,20 @@ private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onRemove: () -> Uni
                 }
             }
         }
-        if (d.state == DownloadState.Done) {
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Rounded.CheckCircle, null, Modifier.size(20.dp), tint = p.accent)
+        Spacer(Modifier.width(8.dp))
+        when (d.state) {
+            DownloadState.Done -> Icon(Icons.Rounded.CheckCircle, null, Modifier.size(20.dp), tint = p.accent)
+            DownloadState.Running -> RowButton(Icons.Rounded.Close, tr("Anuluj"), onCancel)
+            DownloadState.Failed -> RowButton(Icons.Rounded.Refresh, tr("Spróbuj ponownie"), onRetry)
         }
+    }
+}
+
+@Composable
+private fun RowButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val p = palette()
+    Box(Modifier.size(40.dp).clip(CircleShape).background(p.chip).bouncyClick(0.8f, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(20.dp), tint = p.content)
     }
 }
 
@@ -315,10 +326,7 @@ fun FavoritesGrid(items: List<Favorite>, ink: Color, onOpen: (Favorite) -> Unit,
                                 .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                Urls.displayHost(f.url).take(1).uppercase().ifEmpty { "✦" },
-                                color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                            )
+                            SiteIcon(f.url, 22f)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(

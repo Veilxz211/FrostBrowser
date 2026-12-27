@@ -191,7 +191,7 @@ fun LibrarySheet(
 
                     1 -> when {
                         bookmarks == null -> Empty(tr("Wczytuję…"))
-                        bookmarks!!.isEmpty() -> Empty(tr("Brak zakładek. Dodasz je z menu „…” na dowolnej stronie."))
+                        bookmarks!!.isEmpty() -> Empty(tr("Brak zakładek. Dodasz je w narzędziach strony."))
                         else -> LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp)) {
                             itemsIndexed(bookmarks!!, key = { _, b -> b.guid }) { i, b ->
                                 Entry(

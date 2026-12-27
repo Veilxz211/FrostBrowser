@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <external-files-path name="downloads" path="Download/" />
-    <files-path name="files" path="." />
+    <!-- photos taken for a page's file field -->
+    <cache-path name="uploads" path="uploads/" />
 </paths>

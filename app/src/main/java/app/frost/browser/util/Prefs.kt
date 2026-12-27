@@ -25,6 +25,9 @@ enum class Accent(val label: String, val a: Long, val b: Long) {
     Mono("Grafit", 0xFF5B5B66, 0xFF9A9AA6),
 }
 
+/** Height of the bottom bar (dp). */
+enum class BarSize(val label: String, val height: Int) { Small("Mały", 40), Compact("Normalny", 44), Large("Duży", 54) }
+
 enum class HapticStrength(val label: String, val scale: Float) {
     Light("Słaba", 0.55f), Normal("Normalna", 1f), Strong("Mocna", 1.35f),
 }
@@ -41,7 +44,17 @@ enum class Language(val label: String, val english: String, val tags: Array<Stri
     Italian("Italiano", "Italian", arrayOf("it-IT", "it", "en")),
     Ukrainian("Українська", "Ukrainian", arrayOf("uk-UA", "uk", "en")),
     Czech("Čeština", "Czech", arrayOf("cs-CZ", "cs", "en")),
-    Portuguese("Português", "Portuguese", arrayOf("pt-PT", "pt", "en")),
+    Portuguese("Português", "Portuguese", arrayOf("pt-PT", "pt", "en"));
+
+    /** Two-letter code ("pl"). */
+    val code: String get() = tags.first().substringBefore('-')
+}
+
+enum class SecureDns(val label: String, val url: String) {
+    Off("Systemowy", ""),
+    Cloudflare("Cloudflare", "https://mozilla.cloudflare-dns.com/dns-query"),
+    Quad9("Quad9", "https://dns.quad9.net/dns-query"),
+    AdGuard("AdGuard", "https://dns.adguard-dns.com/dns-query"),
 }
 
 enum class TextSize(val label: String, val factor: Float) {
@@ -117,6 +130,7 @@ class Prefs(context: Context) {
     var glass by enum("glass", GlassLevel.Normal)
     var accent by enum("accent", Accent.Frost)
     var reduceMotion by bool("reduce_motion", false)
+    var barSize by enum("bar_size", BarSize.Compact)
 
     // ---- bar & gestures ----
     var collapseBarOnScroll by bool("collapse_bar", true)
@@ -139,6 +153,8 @@ class Prefs(context: Context) {
     var javaScript by bool("javascript", true)
     var desktopByDefault by bool("desktop_default", false)
     var blockAutoplay by bool("block_autoplay", true)
+    var backgroundPlay by bool("background_play", true)
+    var readerSize by int("reader_size", 18)
     var openLinksInApps by bool("open_links_in_apps", true)
 
     // ---- blocking ----
@@ -160,6 +176,11 @@ class Prefs(context: Context) {
 
     // ---- privacy ----
     var tracking by enum("tracking", Tracking.Strict)
+    var secureDns by enum("secure_dns", SecureDns.Off)
+    var globalPrivacyControl by bool("gpc", true)
+    var hidePrivate by bool("hide_private", true)
+    /** Old versions refused every permission for good; those refusals are cleared once. */
+    var permissionsReset by bool("permissions_reset_14", false)
     var httpsOnly by bool("https_only", false)
     var recordHistory by bool("record_history", true)
     var savePasswords by bool("save_passwords", true)

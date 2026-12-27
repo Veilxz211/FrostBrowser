@@ -21,9 +21,8 @@ import app.frost.browser.util.tr
  * "Pinch to summarize": grabs the readable text of the page and streams a
  * short summary from Claude.
  *
- * The page is fetched again from its URL (GeckoView has no "read the DOM"
- * call without a WebExtension), so pages behind a login may summarize
- * their logged-out version.
+ * The text comes from the open page itself (see PageHelper), so pages behind
+ * a login work too; only when that fails is the address fetched again.
  */
 object Summarizer {
 
@@ -43,6 +42,11 @@ object Summarizer {
 
     class Page(val title: String, val text: String, val truncated: Boolean)
 
+    /** The page as the user sees it, read from the open tab. */
+    fun pageOf(a: app.frost.browser.engine.Article): Page? =
+        a.text.takeIf { it.length > 200 }?.let { Page(a.title, it.take(MAX_CHARS), it.length > MAX_CHARS) }
+
+    /** Fallback for pages the helper can't read: fetches the address again, signed out. */
     suspend fun readPage(url: String): Page = withContext(Dispatchers.IO) {
         val doc = Jsoup.connect(url)
             .userAgent("Mozilla/5.0 (Android 15; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0")

@@ -24,10 +24,17 @@ class BrowserApp : Application() {
     val haptics by lazy { Haptics(this, prefs) }
     val sync by lazy { SyncService(this) }
     val webChannel by lazy { WebChannel(sync) }
-    val downloads by lazy { app.frost.browser.engine.Downloads(this) }
+    val downloads by lazy { app.frost.browser.engine.Downloads(this) { runtime } }
     val favorites by lazy { app.frost.browser.util.Favorites(this) }
     val adBlock by lazy { app.frost.browser.engine.AdBlock(prefs) }
-    val popupGuard by lazy { app.frost.browser.engine.PopupGuard(prefs) }
+    val popupGuard by lazy { app.frost.browser.engine.PopupGuard(prefs, pages) }
+    val pages by lazy { app.frost.browser.engine.PageHelper() }
+    val media by lazy { app.frost.browser.engine.Media(this) }
+    val icons by lazy { app.frost.browser.engine.SiteIcons(this) { runtime } }
+    val siteNotifications by lazy { app.frost.browser.engine.SiteNotifications(this, icons) }
+
+    /** The screen on display, for things only an activity can start (security keys). */
+    var activity: MainActivity? = null
 
     // Created lazily: Gecko content processes also run Application.onCreate,
     // and only the main process may own the runtime.
@@ -50,11 +57,26 @@ class BrowserApp : Application() {
             .fontSizeFactor(prefs.textSize.factor)
             .forceUserScalableEnabled(prefs.forceZoom)
             .javaScriptEnabled(prefs.javaScript)
+            .globalPrivacyControlEnabled(prefs.globalPrivacyControl)
+            .webManifest(true)
             .build()
         GeckoRuntime.create(this, settings).also {
             if (sync.available) webChannel.install(it)
             popupGuard.install(it)
             adBlock.start(it)
+            applyDns(it.settings)
+            it.webNotificationDelegate = siteNotifications
+            // a tapped web notification may open its page
+            it.serviceWorkerDelegate = GeckoRuntime.ServiceWorkerDelegate { url -> org.mozilla.geckoview.GeckoResult.fromValue(tabs.openForWorker(url)) }
+            // security keys (USB, NFC) and passkeys need a system dialog
+            it.activityDelegate = GeckoRuntime.ActivityDelegate { intent ->
+                activity?.startForEngine(intent) ?: org.mozilla.geckoview.GeckoResult.fromException(IllegalStateException("no activity"))
+            }
+            if (!prefs.permissionsReset) {
+                // up to 0.13 every permission was refused, and Gecko remembers refusals for good
+                it.storageController.clearData(org.mozilla.geckoview.StorageController.ClearFlags.PERMISSIONS)
+                prefs.permissionsReset = true
+            }
             it.autocompleteStorageDelegate = PasswordStorageDelegate(sync.logins) { prefs.savePasswords }
         }
     }
@@ -66,6 +88,8 @@ class BrowserApp : Application() {
                 popupGuard.attach(it)
             }
             tm.popupGuard = popupGuard
+            tm.media = media
+            pages.onIcon = { session, page, icon -> if (tm.tabOf(session)?.private == false) icons.learn(page, icon) }
             tm.onVisit = { url, typed -> if (prefs.recordHistory) sync.recordVisit(url, typed) }
             tm.onTitle = { url, title -> if (prefs.recordHistory) sync.recordTitle(url, title) }
             tm.isVisited = { urls -> sync.history.getVisited(urls) }
@@ -100,10 +124,18 @@ class BrowserApp : Application() {
         s.setFontSizeFactor(prefs.textSize.factor)
         s.setForceUserScalableEnabled(prefs.forceZoom)
         s.setJavaScriptEnabled(prefs.javaScript)
+        s.setGlobalPrivacyControl(prefs.globalPrivacyControl)
+        applyDns(s)
         app.frost.browser.ai.Summarizer.replyLanguage = prefs.language.english
         app.frost.browser.util.I18n.language = prefs.language
     }
 
+    /** Encrypted DNS, so the network (or its operator) can't list the sites visited. Falls back to the system's when it is down. */
+    private fun applyDns(s: GeckoRuntimeSettings) {
+        val dns = prefs.secureDns
+        if (dns.url.isNotEmpty()) s.setTrustedRecursiveResolverUri(dns.url)
+        s.setTrustedRecursiveResolverMode(if (dns.url.isEmpty()) GeckoRuntimeSettings.TRR_MODE_OFF else GeckoRuntimeSettings.TRR_MODE_FIRST)
+    }
 
     /** While a private tab is on screen, pages are asked for their dark look (prefers-color-scheme: dark). */
     fun setPrivateLook(private: Boolean) {

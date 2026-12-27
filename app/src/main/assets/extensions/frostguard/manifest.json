@@ -5,8 +5,8 @@
       "id": "guard@frost.browser"
     }
   },
-  "name": "Frost – pop-up guard",
-  "version": "1.0",
+  "name": "Frost – page helpers",
+  "version": "1.1",
   "content_scripts": [
     {
       "matches": ["<all_urls>"],

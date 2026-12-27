@@ -25,12 +25,36 @@ object FilePicks {
         .mapNotNull { if (it.startsWith(".")) MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.drop(1)) else it }
         .distinct()
 
-    fun intent(context: Context, accept: List<String>, multiple: Boolean): Intent {
-        // old picks from earlier uploads are not needed any more
-        dir(context).listFiles()?.forEach { it.deleteRecursively() }
+    /** Picks from earlier days. Today's stay: a form can have several file fields, and uploads read them late. */
+    private fun cleanUp(context: Context) {
+        val old = System.currentTimeMillis() - 24 * 3_600_000L
+        dir(context).listFiles()?.forEach { if (it.lastModified() < old) it.deleteRecursively() }
+    }
+
+    fun wantsImages(accept: List<String>) = mimes(accept).any { it.startsWith("image/") }
+    fun wantsVideo(accept: List<String>) = mimes(accept).any { it.startsWith("video/") }
+    /** Only pictures or videos will do, so the camera is worth offering. */
+    fun wantsMedia(accept: List<String>) = mimes(accept).let { t -> t.isNotEmpty() && t.all { it.startsWith("image/") || it.startsWith("video/") } }
+
+    /** The camera app, writing into our cache. Returns the intent and the file it will fill. */
+    fun camera(context: Context, video: Boolean): Pair<Intent, File> {
+        cleanUp(context)
+        val folder = File(dir(context), System.nanoTime().toString()).apply { mkdirs() }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+        val file = File(folder, if (video) "VID_$stamp.mp4" else "IMG_$stamp.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val intent = Intent(if (video) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = android.content.ClipData.newRawUri("", uri)
+        return intent to file
+    }
+
+    fun intent(context: Context, accept: List<String>, multiple: Boolean, anyFile: Boolean = false): Intent {
+        cleanUp(context)
         val types = mimes(accept)
         val media = types.isNotEmpty() && types.all { it.startsWith("image/") || it.startsWith("video/") }
-        if (media && Build.VERSION.SDK_INT >= 33) {
+        if (media && !anyFile && Build.VERSION.SDK_INT >= 33) {
             // the system photo picker: the gallery, no permissions needed
             return Intent(MediaStore.ACTION_PICK_IMAGES).apply {
                 when {

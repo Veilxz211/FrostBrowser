@@ -44,6 +44,12 @@ class DownloadItem(
     var total by mutableLongStateOf(total)
     var done by mutableLongStateOf(0L)
     var state by mutableStateOf(state)
+    /** Bytes per second, smoothed; 0 = not known yet. */
+    var speed by mutableLongStateOf(0L)
+    /** Came from a private tab: works as usual but is not remembered in the list after a restart. */
+    var private = false
+    @Volatile internal var cancelled = false
+    internal var stream: java.io.InputStream? = null
     /** Where the finished file lives (content:// on Android 10+, file path below). */
     var uri by mutableStateOf(uri)
 }
@@ -52,7 +58,7 @@ class DownloadItem(
  * Saves files the engine hands over (GeckoView's onExternalResponse) into the phone's
  * Download folder and keeps a small list of them for the "Pobrane" sheet.
  */
-class Downloads(private val context: Context) {
+class Downloads(private val context: Context, private val runtime: () -> org.mozilla.geckoview.GeckoRuntime) {
     val items = mutableStateListOf<DownloadItem>()
     /** Called when a file finishes (the screen may open it, depending on settings). */
     var onFinished: (DownloadItem) -> Unit = {}
@@ -61,6 +67,62 @@ class Downloads(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     init { restore() }
+
+    /** Set by the service while it runs. */
+    internal var onChange: (() -> Unit)? = null
+
+    /** Downloads an address directly (long press on a link or an image, "try again"). */
+    fun fetch(url: String, private: Boolean, referrer: String? = null) {
+        if (url.startsWith("data:")) { saveInline(url, private); return }
+        val request = runCatching {
+            org.mozilla.geckoview.WebRequest.Builder(url).apply { if (referrer != null) referrer(referrer) }.build()
+        }.getOrNull() ?: run { toast(tr("Tego nie da się pobrać")); return }
+        val flags = org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE or
+            if (private) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else 0
+        org.mozilla.geckoview.GeckoWebExecutor(runtime()).fetch(request, flags).accept(
+            { r -> if (r != null && r.statusCode in 200..299) start(r, private) else toast(tr("Nie udało się pobrać: %s", URLUtil.guessFileName(url, null, null))) },
+            { toast(tr("Nie udało się pobrać: %s", URLUtil.guessFileName(url, null, null))) },
+        )
+    }
+
+    /** A picture written into the page itself (data:image/png;base64,…). */
+    private fun saveInline(url: String, private: Boolean) {
+        val head = url.substringAfter("data:").substringBefore(',')
+        val bytes = runCatching {
+            val body = url.substringAfter(',')
+            if (head.endsWith(";base64", true)) android.util.Base64.decode(Uri.decode(body), android.util.Base64.DEFAULT) else Uri.decode(body).toByteArray()
+        }.getOrNull() ?: run { toast(tr("Tego nie da się pobrać")); return }
+        val mime = head.substringBefore(';').ifBlank { "text/plain" }
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+        start(
+            WebResponse.Builder("https://frost.invalid/obraz.$ext").statusCode(200)
+                .header("content-type", mime).header("content-length", bytes.size.toString())
+                .body(bytes.inputStream()).build(),
+            private,
+        )
+    }
+
+    fun cancel(item: DownloadItem) {
+        if (item.state != DownloadState.Running) return
+        item.cancelled = true
+        // a read that waits for the network wakes up with an error
+        scope.launch(Dispatchers.IO) { runCatching { item.stream?.close() } }
+        items.remove(item)
+        persist()
+        onChange?.invoke()
+    }
+
+    fun retry(item: DownloadItem) {
+        if (item.state != DownloadState.Failed) return
+        items.remove(item)
+        fetch(item.url, item.private)
+    }
+
+    private fun keepAlive() {
+        val listener = onChange
+        if (listener != null) listener()
+        else runCatching { context.startForegroundService(Intent(context, DownloadService::class.java)) }
+    }
 
     fun start(response: WebResponse, private: Boolean) {
         val headers = response.headers.mapKeys { it.key.lowercase() }
@@ -71,33 +133,56 @@ class Downloads(private val context: Context) {
         val total = headers["content-length"]?.toLongOrNull() ?: -1L
         val body = response.body
         val item = DownloadItem(UUID.randomUUID().toString(), name, response.uri, mime, System.currentTimeMillis(), total)
+        item.private = private
+        item.stream = body
         items.add(0, item)
         toast(tr("Pobieram: %s", name))
         if (body == null) { item.state = DownloadState.Failed; persist(); return }
+        // a slow server is not a broken one: wait longer than Gecko's half a minute
+        runCatching { response.setReadTimeoutMillis(120_000) }
+        keepAlive()
 
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
+                var target: Target? = null
                 runCatching {
-                    val (out, uri, finish) = open(name, mime)
-                    out.use { o ->
+                    val t = open(name, mime).also { target = it }
+                    t.out.use { o ->
                         body.use { input ->
                             val buf = ByteArray(64 * 1024)
-                            var last = 0L
-                            while (true) {
+                            var done = 0L
+                            var shownAt = System.currentTimeMillis()
+                            var shown = 0L
+                            while (!item.cancelled) {
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 o.write(buf, 0, n)
-                                last += n
-                                // progress at most ~every 256 KB, so the UI isn't flooded
-                                if (last - item.done > 256 * 1024) withContext(Dispatchers.Main) { item.done = last }
+                                done += n
+                                // progress a few times a second, so the UI isn't flooded
+                                val now = System.currentTimeMillis()
+                                if (now - shownAt > 250) {
+                                    val rate = (done - shown) * 1000 / (now - shownAt)
+                                    shownAt = now; shown = done
+                                    withContext(Dispatchers.Main) {
+                                        item.done = done
+                                        item.speed = if (item.speed == 0L) rate else (item.speed * 3 + rate) / 4
+                                        onChange?.invoke()
+                                    }
+                                }
                             }
-                            withContext(Dispatchers.Main) { item.done = last; if (item.total <= 0) item.total = last }
+                            if (item.cancelled) error("cancelled")
+                            // the length in the header counts compressed bytes when the server compresses, so it
+                            // only proves a cut-off file when nothing was encoded
+                            if (total > 0 && done < total && headers["content-encoding"].isNullOrBlank()) error("cut off")
+                            withContext(Dispatchers.Main) { item.done = done; item.total = done }
                         }
                     }
-                    finish()
-                    uri
-                }.getOrNull()
+                    t.finish()
+                    t.uri
+                }.onFailure { target?.let { t -> runCatching { t.discard() } } }.getOrNull()
             }
+            item.stream = null
+            if (item.cancelled) { onChange?.invoke(); return@launch }
             if (ok != null) {
                 item.uri = ok.toString()
                 item.state = DownloadState.Done
@@ -108,6 +193,7 @@ class Downloads(private val context: Context) {
                 toast(tr("Nie udało się pobrać: %s", name))
             }
             persist()
+            onChange?.invoke()
         }
     }
 
@@ -124,12 +210,12 @@ class Downloads(private val context: Context) {
             .onFailure { toast(tr("Brak aplikacji do otwarcia tego pliku")) }
     }
 
-    fun remove(item: DownloadItem) { items.remove(item); persist() }
+    fun remove(item: DownloadItem) { if (item.state == DownloadState.Running) { cancel(item); return }; items.remove(item); persist() }
     fun clear() { items.removeAll { it.state != DownloadState.Running }; persist() }
 
     // ---- files ----
 
-    private data class Target(val out: OutputStream, val uri: Any, val finish: () -> Unit)
+    private class Target(val out: OutputStream, val uri: Any, val finish: () -> Unit, val discard: () -> Unit)
 
     private fun open(name: String, mime: String): Target {
         if (Build.VERSION.SDK_INT >= 29) {
@@ -142,16 +228,18 @@ class Downloads(private val context: Context) {
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("insert failed")
             val out = resolver.openOutputStream(uri) ?: error("no stream")
-            return Target(out, uri) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-            }
+            return Target(
+                out, uri,
+                finish = { resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) },
+                discard = { resolver.delete(uri, null, null) },
+            )
         }
         // Android 8–9: the app's own Download folder (no storage permission needed)
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
         var f = File(dir, name)
         var i = 1
         while (f.exists()) { f = File(dir, name.substringBeforeLast('.') + " ($i)." + name.substringAfterLast('.', "bin")); i++ }
-        return Target(f.outputStream(), f.absolutePath) {}
+        return Target(f.outputStream(), f.absolutePath, finish = {}, discard = { f.delete() })
     }
 
     private fun fileName(url: String, disposition: String?, mime: String): String {
@@ -170,7 +258,7 @@ class Downloads(private val context: Context) {
 
     private fun persist() {
         val arr = JSONArray()
-        items.filter { it.state != DownloadState.Running }.take(100).forEach {
+        items.filter { it.state != DownloadState.Running && !it.private }.take(100).forEach {
             arr.put(
                 JSONObject().put("id", it.id).put("name", it.name).put("url", it.url).put("mime", it.mime)
                     .put("at", it.startedAt).put("total", it.total).put("uri", it.uri ?: "").put("state", it.state.name)

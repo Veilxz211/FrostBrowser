@@ -45,8 +45,12 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
     }.apply {
         // TextureView lets the frosted-glass bar blur the page underneath it.
         setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
+        // printing and "save as PDF" need a window to show the system's dialog in
+        setActivityContextDelegate { context }
     }
 
+    /** The page is zoomed in: two fingers coming together zoom it back out and mean nothing else. */
+    var isZoomed: () -> Boolean = { false }
     var isAtTop: () -> Boolean = { false }
     var onTouchDown: () -> Unit = {}
     var onPull: (Float) -> Unit = {}
@@ -61,21 +65,25 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
     private var pulling = false
     private var multiTouch = false
     private var pinchScale = 1f
+    private var wasZoomed = false
 
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             pinchScale = 1f
+            wasZoomed = isZoomed()
             return true
         }
 
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             pinchScale *= detector.scaleFactor
-            onPinch(pinchScale)
+            // spread first: this is a zoom, whatever comes after
+            if (pinchScale > 1.04f) wasZoomed = true
+            if (!wasZoomed) onPinch(pinchScale)
             return true
         }
 
         override fun onScaleEnd(detector: ScaleGestureDetector) {
-            onPinchEnd(pinchScale)
+            if (!wasZoomed) onPinchEnd(pinchScale) else onPinchEnd(1f)
             pinchScale = 1f
         }
     })

@@ -124,7 +124,7 @@ private fun PageCard(haze: HazeState, onOutside: () -> Unit, content: @Composabl
         Column(
             Modifier
                 .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 74.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = p.aboveBar)
                 .fillMaxWidth()
                 .floating(RoundedCornerShape(28.dp), p)
                 .glass(haze, RoundedCornerShape(28.dp), p, strong = true)
