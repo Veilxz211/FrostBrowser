@@ -205,6 +205,8 @@ fun BrowserScreen(
 
     fun capture(tab: Tab?, thumbnail: Boolean = true) {
         if (tab == null || container.geckoView.session == null) return
+        // nothing but an empty page behind the start screen: the card draws its own picture
+        if (tab.url == Urls.HOME && tab.parentId == null) { tab.thumbnail = null; return }
         val vw = container.width; val vh = container.height
         if (vw <= 0 || vh <= 0) return
         if (thumbnail) {
@@ -721,7 +723,12 @@ fun BrowserScreen(
     val onStart = selected == null || (selected.url == Urls.HOME && selected.parentId == null)
 
     // new tab -> forget the old page's colour until we sample the new one
-    LaunchedEffect(selected?.id) { pageTopColor = null; delay(600); capture(tabs.selected, thumbnail = false) }
+    LaunchedEffect(selected?.id) {
+        pageTopColor = null
+        // the second look is for pages slow to paint: the first may still see the previous one
+        delay(600); capture(tabs.selected, thumbnail = false)
+        delay(1800); capture(tabs.selected, thumbnail = false)
+    }
 
     // the strip behind the clock / wifi / battery icons takes the page's own top colour
     val fallbackTop = when {
@@ -737,7 +744,8 @@ fun BrowserScreen(
 
     // dark or light system icons, to match what is behind them
     val view = LocalView.current
-    val darkSurface = statusColor.luminance() < 0.45f
+    // (the start screen and the tab switcher have their own backdrop, not the page's colour)
+    val darkSurface = if (onStart || showSwitcher) isPrivate || p.dark else statusColor.luminance() < 0.45f
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkSurface
@@ -1095,7 +1103,7 @@ fun BrowserScreen(
                 t, pageHaze, bookmarked, canSend = app.sync.account is AccountState.SignedIn && !t.private,
                 actions = PageMenuActions(
                     reload = go { tabs.reload(t) }, forward = go { tabs.goForward(t) },
-                    share = go { shareText(context, t.url, t.title) }, copy = go { copyText(context, t.url) },
+                    share = go { shareText(context, t.url, t.title) },
                     find = go { find = "" }, reader = go { openReader(false) }, listen = go { openReader(true) },
                     summarize = go { summarize() }, translate = go { tabs.translate(t) },
                     bookmark = { scope.launch { bookmarked = app.sync.toggleBookmark(t.url, t.title); if (bookmarked) haptics.confirm() else haptics.dismiss() } },

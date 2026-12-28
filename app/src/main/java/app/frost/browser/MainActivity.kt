@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // with the three navigation buttons Android would wash out everything behind them
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         app.activity = this
         if (savedInstanceState == null) handle(intent)
         // opened fresh from the launcher (after being swiped away): greet on the start screen

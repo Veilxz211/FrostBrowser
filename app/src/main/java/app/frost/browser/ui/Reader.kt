@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -146,6 +149,8 @@ fun ReaderSheet(article: Article, url: String, prefs: Prefs, readAloud: Boolean,
                 }
             }
         }
+        // the clock and the battery stay readable while the text scrolls
+        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(paper.copy(alpha = 0.95f)))
         Row(
             Modifier
                 .align(Alignment.BottomCenter)

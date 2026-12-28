@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -116,7 +117,7 @@ fun pinToHomeScreen(context: Context, app: BrowserApp, tab: Tab): Boolean {
 // ------------------------------------------------------------------ tools for the open page
 
 class PageMenuActions(
-    val reload: () -> Unit, val forward: () -> Unit, val share: () -> Unit, val copy: () -> Unit, val find: () -> Unit,
+    val reload: () -> Unit, val forward: () -> Unit, val share: () -> Unit, val find: () -> Unit,
     val reader: () -> Unit, val listen: () -> Unit, val summarize: () -> Unit, val translate: () -> Unit, val bookmark: () -> Unit,
     val desktop: () -> Unit, val print: () -> Unit, val homeScreen: () -> Unit, val send: () -> Unit, val site: () -> Unit,
 )
@@ -138,11 +139,10 @@ fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, canSend: Boolea
                 QuickAction(Icons.Rounded.Translate, if (tab.translated) tr("Oryginał") else tr("Przetłumacz"), active = tab.translated, enabled = tab.translated || tab.translateFrom != null, onClick = actions.translate),
                 QuickAction(Icons.AutoMirrored.Rounded.VolumeUp, tr("Na głos"), onClick = actions.listen),
                 QuickAction(Icons.Rounded.Computer, tr("Na komputer"), active = tab.desktop, onClick = actions.desktop),
-                QuickAction(Icons.Rounded.Refresh, tr("Odśwież"), onClick = actions.reload),
+                QuickAction(Icons.Rounded.Refresh, tr("Odśwież"), onClick = actions.reload).takeIf { !canSend }, // three full rows; pulling the page down reloads too
                 QuickAction(Icons.AutoMirrored.Rounded.ArrowForward, tr("Dalej"), enabled = tab.canGoForward, onClick = actions.forward),
                 QuickAction(Icons.Rounded.Print, tr("Drukuj, PDF"), onClick = actions.print),
                 QuickAction(Icons.AutoMirrored.Rounded.AddToHomeScreen, tr("Na pulpit"), enabled = !tab.private, onClick = actions.homeScreen),
-                QuickAction(Icons.Rounded.ContentCopy, tr("Kopiuj link"), onClick = actions.copy),
                 QuickAction(Icons.AutoMirrored.Rounded.Send, tr("Wyślij do Zen"), onClick = actions.send).takeIf { canSend },
             )
         )
@@ -172,7 +172,7 @@ fun LongPressCard(
         if (link != null) {
             if (webLink) {
                 MenuLine(Icons.AutoMirrored.Rounded.OpenInNew, tr("Otwórz w nowej karcie"), onClick = act { onOpen(link, false, false) })
-                MenuLine(Icons.Rounded.PhoneAndroid, tr("Otwórz w tle"), onClick = act { onOpen(link, true, false) })
+                MenuLine(Icons.Rounded.Layers, tr("Otwórz w tle"), onClick = act { onOpen(link, true, false) })
                 MenuLine(FrostIcons.Incognito, tr("Otwórz prywatnie"), onClick = act { onOpen(link, false, true) })
             }
             MenuLine(Icons.Rounded.ContentCopy, tr("Kopiuj link"), onClick = act { copyText(context, link.removePrefix("mailto:").removePrefix("tel:")) })
