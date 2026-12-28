@@ -140,10 +140,11 @@ fun PopCard(spot: Spot, width: Dp, onOutside: (() -> Unit)?, content: @Composabl
     val ime = WindowInsets.ime.getBottom(density)
     // set while laying out, read while drawing
     var from by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
+    // mostly in height: words must not be cut off at the sides on the way
     val start = when (spot) {
-        Spot.Middle -> Size(0.84f, 0.5f)
-        is Spot.Bar -> Size(0.72f, 0.2f)
-        is Spot.At -> Size(0.4f, 0.15f)
+        Spot.Middle -> Size(0.9f, 0.5f)
+        is Spot.Bar -> Size(0.88f, 0.2f)
+        is Spot.At -> Size(0.84f, 0.1f)
     }
     val dim = when (spot) {
         Spot.Middle -> if (p.dark) 0.55f else 0.34f

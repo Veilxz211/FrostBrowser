@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -879,7 +880,7 @@ fun ArchiveSheet(
     val p = palette()
     val haptics = LocalHaptics.current
     PopCard(Spot.Bar(), 480.dp, onOutside = { haptics.fall(); onDismiss() }) {
-        Column(Modifier.fillMaxWidth().height(520.dp).padding(18.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(18.dp)) {
             Text(tr("Archiwum"), color = p.content, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 tr("Karty nieużywane przez dłuższy czas trafiają tutaj automatycznie."),
@@ -887,7 +888,7 @@ fun ArchiveSheet(
             )
             Spacer(Modifier.height(12.dp))
             if (items.isEmpty()) {
-                Text(tr("Pusto ✨"), color = p.secondary, modifier = Modifier.padding(top = 24.dp))
+                Text(tr("Pusto ✨"), color = p.secondary, fontSize = 15.sp, modifier = Modifier.padding(vertical = 18.dp))
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(items) { item ->

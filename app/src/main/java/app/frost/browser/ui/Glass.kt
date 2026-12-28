@@ -159,7 +159,7 @@ fun Modifier.glass(
 }
 
 private fun buildFrost(p: FrostPalette, blur: Int): HazeBlurStyle {
-    val milk = ((if (p.dark) 0.58f else 0.62f) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.95f)
+    val milk = ((if (p.dark) 0.76f else 0.62f) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.95f)
     val vivid = ColorMatrix().apply { setToSaturation(1.35f) }
     return HazeBlurStyle {
         backgroundColor(p.base)

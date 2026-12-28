@@ -318,6 +318,8 @@ fun SearchOverlay(
                     .height(androidx.compose.ui.unit.lerp(p.bar, maxOf(p.bar, 54.dp), m.coerceIn(0f, 1f)))
                     .floating(CircleShape, p)
                     .glass(haze, CircleShape, p)
+                    // the sheet behind is solid, so the page must not shine through the field alone
+                    .background(p.surface.copy(alpha = m.coerceIn(0f, 1f)), CircleShape)
                     .background(tint, CircleShape)
                     .combinedClickableNoRipple { },
             ) {

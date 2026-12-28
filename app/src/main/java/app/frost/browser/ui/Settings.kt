@@ -965,9 +965,9 @@ fun PrimaryButton(text: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(p.accent, p.accent2)))
-            .bouncyClick(0.95f, onClick = onClick),
+            .clip(RoundedCornerShape(16.dp))
+            .background(p.accent)
+            .bouncyClick(0.96f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
 }
