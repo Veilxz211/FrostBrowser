@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -25,6 +26,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * How many times [periodMs] has passed, off the system's clock. Everything drawn with the same period
+ * is in step, so a background can be handed from one part of the screen to another without a jump.
+ */
+@Composable
+fun rememberTurns(periodMs: Int, still: Boolean = false): androidx.compose.runtime.State<Double> {
+    val turns = remember(periodMs) { androidx.compose.runtime.mutableDoubleStateOf(if (still) 0.0 else System.nanoTime() / 1e6 / periodMs) }
+    androidx.compose.runtime.LaunchedEffect(periodMs, still) {
+        if (!still) while (true) androidx.compose.animation.core.withInfiniteAnimationFrameNanos { turns.doubleValue = it / 1e6 / periodMs }
+    }
+    return turns
+}
 
 /** Colours for the drifting background blobs. */
 fun auroraColors(p: FrostPalette, private: Boolean): List<Color> =
@@ -43,12 +57,7 @@ fun Aurora(
     periodMs: Int = 20_000,
 ) {
     val p = palette()
-    val drift = rememberInfiniteTransition(label = "aurora")
-    val t by drift.animateFloat(
-        0f, (2 * Math.PI).toFloat(),
-        infiniteRepeatable(tween(if (p.reduceMotion) 10_000_000 else periodMs, easing = LinearEasing), RepeatMode.Restart),
-        label = "t",
-    )
+    val turns by rememberTurns(periodMs, still = p.reduceMotion)
     Box(modifier.fillMaxSize()) {
         Canvas(
             Modifier
@@ -57,6 +66,8 @@ fun Aurora(
         ) {
             val w = size.width
             val h = size.height
+            // all speeds are whole hundredths, so the pattern repeats without a jump after 100 turns
+            val t = ((turns % 100.0) * 2 * Math.PI).toFloat()
             colors.forEachIndexed { i, c ->
                 val phase = i * 1.7f
                 val speed = 1f + i * 0.23f

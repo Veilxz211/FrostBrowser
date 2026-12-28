@@ -152,9 +152,9 @@ fun BottomBar(
     canBack: Boolean = tab?.canGoBack == true,
     swipeEnabled: Boolean = true,
     /** Visual lift of the bar while it is being pulled (px, up is positive). */
-    pullUp: Float = 0f,
+    pullUp: () -> Float = { 0f },
     /** 0..1: how far the pull has turned the capsule into a bare link. */
-    pullShrink: Float = 0f,
+    pullShrink: () -> Float = { 0f },
     /** The search field is standing in for the capsule. */
     capsuleHidden: Boolean = false,
     /** Tap on "+" while the quick menu is open: close it. */
@@ -228,7 +228,7 @@ fun BottomBar(
     val close = ramp(t, 0f, 0.35f)    // the capsule's right end flows over the gap into the bubble
     val squeeze = ramp(t, 0.2f, 1f)   // ...then the whole capsule drains into it
     val shrink = ramp(t, 0f, 0.4f)    // its contents fade out
-    val pull = pullShrink.coerceIn(0f, 1f)
+    val pull = pullShrink().coerceIn(0f, 1f)
 
     val labelX = remember { Animatable(0f) }
     val switchPx = with(density) { 84.dp.toPx() }
@@ -269,7 +269,7 @@ fun BottomBar(
         val capY: Dp = 0.dp
         val capAlpha = 1f - ramp(t, 0.75f, 1f)
         val corner = capH / 2
-        val lift = -pullUp
+        fun lift() = -pullUp()
 
         // left end of the capsule (the back arrow and around it): dragging from there to the right
         // tucks the capsule into the "+" bubble instead of swiping tabs
@@ -285,7 +285,7 @@ fun BottomBar(
             modifier = Modifier
                 .offset(x = capX, y = capY + (p.bar - capH) / 2)
                 .size(capW, capH)
-                .graphicsLayer { translationY = lift },
+                .graphicsLayer { translationY = lift() },
         )
 
         // ---- the capsule (drains into the "+" bubble when scrolling down) ----
@@ -294,7 +294,7 @@ fun BottomBar(
                 .offset(x = capX, y = capY + (p.bar - capH) / 2)
                 .size(capW, capH)
                 .graphicsLayer {
-                    translationY = lift; alpha = capAlpha
+                    translationY = lift(); alpha = capAlpha
                     // stretches sideways and flattens as it pops out, then settles
                     val j = capJelly.value
                     scaleX = 1f + 0.05f * j; scaleY = 1f - 0.08f * j
@@ -528,7 +528,7 @@ fun BottomBar(
                     val pulled = 0.1f * sin(PI.toFloat() * showDrag.value.coerceIn(0f, 1f))
                     scaleX = (1f + 0.12f * gulp + hungry - pulled + 0.12f * j) * plusPress
                     scaleY = (1f + 0.12f * gulp + hungry + pulled * 0.5f - 0.12f * j) * plusPress
-                    translationY = lift
+                    translationY = lift()
                 }
                 .floating(CircleShape, p, elevation = 14.dp)
                 .background(plusBrush(p, private), CircleShape)
@@ -641,7 +641,7 @@ fun BottomBar(
                 Modifier
                     .offset(x = full - bubble)
                     .size(bubble)
-                    .graphicsLayer { translationY = lift },
+                    .graphicsLayer { translationY = lift() },
             ) {
                 val c = center
                 val r = size.minDimension / 2 + 3.dp.toPx()

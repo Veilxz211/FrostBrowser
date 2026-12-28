@@ -74,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -97,10 +98,38 @@ import app.frost.browser.util.Urls
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlin.math.abs
-import kotlin.math.min
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
+
+/**
+ * What the tab switcher and the screen under it share. A card does not fade into the page: it grows until
+ * it lies exactly where the page is, the real bar stretches out of the link pill meanwhile, and then the
+ * switcher is simply gone. All of that runs on [openT].
+ */
+@androidx.compose.runtime.Stable
+class SwitcherMotion(private: Boolean = false) {
+    /** 0 = regular deck on screen, 1 = private deck (it sits above and slides down). */
+    val deck = Animatable(if (private) 1f else 0f)
+    /** The card that is turning into the page, and how far it got. */
+    var opening by mutableStateOf<Tab?>(null)
+    val openT = Animatable(0f)
+    /** Goes back to the tab the switcher was opened from, the same way a tapped card opens. */
+    internal var back: (() -> Unit)? = null
+    fun goBack(): Boolean = back?.let { it(); true } ?: false
+}
+
+/** The start screen at full size, for the cards of tabs that show nothing else ([top] = height of the status bar). */
+class HomeFace(val width: Int, val height: Int, val top: Int, val content: @Composable (private: Boolean) -> Unit)
+
+val LocalHomeFace = androidx.compose.runtime.staticCompositionLocalOf<HomeFace?> { null }
 
 /**
  * Tab switcher: big cards in a horizontal carousel over a dusky gradient.
@@ -116,6 +145,10 @@ fun TabSwitcher(
     allTabs: List<Tab>,
     selected: Tab?,
     archiveCount: Int,
+    motion: SwitcherMotion,
+    haze: HazeState,
+    /** Colour of the strip behind the clock on the page that is opening. */
+    statusColor: () -> Color,
     onSelect: (Tab) -> Unit,
     onClose: (Tab) -> Unit,
     onNew: (private: Boolean) -> Unit,
@@ -130,33 +163,51 @@ fun TabSwitcher(
     val base = palette()
     val dark = remember(base) { base.asDark() }
     val haptics = LocalHaptics.current
-    val haze = remember { HazeState() }
     val scope = rememberCoroutineScope()
+    val statusH = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
 
     val normal = allTabs.filter { !it.private }
     val privateTabs = allTabs.filter { it.private }
     val normalPager = rememberPagerState(initialPage = normal.indexOf(selected).coerceAtLeast(0)) { normal.size }
     val privatePager = rememberPagerState(initialPage = privateTabs.indexOf(selected).coerceAtLeast(0)) { privateTabs.size }
 
-    // 0 = regular deck on screen, 1 = private deck (it sits above and slides down)
-    val deck = remember { Animatable(if (selected?.private == true) 1f else 0f) }
+    val deck = motion.deck
     val inPrivate = deck.value > 0.5f
 
 
     var screen by remember { mutableStateOf(Rect.Zero) }
-    var opening by remember { mutableStateOf<Tab?>(null) }
-    val openT = remember { Animatable(0f) }
+    val opening = motion.opening
+    val openT = motion.openT
+    // read while drawing only: opening a card moves layers, it does not compose anything anew
+    val opened = { openT.value.coerceIn(0f, 1f) }
+    // the backdrop keeps the page it was opened from until the card covers it
+    var tintTab by remember { mutableStateOf(selected) }
+    if (opening == null && tintTab != selected) tintTab = selected
+
+    var leaving by remember { mutableStateOf(false) }
     fun open(tab: Tab) {
-        if (opening != null) return
+        if (leaving) return
+        leaving = true
         haptics.confirm()
-        opening = tab
-        // swap the page underneath right away, so no old page flashes when the deck fades
-        onPreview(tab)
         scope.launch {
-            openT.animateTo(1f, Motion.glide(base))
+            // going back while looking at another card: slide to it first
+            val target = if (tab.private) 1f else 0f
+            val pager = if (tab.private) privatePager else normalPager
+            val at = (if (tab.private) privateTabs else normal).indexOf(tab)
+            if (deck.value != target) runCatching { deck.animateTo(target, Motion.snappy(base)) }
+            if (at >= 0 && (at != pager.currentPage || pager.currentPageOffsetFraction != 0f)) runCatching { pager.animateScrollToPage(at) }
+            coroutineContext.ensureActive()   // a finger may stop the slide, but not the opening
+            motion.opening = tab
+            // the page underneath is swapped now; that takes the main thread a moment, so move only after it
+            val swap = tab != selected
+            onPreview(tab)
+            if (swap) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            openT.animateTo(1f, Motion.expand(base))
             onSelect(tab)
         }
     }
+    androidx.compose.runtime.SideEffect { motion.back = selected?.takeIf { it in allTabs }?.let { t -> { open(t) } } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { motion.back = null } }
 
     // ---- moving between the decks ----
     var deckFrom by remember { mutableStateOf(0f) }
@@ -200,31 +251,38 @@ fun TabSwitcher(
                 )
             }
     ) {
-        val chromeAlpha = (1f - openT.value).coerceIn(0f, 1f)
+        // everything around the card is out of the way before the card gets there
+        val chromeAlpha = { 1f - ramp(opened(), 0f, 0.35f) }
         val h = screen.height
 
+        // the glass on top blurs the backdrop and the cards alike
+        Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f)) {
         // backgrounds: the private dusk fades in as its deck comes down
-        DuskBackground(selected, haze, false)
-        if (deck.value > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = deck.value }) { DuskBackground(selected, haze, true) }
+        if (deck.value < 0.999f) DuskBackground(tintTab, false)
+        if (deck.value > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = deck.value.coerceIn(0f, 1f) }) { DuskBackground(tintTab, true) }
 
         // ---- the two decks ----
         Deck(
             tabs = normal, pager = normalPager, private = false,
-            offsetY = deck.value * h, screen = screen, opening = opening, openT = openT.value, chromeAlpha = chromeAlpha,
+            offsetY = deck.value * h, statusH = statusH, opening = opening, openT = opened, chromeAlpha = chromeAlpha, statusColor = statusColor,
             onOpen = { open(it) }, onClose = onClose,
             onDeckDrag = { deckDrag(it) }, onDeckDragEnd = { deckDragEnd() },
         )
         if (deck.value > 0.001f || privateTabs.isNotEmpty()) CompositionLocalProvider(LocalPalette provides dark) {
             Deck(
                 tabs = privateTabs, pager = privatePager, private = true,
-                offsetY = (deck.value - 1f) * h, screen = screen, opening = opening, openT = openT.value, chromeAlpha = chromeAlpha,
+                offsetY = (deck.value - 1f) * h, statusH = statusH, opening = opening, openT = opened, chromeAlpha = chromeAlpha, statusColor = statusColor,
                 onOpen = { open(it) }, onClose = onClose,
                 onDeckDrag = { deckDrag(it) }, onDeckDragEnd = { deckDragEnd() },
             )
         }
 
+        }
+
         // which deck is on screen: a small pill whose highlight rides along with the decks,
         // and a chevron that points the way to the other one
+        val arrive = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { arrive.animateTo(1f, Motion.snappy(base)) }
         run {
             DeckIndicator(
                 deck = deck.value,
@@ -233,7 +291,10 @@ fun TabSwitcher(
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 14.dp)
-                    .graphicsLayer { alpha = chromeAlpha },
+                    .graphicsLayer {
+                        alpha = arrive.value.coerceIn(0f, 1f) * (1f - ramp(opened(), 0f, 0.2f))
+                        translationY = -(1f - arrive.value) * 16.dp.toPx() - opened() * 40.dp.toPx()
+                    },
             ) { toPrivate ->
                 val target = if (toPrivate) 1f else 0f
                 if (target != deck.value) { haptics.confirm(); scope.launch { deck.animateTo(target, Motion.bouncy(base)) } }
@@ -246,7 +307,7 @@ fun TabSwitcher(
             val drop = remember { Animatable(-dropFromPx) }
             LaunchedEffect(Unit) {
                 if (dropFromPx > 1f) {
-                    drop.animateTo(0f, if (p.reduceMotion) snap() else spring(dampingRatio = 0.42f, stiffness = 420f))
+                    drop.animateTo(0f, if (p.reduceMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 420f))
                     haptics.tap()
                 }
             }
@@ -256,7 +317,11 @@ fun TabSwitcher(
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
                     .padding(start = BAR_SIDE, bottom = BAR_BOTTOM)
-                    .graphicsLayer { alpha = chromeAlpha; translationY = drop.value }
+                    .graphicsLayer {
+                        // makes room for the bar that stretches over its place
+                        alpha = 1f - ramp(opened(), 0f, 0.3f); translationY = drop.value
+                        translationX = -opened() * 60.dp.toPx()
+                    }
                     .size(base.bar)
                     .floating(CircleShape, base, elevation = 14.dp)
                     .glass(haze, CircleShape, base, blur = 30)
@@ -265,7 +330,8 @@ fun TabSwitcher(
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.MoreHoriz, tr("Więcej"), Modifier.size(22.dp), tint = base.content) }
 
-            Box(
+            // while a card opens, the real bar (with its own "+") is already in place of these two
+            if (opening == null) Box(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
@@ -281,15 +347,15 @@ fun TabSwitcher(
                 Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(28.dp), tint = Color.White)
             }
 
-            // the link bar: the pulled-up bar lands here, scrolls with the cards, and on opening a
-            // card stretches back into the normal bottom bar (left edge 14dp, + bubble untouched)
+            // the link bar: the pulled-up bar lands here and scrolls with the cards; it has the exact shape
+            // the real bar has when it is pulled up, so one takes over from the other unseen
             val context = androidx.compose.ui.platform.LocalContext.current
             var linkMenu by remember { mutableStateOf(false) }
-            if (activeTabs.isNotEmpty() || opening != null) BoxWithConstraints(
+            if (activeTabs.isNotEmpty() && opening == null) BoxWithConstraints(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(start = lerp((BAR_SIDE + base.bar + BAR_GAP).value, BAR_SIDE.value, openT.value.coerceIn(0f, 1f)).dp, end = BAR_SIDE + base.bar + BAR_GAP, bottom = BAR_BOTTOM)
+                    .padding(start = BAR_SIDE + base.bar + BAR_GAP, end = BAR_SIDE + base.bar + BAR_GAP, bottom = BAR_BOTTOM)
                     .fillMaxWidth()
                     .height(base.bar)
                     .graphicsLayer { translationY = drop.value }
@@ -304,27 +370,7 @@ fun TabSwitcher(
                     ) { current?.let { open(it) } },
             ) {
                 val wPx = constraints.maxWidth.toFloat()
-                val opened = opening
-                if (opened != null) {
-                    // while opening: just that card's link, centred like the bar shows it
-                    LinkLabel(opened, base, Modifier.fillMaxSize())
-                    if (opened.canGoBack) {
-                        val o = openT.value.coerceIn(0f, 1f)
-                        Box(
-                            Modifier
-                                .align(Alignment.CenterStart)
-                                .size(base.bar)
-                                .graphicsLayer {
-                                    alpha = o
-                                    // comes out from behind the link (to its right) into its place
-                                    translationX = (1f - o) * 72.dp.toPx()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, null, Modifier.size(19.dp).padding(start = 4.dp), tint = base.content)
-                        }
-                    }
-                } else {
+                run {
                     // two tapes of links, stacked like the decks: the private one sits above and
                     // slides down into the bar as its deck comes down
                     val hPx = constraints.maxHeight.toFloat()
@@ -436,16 +482,15 @@ fun TabSwitcher(
 @Composable
 private fun LinkLabel(t: Tab, p: FrostPalette, modifier: Modifier) {
     Row(
-        modifier.padding(horizontal = 14.dp),
+        modifier.padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val q = Urls.searchQuery(t.url)
         BarSymbol(t)
         Spacer(Modifier.width(9.dp))
         Text(
-            (q ?: Urls.displayHost(t.url)).ifEmpty { tr("Nowa karta") },
-            color = p.content, fontSize = BAR_TEXT, fontWeight = FontWeight.SemiBold,
+            barLabel(t),
+            color = if (Urls.displayHost(t.url).isEmpty() && Urls.searchQuery(t.url) == null) p.secondary else p.content, fontSize = BAR_TEXT, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
@@ -458,10 +503,11 @@ private fun Deck(
     pager: androidx.compose.foundation.pager.PagerState,
     private: Boolean,
     offsetY: Float,
-    screen: Rect,
+    statusH: Float,
     opening: Tab?,
-    openT: Float,
-    chromeAlpha: Float,
+    openT: () -> Float,
+    chromeAlpha: () -> Float,
+    statusColor: () -> Color,
     onOpen: (Tab) -> Unit,
     onClose: (Tab) -> Unit,
     onDeckDrag: (Float) -> Unit,
@@ -476,18 +522,17 @@ private fun Deck(
     var gapFromRight by remember { mutableStateOf(true) }
 
     BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationY = offsetY }) {
-        val screenAspect = if (screen.width > 0f) screen.height / screen.width else 2.1f
-        var cardW: Dp = maxWidth * CARD_W
-        var cardH: Dp = cardW * screenAspect
-        val maxH = maxHeight * CARD_MAX_H
-        if (cardH > maxH) { cardH = maxH; cardW = cardH / screenAspect }
+        val rect = switcherCardRect(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), statusH)
+        val pageRect = Rect(0f, statusH, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        val cardW: Dp = with(LocalDensity.current) { rect.width.toDp() }
+        val cardH: Dp = with(LocalDensity.current) { rect.height.toDp() }
         val sidePad = (maxWidth - cardW) / 2
 
         if (tabs.isEmpty()) {
             Column(
                 Modifier
                     .align(Alignment.Center)
-                    .graphicsLayer { alpha = chromeAlpha },
+                    .graphicsLayer { alpha = chromeAlpha() },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (private) {
@@ -523,9 +568,13 @@ private fun Deck(
                 cardHeight = cardH,
                 slideX = if (shifted) (if (gapFromRight) gapShift.value else -gapShift.value) else 0f,
                 opening = opening == tab,
-                openProgress = if (opening == tab) openT else 0f,
-                othersFade = if (opening != null && opening != tab) chromeAlpha else 1f,
-                screen = screen,
+                openProgress = if (opening == tab) openT else AtRest,
+                othersFade = if (opening != null && opening != tab) chromeAlpha else Shown,
+                pageRect = pageRect,
+                // the neighbours step aside for the card that opens
+                aside = if (opening == null || opening == tab) 0f else if (page < pager.currentPage) -1f else 1f,
+                motionShare = openT,
+                statusColor = statusColor,
                 onClick = {
                     if (page == pager.currentPage) onOpen(tab)
                     else scope.launch { haptics.tap(); pager.animateScrollToPage(page) }
@@ -571,12 +620,11 @@ private fun MoreItem(icon: ImageVector, label: String, danger: Boolean = false, 
 
 /** Blurred colour blobs drifting around, tinted by the current page; deep violet when private. */
 @Composable
-fun DuskBackground(selected: Tab?, haze: HazeState, privateMode: Boolean) {
+fun DuskBackground(selected: Tab?, privateMode: Boolean) {
     val p = palette()
     Box(
         Modifier
             .fillMaxSize()
-            .hazeSource(haze)
             .background(if (privateMode) Color(0xFF0D0B1E) else p.base)
     ) {
         Aurora(auroraColors(p, privateMode), intensity = if (privateMode) 0.9f else if (p.dark) 0.7f else 0.55f)
@@ -603,15 +651,15 @@ fun DuskBackground(selected: Tab?, haze: HazeState, privateMode: Boolean) {
 /**
  * Where the centre card sits in the switcher (px, in screen coordinates). The pull-to-open
  * preview lands the page exactly here, so handing over to the real switcher is seamless.
- * Mirrors the layout below: card 70% wide (max 58% tall), pager padded 24dp at the top,
- * a 32dp title block above the card.
+ * A card is the page made smaller, nothing cut and nothing stretched: it has the shape of the page's
+ * area, which starts below the status bar ([top] px high).
  */
 /** Card size in the switcher, as a share of the screen width / height. */
 private const val CARD_W = 0.80f
 private const val CARD_MAX_H = 0.66f
 
-fun switcherCardRect(w: Float, h: Float, density: Float): Rect {
-    val aspect = h / w
+fun switcherCardRect(w: Float, h: Float, top: Float): Rect {
+    val aspect = (h - top) / w
     var cw = w * CARD_W
     var ch = cw * aspect
     val maxH = h * CARD_MAX_H
@@ -620,6 +668,9 @@ fun switcherCardRect(w: Float, h: Float, density: Float): Rect {
     return Rect(w / 2f - cw / 2f, cy - ch / 2f, w / 2f + cw / 2f, cy + ch / 2f)
 }
 
+private val AtRest = { 0f }
+private val Shown = { 1f }
+
 @Composable
 private fun TabCard(
     tab: Tab,
@@ -627,9 +678,15 @@ private fun TabCard(
     cardHeight: Dp,
     slideX: Float,
     opening: Boolean,
-    openProgress: Float,
-    othersFade: Float,
-    screen: Rect,
+    openProgress: () -> Float,
+    othersFade: () -> Float,
+    /** Where the page is on screen: an opening card ends up exactly there. */
+    pageRect: Rect,
+    /** -1 or 1: another card opens, and this one steps off to that side as it does. */
+    aside: Float,
+    motionShare: () -> Float,
+    /** Colour behind the clock on the page this card turns into. */
+    statusColor: () -> Color,
     onClick: () -> Unit,
     onClose: () -> Unit,
     /** Private cards are thrown away downwards (their deck sits above), regular ones upwards. */
@@ -643,25 +700,25 @@ private fun TabCard(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dragY = remember { Animatable(0f) }
-    var bounds by remember { mutableStateOf(Rect.Zero) }
     val closePx = with(density) { 140.dp.toPx() }
     val dir = if (closeDown) 1f else -1f
     // slideX is in "pages": while closing a neighbour, this card still sits where it was
     val dist = abs(slideX - pageOffset).coerceAtMost(1.5f)   // visual position relative to the centre
 
-    // the open spring may overshoot past 1 – a negative corner radius would crash Compose
-    val radius = lerp(30f, 0f, openProgress.coerceIn(0f, 1f))
-    val shape = RoundedCornerShape(radius.dp)
     Box(
         Modifier
             .fillMaxWidth()
             .height(cardHeight)
-            .onGloballyPositioned { if (!opening) bounds = it.boundsInRoot() }
             .graphicsLayer {
-                translationX = slideX * (size.width + 16.dp.toPx())
+                val open = openProgress()
+                // step aside just as fast as the opening card needs the room
+                translationX = slideX * (size.width + 16.dp.toPx()) + (if (aside == 0f) 0f else aside * motionShare() * size.width * 0.6f)
+                // an opening card also grows the part of the page that lies behind the clock
+                shape = InsetRound(-pageRect.top * size.width / pageRect.width * open, (30f * (1f - open)).coerceAtLeast(0f).dp.toPx())
+                clip = true
                 // neighbours sit a little smaller and dimmer, like a deck
                 val deckScale = lerp(1f, 0.86f, dist.coerceAtMost(1f))
-                alpha = lerp(1f, 0.55f, dist.coerceAtMost(1f)) * othersFade
+                alpha = lerp(1f, 0.55f, dist.coerceAtMost(1f)) * othersFade()
 
                 // swipe to close
                 val away = (dragY.value * dir).coerceAtLeast(0f)
@@ -670,12 +727,12 @@ private fun TabCard(
                 rotationZ = dragY.value / closePx * 2f * dir
 
                 // zoom into the page
-                if (opening && bounds.width > 0f && screen.width > 0f) {
-                    val full = min(screen.width / bounds.width, screen.height / bounds.height)
-                    val s = lerp(deckScale, full, openProgress)
-                    scaleX = s; scaleY = s
-                    translationX = (screen.center.x - bounds.center.x) * openProgress
-                    translationY = (screen.center.y - bounds.center.y) * openProgress
+                if (opening && size.width > 0f) {
+                    scaleX = lerp(deckScale, pageRect.width / size.width, open)
+                    scaleY = lerp(deckScale, pageRect.height / size.height, open)
+                    // it opens from the centre of the screen (cards are centred), the page lies below the clock
+                    translationX = 0f
+                    translationY = (pageRect.center.y - pageRect.bottom / 2f) * open
                 } else {
                     scaleX = shrink * deckScale; scaleY = shrink * deckScale
                 }
@@ -710,17 +767,22 @@ private fun TabCard(
                     },
                 )
             }
-            .clip(shape)
+            .drawBehind {
+                if (opening && !tab.atHome) {
+                    val h = pageRect.top * size.width / pageRect.width
+                    drawRect(statusColor(), Offset(0f, -h), androidx.compose.ui.geometry.Size(size.width, h + 1f))
+                }
+            }
             .background(if (p.dark) Color(0xFF1E1E24) else Color.White)
             .bouncyClick(0.97f, onClick = onClick),
     ) {
-        CardFace(tab)
+        CardFace(tab, plain = if (opening) statusColor() else Color.Transparent) { if (opening) openProgress() else 0f }
         // the site's icon tucked into the top-left corner, concentric with the card's rounding
         CornerFavicon(
             tab,
             Modifier
                 .align(Alignment.TopStart)
-                .graphicsLayer { alpha = (1f - openProgress * 3f).coerceIn(0f, 1f) },
+                .graphicsLayer { alpha = (1f - openProgress() * 3f).coerceIn(0f, 1f) },
         )
         if (tab.loading) {
             Box(
@@ -736,10 +798,35 @@ private fun TabCard(
 
 /** Thumbnail of the page, or a big initial on the accent gradient. */
 @Composable
-fun CardFace(tab: Tab) {
+fun CardFace(
+    tab: Tab,
+    /** Without a picture, the letter melts into this colour as [asPage] goes to 1 (the card becomes the page). */
+    plain: Color = Color.Transparent,
+    asPage: () -> Float = { 0f },
+) {
     val p = palette()
     val thumb = tab.thumbnail
-    if (thumb != null) {
+    val home = LocalHomeFace.current
+    if (tab.atHome && home != null) {
+        // the start screen itself, laid out at full size and drawn small
+        Box(
+            Modifier
+                .fillMaxSize()   // (the card clips it; its top, behind the clock, shows when the card opens)
+                .clearAndSetSemantics { }
+                .layout { m, c ->
+                    val s = c.maxWidth / home.width.toFloat()
+                    val placed = m.measure(Constraints.fixed(home.width, home.height))
+                    layout(c.maxWidth, c.maxHeight) {
+                        placed.placeWithLayer(0, 0) {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = s; scaleY = s; translationY = -home.top * s
+                        }
+                    }
+                },
+        ) { home.content(tab.private) }
+        // touches belong to the card, not to the shortcuts on it
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+    } else if (thumb != null) {
         Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
     } else {
         Box(
@@ -752,6 +839,7 @@ fun CardFace(tab: Tab) {
                 Urls.displayHost(tab.url).take(1).uppercase().ifEmpty { "✦" },
                 color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Black,
             )
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(plain, alpha = asPage().coerceIn(0f, 1f)) })
         }
     }
 }
@@ -774,6 +862,12 @@ fun CornerFavicon(tab: Tab, modifier: Modifier = Modifier) {
     ) {
         SiteIcon(tab.url, 19f)
     }
+}
+
+/** A rounded rectangle that leaves out the layer's first [top] px (or reaches that much above it, if negative). */
+class InsetRound(private val top: Float, private val radius: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(0f, top, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(radius)))
 }
 
 /** Where site icons come from (compose state: null until the icon is known). */

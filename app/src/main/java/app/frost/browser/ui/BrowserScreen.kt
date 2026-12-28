@@ -69,6 +69,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -195,6 +198,15 @@ fun BrowserScreen(
     var pullArmed by remember { mutableStateOf(false) }
     var switcherFromBar by remember { mutableStateOf(false) }
     var switcherDrop by remember { mutableFloatStateOf(0f) }
+    var deckMotion by remember { mutableStateOf(SwitcherMotion()) }
+    // the switcher left by a card that became the page: it is taken away at once, there is nothing to fade
+    var leftByCard by remember { mutableStateOf(false) }
+    // the picture of a page that was just opened lies over it until the engine has drawn the real one
+    var cover by remember { mutableStateOf<Tab?>(null) }
+    val coverAlpha = remember { Animatable(0f) }
+    var coverJob by remember { mutableStateOf<Job?>(null) }
+    var drawn by remember { mutableStateOf<String?>(null) }   // id of the tab the engine last put on screen
+    var coverWait by remember { mutableStateOf(0L) }
     val armPx = with(density) { 120.dp.toPx() }
     fun pullLift(prog: Float): Float {
         val raw = prog * armPx
@@ -216,25 +228,43 @@ fun BrowserScreen(
         if (old == null || abs(old.red - c.red) + abs(old.green - c.green) + abs(old.blue - c.blue) > 0.02f) pageTopColor = c
     }
 
-    fun capture(tab: Tab?, thumbnail: Boolean = true) {
+    /** Sharp pictures are for the tabs used last; the others keep a small one, so many tabs stay cheap. */
+    fun trimThumbnails() {
+        val big = tabs.tabs.filter { (it.thumbnail?.width ?: 0) > 420 }.sortedByDescending { it.lastActive }.drop(8)
+        if (big.isEmpty()) return
+        scope.launch {
+            big.forEach { t ->
+                val from = t.thumbnail ?: return@forEach
+                val small = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    Bitmap.createScaledBitmap(from.asAndroidBitmap(), 420, from.height * 420 / from.width, true).asImageBitmap()
+                }
+                if (t.thumbnail === from) t.thumbnail = small
+            }
+        }
+    }
+
+    fun capture(tab: Tab?, thumbnail: Boolean = true, sharp: Boolean = false) {
         if (tab == null || container.geckoView.session == null) return
         // nothing but an empty page behind the start screen: the card draws its own picture
         if (tab.url == Urls.HOME && tab.parentId == null) { tab.thumbnail = null; return }
+        // the view may still show the page before this one: that would be a picture of the wrong tab
+        if (thumbnail && (tab != tabs.selected || drawn != tab.id)) return
         val vw = container.width; val vh = container.height
         if (vw <= 0 || vh <= 0) return
         if (thumbnail) {
             // a card-sized copy: the top colour comes from it too
-            val w = 420
+            val w = if (sharp) minOf(vw, 1080) * 4 / 5 else 420
             val h = (vh * (w / vw.toFloat())).toInt().coerceAtLeast(1)
             val bmp = container.snapshot(w, h) ?: return
             if (blank(bmp)) { bmp.recycle(); return }
-            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
-            tab.thumbnail = bmp.asImageBitmap()
+            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
+            tabs.picture(tab, bmp.asImageBitmap())
+            if (sharp) trimThumbnails()
         } else {
             // just the colour at the top of the page (tints the status bar, like Safari): a tiny copy
             val bmp = container.snapshot(24, (24f * vh / vw).toInt().coerceAtLeast(8)) ?: return
             // nothing painted yet: an all-black (or see-through) picture says nothing about the page
-            if (tab == tabs.selected && !blank(bmp)) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
+            if (tab == tabs.selected && !blank(bmp)) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
             bmp.recycle()
             container.repaint()
         }
@@ -249,7 +279,7 @@ fun BrowserScreen(
 
     fun onPullDrag(up: Float) {
         if (showSwitcher) return
-        if (pullP.value == 0f && up > 0f) capture(tabs.selected)   // fresh thumbnail for the card
+        if (pullP.value == 0f && up > 0f) capture(tabs.selected, sharp = true)   // fresh thumbnail for the card
         val before = pullP.value
         val prog = up / armPx
         // the string tightens: soft ticks, then a firm thump when it is armed
@@ -264,6 +294,8 @@ fun BrowserScreen(
             // released armed: the switcher takes over exactly where the preview is
             switcherDrop = pullLift(pullP.value)
             switcherFromBar = true
+            leftByCard = false
+            deckMotion = SwitcherMotion(tabs.selected?.private == true)
             showSwitcher = true
             haptics.rise()
             scope.launch {
@@ -274,10 +306,38 @@ fun BrowserScreen(
         } else {
             // let go too early: the string twangs back
             pullArmed = false
-            scope.launch { pullP.animateTo(0f, if (p.reduceMotion) snap() else spring(dampingRatio = 0.32f, stiffness = 320f)) }
+            scope.launch { pullP.animateTo(0f, if (p.reduceMotion) snap() else spring(dampingRatio = 0.72f, stiffness = 380f)) }
         }
     }
     LaunchedEffect(showSwitcher) { if (!showSwitcher) switcherFromBar = false }
+
+    /** A card of the switcher starts to open: its page goes on screen underneath. */
+    fun startOpening(tab: Tab) {
+        coverJob?.cancel()
+        // already on screen: ready. Held by the engine: a moment. Loaded again: until it paints
+        coverWait = if (tab == tabs.selected || tab.atHome) 0L else if (tab.alive) 700L else 3000L
+        if (tab != tabs.selected) drawn = null
+        if (tab.topColor == null) tab.thumbnail?.let { tab.topColor = topColorOf(it.asAndroidBitmap()) }
+        tabs.select(tab)
+    }
+
+    /** The card has become the page: the switcher goes, its picture stays until the page is really there. */
+    fun finishOpening(tab: Tab) {
+        val wait = coverWait
+        if (!tab.atHome) {
+            cover = tab
+            coverJob = scope.launch {
+                coverAlpha.snapTo(1f)
+                if (wait > 0) kotlinx.coroutines.withTimeoutOrNull(wait) { androidx.compose.runtime.snapshotFlow { drawn }.first { it == tab.id } }
+                container.repaint()
+                repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                coverAlpha.animateTo(0f, tween(if (p.reduceMotion) 0 else 140))
+                cover = null
+            }
+        }
+        leftByCard = true
+        showSwitcher = false
+    }
 
     fun summarize() {
         val tab = tabs.selected
@@ -313,7 +373,7 @@ fun BrowserScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                summary = SummaryState.Failed(tr("Nie udało się streścić strony: %s", e.message ?: e.javaClass.simpleName))
+                summary = Summarizer.explain(e).let { SummaryState.Failed(it.text, it.inSettings) }
                 haptics.error()
             }
         }
@@ -531,6 +591,7 @@ fun BrowserScreen(
         val gv = container.geckoView
         val s = selected?.let { tabs.sessionOf(it) }
         if (gv.session !== s) {
+            drawn = null
             if (gv.session != null) gv.releaseSession()
             // the new page's own colour until it paints, not a white flash
             gv.coverUntilFirstPaint((if (selected?.private == true || p.dark) 0xFF0B0F17 else 0xFFFFFFFF).toInt())
@@ -635,6 +696,7 @@ fun BrowserScreen(
         tabs.events = object : TabEvents {
             override fun onScroll(tab: Tab, dy: Int, y: Int) {
                 if (tab != tabs.selected) return
+                drawn = tab.id
                 sampleTopLive()
                 if (!prefs.collapseBarOnScroll) return
                 when {
@@ -653,11 +715,14 @@ fun BrowserScreen(
 
             override fun onShowBar(tab: Tab) { if (tab == tabs.selected) setCollapsed(false) }
 
+            override fun onComposited(tab: Tab) { if (tab == tabs.selected && coverWait < 1000L) drawn = tab.id }
+
             override fun onPagePainted(tab: Tab) {
                 if (tab != tabs.selected) return
+                drawn = tab.id
                 sampleTopLive()
                 // and once more when pictures, styles and the dark look have settled
-                scope.launch { delay(1500); if (tab == tabs.selected && !showSwitcher) capture(tab, thumbnail = false) }
+                scope.launch { delay(1500); if (tab == tabs.selected && !showSwitcher) capture(tab) }
             }
 
             override fun onPageLoaded(tab: Tab) {
@@ -746,7 +811,7 @@ fun BrowserScreen(
             summary != null -> closeSummary()
             search != null && tabs.tabs.isNotEmpty() -> search = null
             search != null -> search = null
-            showSwitcher -> showSwitcher = false
+            showSwitcher -> if (!deckMotion.goBack()) showSwitcher = false
             find != null -> closeFind()
             canBack && selected != null -> tabs.back(selected)
         }
@@ -772,16 +837,20 @@ fun BrowserScreen(
 
     // new tab -> forget the old page's colour until we sample the new one
     LaunchedEffect(selected?.id) {
-        pageTopColor = null; pageFootDark = null
+        // (or start from what this one looked like last time)
+        pageTopColor = selected?.topColor; pageFootDark = selected?.footDark
         delay(120); container.repaint()
         // the second look is for pages slow to paint: the first may still see the previous one
-        delay(480); capture(tabs.selected, thumbnail = false)
+        // (a tab the engine held on to does not always say that it is back on screen)
+        delay(480); if (drawn == null && selected?.loading == false && selected.progress == 100 && selected.committedUrl != null) drawn = selected.id
+        capture(tabs.selected, thumbnail = false)
         delay(1800); capture(tabs.selected, thumbnail = false)
     }
 
     // the strip behind the clock / wifi / battery icons takes the page's own top colour
     val pageDark = !onStart && !isPrivate && prefs.isDark(remember(selected?.url) { PopupGuard.siteOf(selected?.url ?: "") })
-    SideEffect { app.overDarkPage = (pageDark || isPrivate) && !showSwitcher }
+    // (the switcher keeps the look it was opened with until a card has covered it)
+    SideEffect { if (!showSwitcher) app.overDarkPage = pageDark || isPrivate }
     val fallbackTop = when {
         isPrivate -> Color(0xFF15122B)
         p.dark -> p.base
@@ -800,12 +869,13 @@ fun BrowserScreen(
     val photoStart = onStart && prefs.backdrop == Backdrop.Photo && prefs.backdropPhoto > 0
     // (search and the full-screen panels lie over both edges)
     val covered = search != null || showSettings || showLibrary || showArchive || showDownloads
-    val darkSurface = if (covered) p.dark || isPrivate else if (onStart || showSwitcher) isPrivate || p.dark || (photoStart && !showSwitcher) else statusColor.luminance() < 0.45f
+    val inDeck = showSwitcher && deckMotion.opening == null
+    val darkSurface = if (covered) p.dark || isPrivate else if (onStart || inDeck) isPrivate || p.dark || (photoStart && !inDeck) else statusColor.luminance() < 0.45f
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkSurface
         // the three buttons (or the gesture line) lie on the page's bottom edge, not on its header
-        val darkFoot = if (covered || onStart || showSwitcher) darkSurface else pageFootDark ?: (isPrivate || p.dark || pageDark)
+        val darkFoot = if (covered || onStart || inDeck) darkSurface else pageFootDark ?: (isPrivate || p.dark || pageDark)
         WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkFoot
         // private tabs stay out of screenshots and the recents preview
         val secure = isPrivate && prefs.hidePrivate
@@ -852,38 +922,57 @@ fun BrowserScreen(
     }
 
     // how far the pull-to-open transition has come (0..1); drives the page -> card morph
-    val pe = if (showSwitcher) 0f else ramp(pullP.value, 0f, 1f)
+    // (read while drawing only, so a finger on the bar moves layers and composes nothing anew)
+    fun pullShare() = if (showSwitcher) 0f else ramp(pullP.value, 0f, 1f)
+    val pulling by remember { androidx.compose.runtime.derivedStateOf { !showSwitcher && kotlin.math.abs(pullP.value) > 0.003f } }
+    val pullResting by remember { androidx.compose.runtime.derivedStateOf { pullP.value == 0f } }
+    val pullLow by remember { androidx.compose.runtime.derivedStateOf { pullP.value < 0.5f } }
     val statusH = WindowInsets.statusBars.getTop(density).toFloat()
-    val card = if (rootW > 0f) switcherCardRect(rootW, rootH, density.density) else null
+    val card = if (rootW > 0f) switcherCardRect(rootW, rootH, statusH) else null
 
-    /** Shrinks a full-width layer (top..top+h on screen) into the switcher's centre card. */
-    fun Modifier.intoCard(top: Float): Modifier = graphicsLayer {
+    /**
+     * Shrinks the screen (page, start screen and the strip behind the clock in one piece) into the
+     * switcher's centre card: evenly, so the picture never stretches. The strip slips away on the way.
+     */
+    fun Modifier.intoCard(): Modifier = graphicsLayer {
         translationX = pageX.value
         alpha = pageAlpha.value
         var sx = pageScale.value
         var sy = pageScale.value
+        val pe = pullShare()
         if (pe > 0f && card != null && size.height > 0f) {
-            sx *= 1f + (card.width / size.width - 1f) * pe
-            sy *= 1f + (card.height / size.height - 1f) * pe
-            translationY = (card.center.y - (top + size.height / 2f)) * pe
+            val s = 1f + (card.width / size.width - 1f) * pe
+            sx *= s
+            sy *= s
+            if (selected == null) alpha *= 1f - pe   // no tab, no card: the start screen just makes way
+            // the page's own area travels to the card's place; the layer moves so that it does
+            val from = (statusH + size.height) / 2f
+            translationY = from + (card.center.y - from) * pe - size.height / 2f - statusH / 2f * s
             clip = true
-            val r = 30.dp.toPx() * pe
-            shape = RoundedCornerShape(topStart = r / sx, topEnd = r / sx, bottomStart = r / sx, bottomEnd = r / sx)
+            shape = InsetRound(statusH * pe, 30.dp.toPx() * pe / s)
         }
         scaleX = sx
         scaleY = sy
     }
 
-    Box(
+    val homeFace = HomeFace(rootW.toInt(), rootH.toInt(), statusH.toInt()) { priv ->
+        StartScreen(
+            private = priv,
+            favorites = if (prefs.showFavorites) app.favorites.items else emptyList(),
+            showGreeting = prefs.showGreeting,
+            frequent = if (prefs.showFrequent) frequent else emptyList(),
+            backdrop = prefs.backdrop, photo = photo, settled = true,
+        )
+    }
+    CompositionLocalProvider(LocalHomeFace provides homeFace.takeIf { rootW > 0f }) { Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { rootW = it.width.toFloat(); rootH = it.height.toFloat() }
             .background(statusColor)
     ) {
-        // the switcher's dusk background rises behind the page while the bar is pulled
-        if (pe > 0.005f) {
-            val bgHaze = remember { HazeState() }
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = pe }) { DuskBackground(selected, bgHaze, isPrivate) }
+        // the switcher's dusk background: there from the start of a pull, the shrinking page uncovers it
+        if (pulling) {
+            Box(Modifier.fillMaxSize().hazeSource(pageHaze, zIndex = -1f)) { DuskBackground(selected, isPrivate) }
         }
 
         // The page (and start screen) is the source the glass blurs.
@@ -891,6 +980,9 @@ fun BrowserScreen(
             Modifier
                 .fillMaxSize()
                 .hazeSource(pageHaze)
+                .intoCard()
+                // a page that has drawn nothing yet is still a card, not a hole
+                .then(if (pulling) Modifier.background(statusColor) else Modifier)
         ) {
             // the page starts below the status bar, so it never hides the system icons
             AndroidView(
@@ -898,11 +990,15 @@ fun BrowserScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (immersive) Modifier.background(Color.Black) else Modifier.statusBarsPadding())
-                    .padding(bottom = with(density) { pageIme.toDp() })
-                    .intoCard(if (immersive) 0f else statusH),
+                    .padding(bottom = with(density) { pageIme.toDp() }),
             )
-            if (onStart) Box(Modifier.fillMaxSize().intoCard(0f)) {
+            // the picture of a page just opened, until the page itself has been drawn
+            cover?.let { c ->
+                Box(Modifier.fillMaxSize().statusBarsPadding().graphicsLayer { alpha = coverAlpha.value }) { CardFace(c, plain = statusColor) { 1f } }
+            }
+            if (onStart) Box(Modifier.fillMaxSize()) {
                 StartScreen(
+                    settled = remember { showSwitcher },
                     private = isPrivate,
                     favorites = if (prefs.showFavorites) app.favorites.items else emptyList(),
                     showGreeting = prefs.showGreeting,
@@ -916,32 +1012,32 @@ fun BrowserScreen(
                     onRemoveFavorite = { app.favorites.remove(it) },
                 )
             }
-        }
 
-        // status bar strip in the page's own colour (changes live as you scroll)
-        if (!onStart && !immersive) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .windowInsetsTopHeight(WindowInsets.statusBars)
-                    .graphicsLayer { alpha = 1f - pe }
-                    .background(statusColor)
-                    // a tap by the clock takes the page back to its top
-                    .combinedClickableNoRipple { selected?.session?.panZoomController?.scrollToTop(); haptics.tick() }
-            )
+            // status bar strip in the page's own colour (changes live as you scroll)
+            if (!onStart && !immersive) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                        .background(statusColor)
+                        // a tap by the clock takes the page back to its top
+                        .combinedClickableNoRipple { selected?.session?.panZoomController?.scrollToTop(); haptics.tick() }
+                )
+            }
         }
 
         // ---- pull-to-open preview: title, neighbour cards, the bow string, the chrome ----
-        if (!showSwitcher && kotlin.math.abs(pullP.value) > 0.003f && card != null) {
+        if (pulling && card != null) {
             PullPreview(
                 tabs = tabs.tabs.filter { it.private == isPrivate },
                 selected = selected,
                 card = card,
-                progress = pe,
+                pageTop = statusH,
+                progress = { pullShare() },
                 armed = pullArmed,
                 private = isPrivate,
-                lift = pullLift(pullP.value),
+                lift = { pullLift(pullP.value) },
                 haze = pageHaze,
             )
         }
@@ -955,12 +1051,16 @@ fun BrowserScreen(
         PinchIndicator(pinch, pageHaze, Modifier.align(Alignment.Center))
 
         // the same goes for a page that is dark by itself, as far as the bar is concerned
-        val barLook = if (!onStart && !isPrivate && pageFootDark == true) remember(p) { p.night() } else p
-        if (find == null) CompositionLocalProvider(LocalPalette provides barLook) {
+        // (pulled up, it leaves the page and belongs to the switcher)
+        val day = rememberPalette(prefs)
+        val night = remember(day) { day.night() }
+        val barDark = isPrivate || pageDark || (!onStart && pageFootDark == true && (showSwitcher || pullLow))
+        val barLook = if (barDark) night else if (showSwitcher) day else p
+        if (find == null && !inDeck) CompositionLocalProvider(LocalPalette provides barLook) {
             BottomBar(
                 tab = selected,
                 canBack = canBack,
-                collapsed = collapsed && search == null && pullP.value == 0f,
+                collapsed = collapsed && search == null && pullResting,
                 haze = pageHaze,
                 onBack = { selected?.let { tabs.back(it) } },
                 onAddress = {
@@ -981,7 +1081,8 @@ fun BrowserScreen(
                     if (next != null) {
                         capture(selected)
                         pageEnter = if (dir > 0) PageEnter.FromRight else PageEnter.FromLeft
-                        tabs.select(next)
+                        // its last picture slides in, the live page takes over once it is drawn
+                        startOpening(next); finishOpening(next)
                     } else haptics.error()
                 },
                 onPullDrag = { onPullDrag(it) },
@@ -989,8 +1090,9 @@ fun BrowserScreen(
                 onExpand = { setCollapsed(false) },
                 onHide = { setCollapsed(true) },
                 onReload = { selected?.let { if (it.loading && it.progress < 100) it.session?.stop() else tabs.reload(it) } },
-                pullUp = if (showSwitcher) 0f else pullLift(pullP.value),
-                pullShrink = if (showSwitcher) 0f else ramp(pullP.value, 0f, 0.7f),
+                pullUp = { if (showSwitcher) 0f else pullLift(pullP.value) },
+                // a card is opening: the bar stretches out of the switcher's link pill
+                pullShrink = { if (showSwitcher) 1f - deckMotion.openT.value.coerceIn(0f, 1f) else ramp(pullP.value, 0f, 0.7f) },
                 // the search field stands in for the capsule while searching
                 capsuleHidden = search != null,
                 onPlusLongPress = { plusMenu = !plusMenu },
@@ -1014,7 +1116,7 @@ fun BrowserScreen(
                     else runningDownloads.sumOf { it.done }.toFloat() / total
                 },
                 onDownloads = { downloadJustDone = false; showDownloads = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.zIndex(if (showSwitcher) 1f else 0f).align(Alignment.BottomCenter),
             )
         }
 
@@ -1248,7 +1350,7 @@ fun BrowserScreen(
 
         if (locked) PrivateLock(onUnlock = { unlock() }, onLeave = { leavePrivate() })
 
-        AnimatedVisibility(
+        if (showSwitcher || !leftByCard) AnimatedVisibility(
             visible = showSwitcher,
             // after a pull the preview already looks like the switcher, so it just takes over
             enter = if (switcherFromBar) EnterTransition.None
@@ -1259,14 +1361,17 @@ fun BrowserScreen(
                 allTabs = if (app.privateLocked) tabs.tabs.filter { !it.private } else tabs.tabs,
                 selected = selected,
                 archiveCount = tabs.archive.size,
-                onSelect = { tabs.select(it); showSwitcher = false },
+                motion = deckMotion,
+                haze = pageHaze,
+                statusColor = { statusColor },
+                onSelect = { finishOpening(it) },
                 onClose = { tabs.close(it) },
                 onNew = { priv -> showSwitcher = false; search = SearchTarget("", true, private = priv) },
                 onArchive = { showArchive = true },
                 onCloseAll = { priv -> tabs.tabs.filter { it.private == priv }.forEach { tabs.close(it) } },
                 onLibrary = { showLibrary = true },
                 onSettings = { showSettings = true },
-                onPreview = { tabs.select(it) },
+                onPreview = { startOpening(it) },
                 dropFromPx = if (switcherFromBar) switcherDrop else 0f,
             )
         }
@@ -1341,6 +1446,9 @@ fun BrowserScreen(
                 private = target.value.private || (!target.value.newTab && tab?.private == true),
                 barLabel = if (target.value.newTab) "" else barLabel(tab),
                 barUrl = if (target.value.newTab) null else tab?.url,
+                resting = { barLabel(tabs.selected) to tabs.selected?.url },
+                barSecure = tab?.secure != false,
+                barBack = canBack && !target.value.newTab,
             )
         }
 
@@ -1393,7 +1501,7 @@ fun BrowserScreen(
                 onDone = { prefs.tourDone = true; showTour = false },
             )
         }
-    }
+    } }
 }
 
 /** Not a single painted pixel. */

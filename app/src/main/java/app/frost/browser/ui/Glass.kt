@@ -1,7 +1,9 @@
 package app.frost.browser.ui
 
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -126,7 +128,11 @@ object Motion {
     fun <T> snappy(p: FrostPalette): FiniteAnimationSpec<T> =
         if (p.reduceMotion) snap() else spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
 
-    /** Soft and floaty: big layout moves (opening a tab). */
+    /** A card growing into the page: sets off softly, lands softly, never overshoots. */
+    fun expand(p: FrostPalette): FiniteAnimationSpec<Float> =
+        if (p.reduceMotion) snap() else tween(360, easing = CubicBezierEasing(0.3f, 0.15f, 0.15f, 1f))
+
+    /** Soft and floaty: big layout moves. */
     fun <T> glide(p: FrostPalette): FiniteAnimationSpec<T> =
         if (p.reduceMotion) snap() else spring(dampingRatio = 0.86f, stiffness = 260f)
 }

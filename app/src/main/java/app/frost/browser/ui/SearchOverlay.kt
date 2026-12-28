@@ -37,6 +37,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -119,6 +121,11 @@ fun SearchOverlay(
     barLabel: String = "",
     /** The page that label belongs to, for its icon. */
     barUrl: String? = null,
+    /** The bar as it will be once the search is gone. */
+    resting: () -> Pair<String, String?> = { barLabel to barUrl },
+    barSecure: Boolean = true,
+    /** The bar has a back arrow. */
+    barBack: Boolean = false,
 ) {
     val p = palette()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -133,6 +140,7 @@ fun SearchOverlay(
     var leaving by remember { mutableStateOf(false) }
     var privateSel by remember { mutableStateOf(private) }
     var homeUrl by remember { mutableStateOf(barUrl) }
+    var homeLoads by remember { mutableStateOf(false) }   // a typed address is on its way: the bar shows "stop"
     var homeLabel by remember { mutableStateOf(barLabel.ifEmpty { tr("Szukaj lub wpisz adres") }) }
 
     // 0 = shaped exactly like the bar's capsule, 1 = the full search field
@@ -146,6 +154,7 @@ fun SearchOverlay(
         if (leaving) return
         leaving = true
         homeLabel = label.ifEmpty { tr("Szukaj lub wpisz adres") }
+        value = value.copy(selection = TextRange.Zero)   // or the text jumps to its end while it leaves
         focusManager.clearFocus()
         keyboard?.hide()
         scope.launch {
@@ -154,7 +163,12 @@ fun SearchOverlay(
             onDismiss()
         }
     }
-    BackHandler(enabled = !leaving) { haptics.fall(); leave(barLabel) }
+    fun leaveToBar() {
+        val (label, url) = resting()
+        if (!leaving) homeUrl = url
+        leave(label)
+    }
+    BackHandler(enabled = !leaving) { haptics.fall(); leaveToBar() }
 
     // Opened on the current page and not edited yet: show page actions instead of suggestions.
     val showActions = actions.isNotEmpty() && value.text == initial
@@ -179,6 +193,7 @@ fun SearchOverlay(
         haptics.confirm()
         onSubmit(text, privateSel)   // start loading right away; the field animates home meanwhile
         homeUrl = Urls.fromInput(text)
+        homeLoads = true
         leave(labelAfter(text))
     }
 
@@ -217,7 +232,7 @@ fun SearchOverlay(
                 .graphicsLayer { alpha = m.coerceIn(0f, 1f) }
                 .glass(haze, RoundedCornerShape(0.dp), p, blur = 40, strong = true)
                 .background(privateWash)
-                .combinedClickableNoRipple { haptics.fall(); leave(barLabel) },
+                .combinedClickableNoRipple { haptics.fall(); leaveToBar() },
         )
 
         // the wave itself
@@ -282,7 +297,7 @@ fun SearchOverlay(
                     }
                 }
                 open.forEach { (id, title) ->
-                    key("tab$id") { SuggestionRow(0, Icons.Rounded.Tab, tr("Karta: %s", title)) { haptics.confirm(); onOpenTab(id); leave(barLabel) } }
+                    key("tab$id") { SuggestionRow(0, Icons.Rounded.Tab, tr("Karta: %s", title)) { haptics.confirm(); onOpenTab(id); leaveToBar() } }
                 }
                 val sum = remember(typed) { if (showActions) null else Sums.solve(typed) }
                 if (sum != null) key("sum") {
@@ -307,17 +322,24 @@ fun SearchOverlay(
                     .combinedClickableNoRipple { },
             ) {
                 // the bar's label, shown while the field is (almost) the capsule
-                val labelAlpha = 1f - ramp(m, 0f, 0.45f)
+                // (its buttons too, so that nothing appears when the real bar takes over)
+                val labelAlpha = 1f - ramp(m, 0.05f, 0.6f)
+                if (labelAlpha > 0.01f && homeUrl != null && homeUrl != Urls.HOME) Box(
+                    Modifier.align(Alignment.CenterEnd).size(p.bar).graphicsLayer { alpha = 1f - ramp(m, 0f, 0.35f) }, contentAlignment = Alignment.Center,
+                ) { Icon(if (homeLoads) Icons.Rounded.Close else Icons.Rounded.Refresh, null, Modifier.size(22.dp), tint = p.secondary) }
+                if (labelAlpha > 0.01f && barBack) Box(
+                    Modifier.align(Alignment.CenterStart).size(p.bar).graphicsLayer { alpha = 1f - ramp(m, 0f, 0.35f) }, contentAlignment = Alignment.Center,
+                ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, null, Modifier.size(19.dp).padding(start = 4.dp), tint = p.content) }
                 if (labelAlpha > 0.01f) Row(
                     Modifier
                         .align(Alignment.Center)
-                        .padding(horizontal = 50.dp)
+                        .padding(horizontal = p.bar - 2.dp)
                         .graphicsLayer { alpha = labelAlpha },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BarSymbol(homeUrl, privateSel)
+                    BarSymbol(homeUrl, privateSel, barSecure || homeUrl != barUrl)
                     Spacer(Modifier.width(9.dp))
-                    Text(homeLabel, color = p.content, fontSize = BAR_TEXT, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(homeLabel, color = if (homeUrl == null || homeUrl == Urls.HOME) p.secondary else p.content, fontSize = BAR_TEXT, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 // the real field
@@ -325,7 +347,7 @@ fun SearchOverlay(
                     Modifier
                         .fillMaxSize()
                         .padding(start = 18.dp, end = 6.dp)
-                        .graphicsLayer { alpha = ramp(m, 0.3f, 1f) },
+                        .graphicsLayer { alpha = ramp(m, 0.25f, 0.8f) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AnimatedContent(
@@ -363,7 +385,7 @@ fun SearchOverlay(
                                 .focusRequester(focus),
                         )
                     }
-                    if (value.text.isNotEmpty() && !leaving) {
+                    if (value.text.isNotEmpty()) {
                         Box(
                             Modifier
                                 .size(40.dp)
@@ -372,7 +394,7 @@ fun SearchOverlay(
                         ) { Icon(Icons.Rounded.Close, null, Modifier.size(18.dp), tint = p.secondary) }
                     }
                     // voice, while there is nothing to clear
-                    if (value.text.isEmpty() && !leaving) {
+                    if (value.text.isEmpty()) {
                         val ask = remember {
                             android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                                 .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)

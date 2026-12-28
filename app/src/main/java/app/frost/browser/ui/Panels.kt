@@ -63,7 +63,7 @@ import kotlinx.coroutines.delay
 sealed interface SummaryState {
     data object Reading : SummaryState
     data class Streaming(val text: String, val done: Boolean) : SummaryState
-    data class Failed(val message: String) : SummaryState
+    data class Failed(val message: String, val inSettings: Boolean = false) : SummaryState
     data object NeedsKey : SummaryState
 }
 
@@ -123,7 +123,13 @@ fun SummarySheet(
                         markdown(state.text, p.content),
                         color = p.content, fontSize = 15.sp, lineHeight = 22.sp,
                     )
-                    is SummaryState.Failed -> Text(state.message, color = p.danger, fontSize = 15.sp)
+                    is SummaryState.Failed -> {
+                        Text(state.message, color = p.content, fontSize = 15.sp, lineHeight = 22.sp)
+                        if (state.inSettings) {
+                            Spacer(Modifier.height(12.dp))
+                            PrimaryButton(tr("Otwórz ustawienia")) { haptics.tap(); onOpenSettings() }
+                        }
+                    }
                     SummaryState.NeedsKey -> {
                         Text(
                             tr("Do streszczeń potrzebny jest klucz API. Wybierz w ustawieniach darmowy model (Groq, OpenRouter, Gemini) albo Claude i wklej klucz."),
@@ -280,12 +286,14 @@ fun StartScreen(
     frequent: List<app.frost.browser.util.Favorite> = emptyList(),
     backdrop: app.frost.browser.util.Backdrop = app.frost.browser.util.Backdrop.Aurora,
     photo: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** Already there (a card of the tab switcher, or opened from one): the welcome is not played again. */
+    settled: Boolean = false,
     onOpenFavorite: (app.frost.browser.util.Favorite) -> Unit = {},
     onRemoveFavorite: (app.frost.browser.util.Favorite) -> Unit = {},
 ) {
     val p = palette()
-    val drift = rememberInfiniteTransition(label = "start")
-    val pulse by drift.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "pulse")
+    val turns by rememberTurns(5200, still = p.reduceMotion)
+    fun pulse() = 1f - 0.04f * kotlin.math.cos((turns % 1.0) * 2 * Math.PI).toFloat()   // read while drawing only
     val onPhoto = !private && backdrop == app.frost.browser.util.Backdrop.Photo && photo != null
     val content = if (private || onPhoto) Color.White else p.content
     Box(
@@ -305,14 +313,14 @@ fun StartScreen(
                     FrostIcons.Incognito, null,
                     Modifier
                         .size(44.dp)
-                        .graphicsLayer { scaleX = pulse; scaleY = pulse },
+                        .graphicsLayer { val s = pulse(); scaleX = s; scaleY = s },
                     tint = content,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(tr("Prywatnie"), color = content, fontSize = 36.sp, fontWeight = FontWeight.Black)
                 Text(tr("Bez historii i ciasteczek"), color = content.copy(alpha = 0.65f), fontSize = 16.sp)
             } else {
-                if (showGreeting) Welcome(content, onPhoto)
+                if (showGreeting) Welcome(content, onPhoto, settled)
                 else FrostMark(size = 84.dp, tile = Color.Transparent, ink = if (p.dark || onPhoto) Color.White else FrostBlue)
             }
             // favourites live on the start screen, always
@@ -336,6 +344,9 @@ private val greetings = listOf(
     "Zapytaj o cokolwiek", "Świat czeka",
 )
 
+/** What the start screen says right now, so its card in the switcher says the same. */
+private var lastGreeting: String? = null
+
 /** A different line on every visit (and a time-of-day one now and then). */
 private fun nextGreeting(context: android.content.Context): String {
     val sp = context.getSharedPreferences("frost_welcome", android.content.Context.MODE_PRIVATE)
@@ -356,13 +367,14 @@ private fun nextGreeting(context: android.content.Context): String {
  * then the greeting rises underneath it.
  */
 @Composable
-private fun Welcome(textInk: Color, onPhoto: Boolean) {
+private fun Welcome(textInk: Color, onPhoto: Boolean, settled: Boolean) {
     val p = palette()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val text = remember { nextGreeting(context) }
-    val intro = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
-    val words = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
+    val text = remember { lastGreeting?.takeIf { settled } ?: nextGreeting(context).also { lastGreeting = it } }
+    val intro = remember { Animatable(if (p.reduceMotion || settled) 1f else 0f) }
+    val words = remember { Animatable(if (p.reduceMotion || settled) 1f else 0f) }
     LaunchedEffect(Unit) {
+        if (settled) return@LaunchedEffect
         launch { intro.animateTo(1f, tween(800)) }
         kotlinx.coroutines.delay(420)
         words.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 200f))

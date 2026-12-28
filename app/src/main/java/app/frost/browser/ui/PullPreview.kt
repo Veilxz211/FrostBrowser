@@ -48,11 +48,13 @@ fun PullPreview(
     tabs: List<Tab>,
     selected: Tab?,
     card: Rect,
-    progress: Float,
+    /** Where the page starts at rest: below the status bar. */
+    pageTop: Float,
+    progress: () -> Float,
     armed: Boolean,
     private: Boolean,
     /** How high the bar is lifted right now (px) – the ⋯ button rides along with it. */
-    lift: Float,
+    lift: () -> Float,
     /** The page's haze, so the ⋯ glass blurs the page like the bar does. */
     haze: HazeState,
 ) {
@@ -61,7 +63,7 @@ fun PullPreview(
     CompositionLocalProvider(LocalPalette provides pal) {
         val p = palette()
         val density = LocalDensity.current
-        val e = progress.coerceIn(0f, 1f)
+        fun e() = progress().coerceIn(0f, 1f)   // read while placing and drawing only
         val stepPx = card.width + with(density) { 16.dp.toPx() }
 
         Box(Modifier.fillMaxSize()) {
@@ -73,37 +75,36 @@ fun PullPreview(
                 val t = tabs.getOrNull(i + side) ?: return@forEach
                 val target = card.center.x + side * stepPx
                 val start = card.center.x + side * (screenW / 2f + card.width * 0.75f)
-                val cx = start + (target - start) * e
                 PreviewCard(
                     tab = t,
                     card = card,
                     modifier = Modifier
-                        .offset { IntOffset((cx - card.width / 2f).roundToInt(), card.top.roundToInt()) }
-                        .graphicsLayer { scaleX = 0.86f; scaleY = 0.86f; alpha = 0.55f * e },
+                        .offset { IntOffset((start + (target - start) * e() - card.width / 2f).roundToInt(), card.top.roundToInt()) }
+                        .graphicsLayer { scaleX = 0.86f; scaleY = 0.86f; alpha = 0.55f * e() },
                 )
             }
 
-            // ---- the centre card's icon fades into its corner as the page settles into the card ----
+            // ---- the centre card's icon appears in its corner and rides there with the shrinking page ----
             if (selected != null) {
                 CornerFavicon(
                     selected,
                     Modifier
-                        .offset { IntOffset(card.left.roundToInt(), card.top.roundToInt()) }
-                        .graphicsLayer { alpha = ramp(e, 0.7f, 1f) },
+                        .offset { IntOffset((card.left * e()).roundToInt(), (pageTop + (card.top - pageTop) * e()).roundToInt()) }
+                        .graphicsLayer { alpha = ramp(e(), 0.6f, 1f) },
                 )
             }
 
             // ---- the moment the pull is armed, ⋯ snaps in from the side ----
-            val snapIn = spring<IntOffset>(dampingRatio = 0.55f, stiffness = 900f)
+            val snapIn = spring<IntOffset>(dampingRatio = 0.75f, stiffness = 700f)
             AnimatedVisibility(
                 visible = armed,
-                enter = slideInHorizontally(snapIn) { it } + scaleIn(spring(0.55f, 900f), 0.3f) + fadeIn(spring(stiffness = 1500f)),
+                enter = slideInHorizontally(snapIn) { it } + scaleIn(spring(0.75f, 700f), 0.3f) + fadeIn(spring(stiffness = 1500f)),
                 exit = slideOutHorizontally(snapIn) { it } + scaleOut(spring(stiffness = 1500f), 0.3f) + fadeOut(spring(stiffness = 1500f)),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
                     .padding(start = BAR_SIDE, bottom = BAR_BOTTOM)
-                    .graphicsLayer { translationY = -lift },
+                    .graphicsLayer { translationY = -lift() },
             ) {
                 RoundGlassButton(haze, Icons.Rounded.MoreHoriz, size = p.bar) { }
             }

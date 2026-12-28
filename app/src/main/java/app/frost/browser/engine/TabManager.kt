@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import app.frost.browser.util.Prefs
 import app.frost.browser.util.Urls
 import java.util.UUID
@@ -33,6 +35,13 @@ class Tab(val id: String, url: String, title: String, lastActive: Long, val priv
     var canGoForward by mutableStateOf(false)
     var secure by mutableStateOf(true)
     var thumbnail by mutableStateOf<ImageBitmap?>(null)
+    /** Colour along the page's top edge and whether its bottom is dark, as last seen: known before the page is back on screen. */
+    var topColor: androidx.compose.ui.graphics.Color? = null
+    var footDark: Boolean? = null
+    /** Nothing but the start screen. */
+    val atHome get() = url == Urls.HOME && parentId == null
+    /** The engine holds the page, so it shows at once (otherwise it is loaded again). */
+    val alive get() = session != null
     var lastActive by mutableLongStateOf(lastActive)
     /** The address the engine actually shows (url may run ahead of it while a typed load starts). */
     var committedUrl: String? = null
@@ -112,6 +121,8 @@ interface TabEvents {
     fun onPageLoaded(tab: Tab) {}
     /** The page has drawn something for the first time. */
     fun onPagePainted(tab: Tab) {}
+    /** The engine put the page on the screen (again). */
+    fun onComposited(tab: Tab) {}
     /** The page scrolled somewhere the bar should be visible again. */
     fun onShowBar(tab: Tab) {}
 }
@@ -228,6 +239,12 @@ class TabManager(
     val closed = mutableStateListOf<ClosedTab>()
 
     private val states = SessionStates(context)
+
+    /** A new picture of the page for its card; a private one never leaves memory. */
+    fun picture(tab: Tab, picture: ImageBitmap) {
+        tab.thumbnail = picture
+        if (!tab.private && tab in tabs) states.writePicture(tab.id, picture.asAndroidBitmap())
+    }
 
     /** Addresses typed without a scheme: https is a guess there, so http may be tried when it fails. */
     private val guessedHttps = mutableSetOf<String>()
@@ -577,6 +594,8 @@ class TabManager(
                 if (!title.isNullOrBlank() && !tab.private) onTitle(tab.url, title)
             }
 
+            override fun onFirstComposite(session: GeckoSession) { events?.onComposited(tab) }
+
             override fun onFirstContentfulPaint(session: GeckoSession) { events?.onPagePainted(tab) }
 
             override fun onCloseRequest(session: GeckoSession) {
@@ -874,6 +893,9 @@ class TabManager(
                 )
             }
             states.keepOnly(tabs.map { it.id }.toSet())
+            // the cards used last get their pictures back
+            val waiting = tabs.filter { !it.private && !it.atHome }.sortedByDescending { it.lastActive }.take(16)
+            scope.launch { waiting.forEach { t -> if (t.thumbnail == null) states.readPicture(t.id)?.let { if (t.thumbnail == null) t.thumbnail = it.asImageBitmap() } } }
         }
         runCatching {
             val arr = JSONArray(prefs.archiveJson)

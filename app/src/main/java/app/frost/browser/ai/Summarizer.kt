@@ -101,6 +101,34 @@ object Summarizer {
             if (refused && sb.isBlank()) withContext(Dispatchers.Main) { onText(tr("Nie udało się streścić tej strony.")) }
         }
 
+    /** What went wrong, in words, and whether another key or model in settings would help. */
+    class Trouble(val text: String, val inSettings: Boolean)
+
+    /** The services answer with a status and a piece of JSON; people get a sentence. */
+    fun explain(e: Throwable): Trouble {
+        val raw = generateSequence(e) { it.cause }.take(5).mapNotNull { it.message }.joinToString(" ")
+        val code = Regex("""^(?:HTTP )?(\d{3})\b""").find(e.message.orEmpty())?.groupValues?.get(1)?.toInt()
+        fun has(vararg words: String) = words.any { raw.contains(it, ignoreCase = true) }
+        return when {
+            has("credit balance", "insufficient_quota", "insufficient credits") || code == 402 ->
+                Trouble(tr("Klucz działa, ale na jego koncie nie ma środków. Doładuj konto u dostawcy modelu albo wybierz w ustawieniach darmowy model (np. Groq)."), true)
+            code == 401 || has("invalid x-api-key", "invalid api key", "authentication_error") ->
+                Trouble(tr("Dostawca modelu nie przyjął klucza API. Sprawdź w ustawieniach, czy jest wklejony w całości."), true)
+            code == 403 -> Trouble(tr("Ten klucz API nie ma dostępu do wybranego modelu."), true)
+            code == 404 -> Trouble(tr("Dostawca nie zna wybranego modelu. Wybierz inny w ustawieniach."), true)
+            code == 413 || has("prompt is too long", "context length") -> Trouble(tr("Strona jest za długa dla tego modelu."), true)
+            code == 429 -> Trouble(tr("Za dużo zapytań naraz. Spróbuj ponownie za chwilę."), false)
+            code != null && code >= 500 || has("overloaded") -> Trouble(tr("Model jest teraz przeciążony. Spróbuj ponownie za chwilę."), false)
+            generateSequence(e) { it.cause }.take(5).any { it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.SocketTimeoutException } ->
+                Trouble(tr("Brak połączenia z internetem albo dostawca modelu nie odpowiada."), false)
+            else -> {
+                // the service's own sentence, dug out of its JSON
+                val said = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(raw)?.groupValues?.get(1)
+                Trouble(tr("Nie udało się streścić strony: %s", (said ?: e.message?.substringBefore('{') ?: e.javaClass.simpleName).trim().take(200)), false)
+            }
+        }
+    }
+
     /** English name of the language summaries are written in (from settings). */
     @Volatile var replyLanguage: String? = null
 
