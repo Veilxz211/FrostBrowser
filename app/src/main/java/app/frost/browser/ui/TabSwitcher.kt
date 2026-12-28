@@ -5,15 +5,11 @@ import app.frost.browser.util.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.core.RepeatMode
@@ -22,8 +18,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -50,7 +44,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.Add
@@ -398,42 +391,27 @@ fun TabSwitcher(
             }
 
             // long-press menu for the link
-            if (linkMenu) Box(Modifier.fillMaxSize().combinedClickableNoRipple { haptics.fall(); linkMenu = false })
-            androidx.compose.animation.AnimatedVisibility(
-                visible = linkMenu && current != null,
-                enter = fadeIn(Motion.snappy(p)) + scaleIn(Motion.bouncy(p), 0.5f, TransformOrigin(0.5f, 1f)),
-                exit = fadeOut(Motion.snappy(p)) + scaleOut(Motion.snappy(p), 0.7f, TransformOrigin(0.5f, 1f)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = base.aboveBar),
-            ) {
-                val t = current
-                Column(
-                    Modifier
-                        .width(250.dp)
-                        .glass(haze, RoundedCornerShape(24.dp), p, strong = true)
-                        .padding(6.dp),
-                ) {
-                    if (t != null) {
+            PopHost(current?.takeIf { linkMenu }) { t ->
+                PopCard(Spot.Bar(), 270.dp, onOutside = { haptics.fall(); linkMenu = false }) {
+                    Column(Modifier.padding(7.dp)) {
                         Text(
                             Urls.displayHost(t.url).ifEmpty { tr("Nowa karta") }, color = p.secondary, fontSize = 12.sp, maxLines = 1,
                             modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 4.dp),
                         )
-                        MoreItem(Icons.Rounded.Share, tr("Udostępnij")) {
+                        MenuLine(Icons.Rounded.Share, tr("Udostępnij")) {
                             linkMenu = false
                             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                 type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, t.url); putExtra(android.content.Intent.EXTRA_SUBJECT, t.title)
                             }
                             context.startActivity(android.content.Intent.createChooser(send, null))
                         }
-                        MoreItem(Icons.Rounded.ContentCopy, tr("Kopiuj link")) {
+                        MenuLine(Icons.Rounded.ContentCopy, tr("Kopiuj link")) {
                             linkMenu = false
                             context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("link", t.url))
                             haptics.confirm()
                         }
-                        MoreItem(Icons.Rounded.Close, tr("Zamknij kartę"), danger = true) {
+                        MenuLine(Icons.Rounded.Close, tr("Zamknij kartę"), danger = true) {
                             linkMenu = false
                             haptics.dismiss()
                             onClose(t)
@@ -443,28 +421,15 @@ fun TabSwitcher(
             }
 
             // small "more" menu above the ⋯ button
-            if (more) Box(Modifier.fillMaxSize().combinedClickableNoRipple { haptics.fall(); more = false })
-            androidx.compose.animation.AnimatedVisibility(
-                visible = more,
-                enter = fadeIn(Motion.snappy(p)) + scaleIn(Motion.bouncy(p), 0.5f, TransformOrigin(0f, 1f)),
-                exit = fadeOut(Motion.snappy(p)) + scaleOut(Motion.snappy(p), 0.7f, TransformOrigin(0f, 1f)),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = BAR_SIDE, bottom = base.aboveBar),
-            ) {
-                Column(
-                    Modifier
-                        .width(240.dp)
-                        .glass(haze, RoundedCornerShape(24.dp), p, strong = true)
-                        .padding(6.dp),
-                ) {
-                    MoreItem(Icons.Rounded.AutoStories, tr("Biblioteka")) { more = false; onLibrary() }
-                    MoreItem(Icons.Rounded.Inventory2, if (archiveCount > 0) tr("Archiwum · %d", archiveCount) else tr("Archiwum")) { more = false; onArchive() }
-                    MoreItem(Icons.Rounded.Settings, tr("Ustawienia")) { more = false; onSettings() }
+            PopHost(Unit.takeIf { more }) {
+                PopCard(Spot.Bar(0f), 260.dp, onOutside = { haptics.fall(); more = false }) {
+                  Column(Modifier.padding(7.dp)) {
+                    MenuLine(Icons.Rounded.AutoStories, tr("Biblioteka")) { more = false; onLibrary() }
+                    MenuLine(Icons.Rounded.Inventory2, if (archiveCount > 0) tr("Archiwum · %d", archiveCount) else tr("Archiwum")) { more = false; onArchive() }
+                    MenuLine(Icons.Rounded.Settings, tr("Ustawienia")) { more = false; onSettings() }
                     if (activeTabs.isNotEmpty()) {
                         var armed by remember { mutableStateOf(false) }
-                        MoreItem(
+                        MenuLine(
                             Icons.Rounded.DeleteSweep,
                             if (armed) tr("Na pewno? Stuknij ponownie") else if (inPrivate) tr("Zamknij prywatne (%d)", activeTabs.size) else tr("Zamknij wszystkie (%d)", activeTabs.size),
                             danger = true,
@@ -472,6 +437,7 @@ fun TabSwitcher(
                             if (armed) { haptics.dismiss(); more = false; onCloseAll(inPrivate) } else { haptics.threshold(); armed = true }
                         }
                     }
+                  }
                 }
             }
         }
@@ -597,24 +563,6 @@ private fun Deck(
                 onDeckDragEnd = onDeckDragEnd,
             )
         }
-    }
-}
-
-@Composable
-private fun MoreItem(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
-    val p = palette()
-    val haptics = LocalHaptics.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .bouncyClick(0.96f) { haptics.tap(); onClick() }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (danger) p.danger else p.content)
-        Spacer(Modifier.width(12.dp))
-        Text(label, color = if (danger) p.danger else p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -925,29 +873,13 @@ fun RoundGlassButton(
 @Composable
 fun ArchiveSheet(
     items: List<ArchivedTab>,
-    haze: HazeState,
     onOpen: (ArchivedTab) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val p = palette()
     val haptics = LocalHaptics.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.25f))
-            .combinedClickableNoRipple { haptics.fall(); onDismiss() },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(12.dp)
-                .fillMaxWidth()
-                .height(520.dp)
-                .glass(haze, RoundedCornerShape(30.dp), p, strong = true)
-                .combinedClickableNoRipple { }
-                .padding(18.dp),
-        ) {
+    PopCard(Spot.Bar(), 480.dp, onOutside = { haptics.fall(); onDismiss() }) {
+        Column(Modifier.fillMaxWidth().height(520.dp).padding(18.dp)) {
             Text(tr("Archiwum"), color = p.content, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 tr("Karty nieużywane przez dłuższy czas trafiają tutaj automatycznie."),

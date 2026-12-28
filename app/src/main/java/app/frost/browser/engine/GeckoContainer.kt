@@ -61,6 +61,15 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop * 2f
     private var downX = 0f
     private var downY = 0f
+    private var downAt = 0L
+
+    /** Where the page was touched last, in pixels of the window; null when that was a while ago. */
+    fun touched(): androidx.compose.ui.geometry.Offset? {
+        if (android.os.SystemClock.uptimeMillis() - downAt > 5000) return null
+        val at = IntArray(2).also { getLocationInWindow(it) }
+        return androidx.compose.ui.geometry.Offset(at[0] + downX, at[1] + downY)
+    }
+
     private var topAtDown = false
     private var pulling = false
     private var multiTouch = false
@@ -119,7 +128,7 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
         scaleDetector.onTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = ev.x; downY = ev.y
+                downX = ev.x; downY = ev.y; downAt = ev.eventTime
                 onTouchDown()
                 topAtDown = isAtTop()
                 pulling = false

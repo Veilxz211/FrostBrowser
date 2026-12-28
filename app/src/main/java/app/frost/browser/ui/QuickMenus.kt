@@ -64,7 +64,6 @@ import app.frost.browser.engine.Downloads
 import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.util.Favorite
 import app.frost.browser.util.Urls
-import dev.chrisbanes.haze.HazeState
 
 class PlusMenuItem(
     val icon: ImageVector,
@@ -81,14 +80,14 @@ class PlusMenuItem(
  * and lets its rows click out one by one, closest to the finger first.
  */
 @Composable
-fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier: Modifier = Modifier) {
+fun PlusMenu(items: List<PlusMenuItem>, reveal: Float, modifier: Modifier = Modifier) {
     val p = palette()
     val haptics = LocalHaptics.current
     val r = reveal.coerceAtLeast(0f)
     val n = items.size
     val open = r.coerceAtMost(1f)
     val over = (r - 1f).coerceAtLeast(0f)
-    // the panel is a column of glass that rises out of the bubble: as wide as the bubble at
+    // the panel is a column that rises out of the bubble: as wide as the bubble at
     // first, it widens, then grows taller and uncovers its rows from the bottom up
     val width = androidx.compose.ui.unit.lerp(p.bar, 236.dp, ramp(open, 0f, 0.22f))
     val minH = p.bar
@@ -103,8 +102,7 @@ fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier
                 alpha = ramp(r, 0f, 0.06f)
             }
             .floating(RoundedCornerShape(26.dp), p, elevation = 14.dp)
-            .glass(haze, RoundedCornerShape(26.dp), p, blur = 40, strong = true)
-            .clip(RoundedCornerShape(26.dp))
+            .panel(RoundedCornerShape(26.dp), p)
             .layout { measurable, constraints ->
                 // measure at full width/height, show only the bottom part that's been cranked out
                 val full = measurable.measure(constraints.copy(minWidth = 236.dp.roundToPx(), maxWidth = 236.dp.roundToPx(), minHeight = 0))
@@ -116,7 +114,7 @@ fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier
     ) {
     Column(Modifier.width(236.dp).padding(6.dp)) {
         items.forEachIndexed { i, item ->
-            // rows click out bottom-up, one per notch of the crank, as the glass uncovers them
+            // rows click out bottom-up, one per notch of the crank, as the panel uncovers them
             val k = n - 1 - i
             val rowT = ramp(open * n, k + 0.1f, k + 0.9f)
             Row(
@@ -127,12 +125,12 @@ fun PlusMenu(items: List<PlusMenuItem>, haze: HazeState, reveal: Float, modifier
                         translationY = (1f - rowT) * 10.dp.toPx()
                     }
                     .clip(RoundedCornerShape(18.dp))
-                    .then(if (item.active) Modifier.background(p.accent.copy(alpha = 0.14f)) else Modifier)
+                    .then(if (item.active) Modifier.background(p.accentInk.copy(alpha = if (p.dark) 0.18f else 0.10f)) else Modifier)
                     .bouncyClick(0.96f, enabled = item.enabled) { haptics.tap(); item.onClick() }
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(item.icon, null, Modifier.size(20.dp), tint = if (item.active) p.accent else p.content)
+                Icon(item.icon, null, Modifier.size(20.dp), tint = if (item.active) p.accentInk else p.content)
                 Spacer(Modifier.width(12.dp))
                 Text(item.label, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                 if (item.badge != null) {
@@ -175,14 +173,14 @@ fun plusMenuItems(
 // ------------------------------------------------------------------ downloads
 
 @Composable
-fun DownloadsSheet(haze: HazeState, downloads: Downloads, onDismiss: () -> Unit) {
+fun DownloadsSheet(downloads: Downloads, onDismiss: () -> Unit) {
     val p = palette()
     val haptics = LocalHaptics.current
     val context = LocalContext.current
     Box(
         Modifier
             .fillMaxSize()
-            .glass(haze, RoundedCornerShape(0.dp), p, blur = 40, strong = true)
+            .background(p.base)
             .combinedClickableNoRipple { },
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -194,7 +192,7 @@ fun DownloadsSheet(haze: HazeState, downloads: Downloads, onDismiss: () -> Unit)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(tr("Pobrane"), color = p.content, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                RoundGlassButton(haze, Icons.Rounded.Close) { haptics.fall(); onDismiss() }
+                RoundButton(Icons.Rounded.Close, tr("Zamknij")) { haptics.fall(); onDismiss() }
             }
             if (downloads.items.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {

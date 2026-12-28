@@ -225,12 +225,12 @@ fun SearchOverlay(
     )
 
     Box(Modifier.fillMaxSize()) {
-        // frosted backdrop fades with the morph
+        // the backdrop fades with the morph
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = m.coerceIn(0f, 1f) }
-                .glass(haze, RoundedCornerShape(0.dp), p, blur = 40, strong = true)
+                .background(p.base)
                 .background(privateWash)
                 .combinedClickableNoRipple { haptics.fall(); leaveToBar() },
         )

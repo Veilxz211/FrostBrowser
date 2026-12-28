@@ -6,7 +6,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -21,14 +20,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -71,28 +68,13 @@ sealed interface SummaryState {
 fun SummarySheet(
     state: SummaryState,
     title: String,
-    haze: HazeState,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val p = palette()
     val haptics = LocalHaptics.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .combinedClickableNoRipple { haptics.fall(); onDismiss() },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = p.aboveBar)
-                .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .glass(haze, RoundedCornerShape(30.dp), p, strong = true)
-                .combinedClickableNoRipple { }
-                .padding(20.dp),
-        ) {
+    PopCard(Spot.Bar(), 480.dp, onOutside = { haptics.fall(); onDismiss() }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
@@ -248,7 +230,7 @@ fun PinchIndicator(fraction: Float, haze: HazeState, modifier: Modifier = Modifi
                 val s = 0.8f + 0.25f * fraction.coerceAtMost(1f)
                 scaleX = s; scaleY = s
             }
-            .glass(haze, CircleShape, p, strong = true)
+            .panel(CircleShape, p)
             .background(
                 Brush.horizontalGradient(
                     listOf(p.accent.copy(alpha = 0.35f * fraction.coerceAtMost(1f)), p.accent2.copy(alpha = 0.35f * fraction.coerceAtMost(1f)))

@@ -22,7 +22,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -57,6 +56,8 @@ class FrostPalette(
     val base = if (dark) Color(0xFF0C0E13) else Color(0xFFF1F3F8)
     /** Things lying on the base: bars, cards. */
     val surface = if (dark) Color(0xFF1B1E26) else Color.White
+    /** Menus, questions and chips: solid, and a step lighter than the rest in the dark so they stand out. */
+    val pop = if (dark) Color(0xFF232731) else Color.White
     val fallback = surface.copy(alpha = 0.96f)
     /** Fill of buttons and fields that lie on a surface. */
     val chip = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF10204A).copy(alpha = 0.055f)
@@ -83,8 +84,8 @@ class FrostPalette(
     fun asDark() = FrostPalette(true, Accent.Frost, glassLevel, reduceMotion, barSize)
 
     // The blur "recipes". Haze compares styles by identity, so they are built once per palette.
-    private val frosts = HashMap<Pair<Veil, Int>, HazeBlurStyle>()
-    internal fun frost(veil: Veil, blur: Int): HazeBlurStyle = frosts.getOrPut(veil to blur) { buildFrost(this, veil, blur) }
+    private val frosts = HashMap<Int, HazeBlurStyle>()
+    internal fun frost(blur: Int): HazeBlurStyle = frosts.getOrPut(blur) { buildFrost(this, blur) }
 }
 
 /** Side and bottom margins of the bar, and the gap between the capsule and the "+" bubble. */
@@ -144,41 +145,30 @@ object Motion {
  * as a calm surface and not as a pane of glass. The blur goes wide, colours come through a touch
  * warmer than plain blur would leave them, and a thin even line closes the shape.
  *
- * [strong] is for surfaces with a lot of text on them (menus, cards); square corners mean a sheet
- * that covers the whole screen. Android 11 and older get a solid tint instead of the blur.
+ * Only for the bar and what belongs to it: menus and cards are solid (see [panel] and [PopCard]).
+ * Android 11 and older get a solid tint instead of the blur.
  */
 fun Modifier.glass(
     state: HazeState?,
     shape: Shape,
     p: FrostPalette,
     blur: Int = 28,
-    strong: Boolean = false,
 ): Modifier {
     if (state == null) return clip(shape).background(p.fallback)
-    val sheet = shape == SHEET
-    val frosted = clip(shape).hazeBlur(HazeInput.Sources(state), p.frost(if (sheet) Veil.Sheet else if (strong) Veil.Panel else Veil.Bar, blur))
-    return if (sheet) frosted else frosted.border(0.6.dp, p.outline, shape)
+    return clip(shape).hazeBlur(HazeInput.Sources(state), p.frost(blur)).border(0.6.dp, p.outline, shape)
 }
 
-/** The shape of a sheet that covers the whole screen. */
-private val SHEET = RoundedCornerShape(0.dp)
-
-/** How much of the page a surface lets through: the bar most, whole-screen sheets least. */
-internal enum class Veil(val light: Float, val dark: Float, val radius: Float) {
-    Bar(0.62f, 0.58f, 1.1f), Panel(0.74f, 0.70f, 1.1f), Sheet(0.84f, 0.82f, 1.5f)
-}
-
-private fun buildFrost(p: FrostPalette, veil: Veil, blur: Int): HazeBlurStyle {
-    val milk = ((if (p.dark) veil.dark else veil.light) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.95f)
+private fun buildFrost(p: FrostPalette, blur: Int): HazeBlurStyle {
+    val milk = ((if (p.dark) 0.58f else 0.62f) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.95f)
     val vivid = ColorMatrix().apply { setToSaturation(1.35f) }
     return HazeBlurStyle {
         backgroundColor(p.base)
-        blurRadius((blur * veil.radius * p.glassLevel.blurScale).dp)
+        blurRadius((blur * 1.1f * p.glassLevel.blurScale).dp)
         noiseFactor(0f)
         colorEffects(
             listOf(
                 HazeColorEffect.colorFilter(ColorFilter.colorMatrix(vivid)),
-                HazeColorEffect.tint((if (veil == Veil.Sheet) p.base else p.surface).copy(alpha = milk)),
+                HazeColorEffect.tint(p.surface.copy(alpha = milk)),
             )
         )
         fallbackColorEffect(HazeColorEffect.tint(p.fallback))

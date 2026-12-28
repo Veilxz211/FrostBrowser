@@ -1,41 +1,39 @@
 package app.frost.browser.ui
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.content.DialogInterface
 import android.content.Intent
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,59 +44,58 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.frost.browser.engine.TabManager
 import app.frost.browser.haptics.LocalHaptics
-import app.frost.browser.util.Urls
 import app.frost.browser.util.tr
-import dev.chrisbanes.haze.HazeState
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoSession.PromptDelegate
-import org.mozilla.geckoview.GeckoSession.PromptDelegate.DateTimePrompt.Type as DT
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse
-import java.util.Calendar
 import java.util.Locale
 
 /**
  * Everything a page can ask the user: <select> lists, alert/confirm/prompt, date, time and colour
- * pickers, "leave this page?", form re-sending, HTTP logins and navigator.share().
- * Date and time use Android's own pickers; the rest are Frost glass cards above the bar.
+ * pickers, "leave this page?", form re-sending, HTTP logins and navigator.share(). Lists open right
+ * by the field that was tapped ([touched]), questions in the middle of the screen, signed with the
+ * name of the site.
  */
 @Composable
-fun PagePromptHost(pp: TabManager.PagePrompt, haze: HazeState, onAnswer: (PromptResponse) -> Unit) {
+fun PagePromptHost(pp: TabManager.PagePrompt, pageUrl: String?, touched: Offset?, onAnswer: (PromptResponse) -> Unit) {
     when (val prompt = pp.prompt) {
-        is PromptDelegate.ChoicePrompt -> ChoiceCard(prompt, haze, onAnswer)
+        is PromptDelegate.ChoicePrompt -> ChoiceCard(prompt, touched, onAnswer)
         is PromptDelegate.AlertPrompt -> MessageCard(
-            haze, prompt.title, prompt.message, ok = tr("OK"), cancel = null,
+            askerOf(prompt.title, pageUrl), prompt.title, prompt.message, ok = tr("OK"), cancel = null,
             onOk = { onAnswer(prompt.dismiss()) }, onCancel = { onAnswer(prompt.dismiss()) },
         )
         is PromptDelegate.ButtonPrompt -> MessageCard(
-            haze, prompt.title, prompt.message, ok = tr("OK"), cancel = tr("Anuluj"),
+            askerOf(prompt.title, pageUrl), prompt.title, prompt.message, ok = tr("OK"), cancel = tr("Anuluj"),
             onOk = { onAnswer(prompt.confirm(PromptDelegate.ButtonPrompt.Type.POSITIVE)) },
             onCancel = { onAnswer(prompt.confirm(PromptDelegate.ButtonPrompt.Type.NEGATIVE)) },
         )
-        is PromptDelegate.TextPrompt -> TextCard(prompt, haze, onAnswer)
-        is PromptDelegate.AuthPrompt -> AuthCard(prompt, haze, onAnswer)
-        is PromptDelegate.ColorPrompt -> ColorCard(prompt, haze, onAnswer)
-        is PromptDelegate.DateTimePrompt -> DateTimePicker(prompt, onAnswer)
+        is PromptDelegate.TextPrompt -> TextCard(prompt, askerOf(prompt.title, pageUrl), onAnswer)
+        is PromptDelegate.AuthPrompt -> AuthCard(prompt, prompt.authOptions.uri ?: pageUrl, onAnswer)
+        is PromptDelegate.ColorPrompt -> ColorCard(prompt, onAnswer)
+        is PromptDelegate.DateTimePrompt -> DateTimeCard(prompt, onAnswer)
         is PromptDelegate.BeforeUnloadPrompt -> MessageCard(
-            haze, tr("Opuścić tę stronę?"), tr("Zmiany, które wprowadzono na stronie, mogą nie zostać zapisane."),
+            pageUrl, tr("Opuścić tę stronę?"), tr("Zmiany, które wprowadzono na stronie, mogą nie zostać zapisane."),
             ok = tr("Opuść"), cancel = tr("Zostań"), danger = true,
             onOk = { onAnswer(prompt.confirm(AllowOrDeny.ALLOW)) },
             onCancel = { onAnswer(prompt.confirm(AllowOrDeny.DENY)) },
         )
         is PromptDelegate.RepostConfirmPrompt -> MessageCard(
-            haze, tr("Wysłać formularz ponownie?"), tr("Odświeżenie wyśle jeszcze raz dane, które już wysłano, np. zamówienie lub płatność."),
+            pageUrl, tr("Wysłać formularz ponownie?"), tr("Odświeżenie wyśle jeszcze raz dane, które już wysłano, np. zamówienie lub płatność."),
             ok = tr("Wyślij ponownie"), cancel = tr("Anuluj"), danger = true,
             onOk = { onAnswer(prompt.confirm(AllowOrDeny.ALLOW)) },
             onCancel = { onAnswer(prompt.confirm(AllowOrDeny.DENY)) },
@@ -108,73 +105,21 @@ fun PagePromptHost(pp: TabManager.PagePrompt, haze: HazeState, onAnswer: (Prompt
     }
 }
 
-// ------------------------------------------------------------------ shared card
+private val address = Regex("https?://[^\\s\"'”»]+")
 
-@Composable
-private fun PageCard(haze: HazeState, onOutside: () -> Unit, content: @Composable () -> Unit) {
-    val p = palette()
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (p.dark) 0.35f else 0.18f))
-            .combinedClickableNoRipple { onOutside() }
-            .imePadding(),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = p.aboveBar)
-                .fillMaxWidth()
-                .floating(RoundedCornerShape(28.dp), p)
-                .glass(haze, RoundedCornerShape(28.dp), p, strong = true)
-                .combinedClickableNoRipple { }
-                .padding(18.dp),
-        ) { content() }
-    }
-}
+/**
+ * The engine signs a page's question with "The page at https://… says:", in English. The address in
+ * it is worth keeping, because a frame inside the page may be the one asking; the sentence is not.
+ */
+private fun askerOf(title: String?, pageUrl: String?): String? = title?.let { address.find(it)?.value?.trimEnd(':', '.', ',') } ?: pageUrl
 
-@Composable
-private fun CardTitle(title: String?, subtitle: String? = null) {
-    val p = palette()
-    if (!title.isNullOrBlank()) {
-        Text(title, color = p.content, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-    if (!subtitle.isNullOrBlank()) {
-        Text(subtitle, color = p.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = if (title.isNullOrBlank()) 0.dp else 6.dp))
-    }
-}
+// ------------------------------------------------------------------ shared pieces
 
+/** A question in the middle of the screen. */
 @Composable
-private fun TwoButtons(ok: String, cancel: String?, danger: Boolean = false, onOk: () -> Unit, onCancel: () -> Unit) {
-    val p = palette()
-    val haptics = LocalHaptics.current
-    Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (cancel != null) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(CircleShape)
-                    .background(p.chip)
-                    .bouncyClick(0.94f) { haptics.fall(); onCancel() },
-                contentAlignment = Alignment.Center,
-            ) { Text(cancel, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-        }
-        Box(Modifier.weight(1f)) {
-            if (danger) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .clip(CircleShape)
-                        .background(p.danger)
-                        .bouncyClick(0.94f) { haptics.confirm(); onOk() },
-                    contentAlignment = Alignment.Center,
-                ) { Text(ok, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            } else PrimaryButton(ok) { haptics.confirm(); onOk() }
-        }
+fun QuestionCard(onOutside: (() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+    PopCard(Spot.Middle, 348.dp, onOutside) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)) { content() }
     }
 }
 
@@ -184,24 +129,31 @@ private fun InputField(
     hint: String,
     secret: Boolean = false,
     focus: FocusRequester? = null,
+    marked: Boolean = false,
+    onDone: () -> Unit = {},
     onChange: (String) -> Unit,
 ) {
     val p = palette()
+    // [marked]: what is already there is selected, so typing replaces it
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(if (marked) 0 else value.length, value.length))) }
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
     Box(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(p.chip)
-            .padding(14.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
     ) {
-        if (value.isEmpty()) Text(hint, color = p.secondary, fontSize = 15.sp, maxLines = 1)
+        if (value.isEmpty()) Text(hint, color = p.secondary, fontSize = 16.sp, maxLines = 1)
         BasicTextField(
-            value = value,
-            onValueChange = onChange,
+            value = field,
+            onValueChange = { field = it; if (it.text != value) onChange(it.text) },
             singleLine = true,
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = TextStyle(color = p.content, fontSize = 15.sp),
+            textStyle = TextStyle(color = p.content, fontSize = 16.sp),
             cursorBrush = SolidColor(p.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
@@ -213,7 +165,7 @@ private fun InputField(
 
 @Composable
 private fun MessageCard(
-    haze: HazeState,
+    asker: String?,
     title: String?,
     message: String?,
     ok: String,
@@ -225,67 +177,68 @@ private fun MessageCard(
     val p = palette()
     val haptics = LocalHaptics.current
     LaunchedEffect(Unit) { haptics.rise() }
-    PageCard(haze, onOutside = onCancel) {
-        CardTitle(title?.takeIf { it.isNotBlank() } ?: tr("Strona pyta"))
+    QuestionCard(onOutside = onCancel) {
+        AskingSite(asker, hostOrUrl(asker.orEmpty()).ifBlank { tr("Strona pyta") })
+        // the page's own title, when it has one that is not just its address again
+        val head = title?.takeIf { it.isNotBlank() && !address.containsMatchIn(it) }
+        if (head != null) Text(head, color = p.content, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
         if (!message.isNullOrBlank()) {
-            Column(
-                Modifier
-                    .padding(top = 8.dp)
-                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.45f).dp)
-                    .verticalScroll(rememberScrollState()),
-            ) { Text(message, color = p.content.copy(alpha = 0.85f), fontSize = 15.sp) }
+            val short = head == null && message.length <= 90
+            Text(
+                message, color = if (head == null) p.content else p.secondary,
+                fontSize = if (short) 19.sp else 16.sp, lineHeight = if (short) 26.sp else 23.sp,
+                fontWeight = if (short) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.padding(top = if (head == null) 14.dp else 8.dp),
+            )
         }
-        TwoButtons(ok, cancel, danger, onOk, onCancel)
+        PopButtons(ok, cancel, danger, onOk = onOk, onCancel = onCancel)
     }
 }
 
 // ------------------------------------------------------------------ prompt()
 
 @Composable
-private fun TextCard(prompt: PromptDelegate.TextPrompt, haze: HazeState, onAnswer: (PromptResponse) -> Unit) {
+private fun TextCard(prompt: PromptDelegate.TextPrompt, asker: String?, onAnswer: (PromptResponse) -> Unit) {
+    val p = palette()
     var text by remember(prompt) { mutableStateOf(prompt.defaultValue.orEmpty()) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(prompt) { runCatching { focus.requestFocus() } }
-    PageCard(haze, onOutside = { onAnswer(prompt.dismiss()) }) {
-        CardTitle(prompt.title?.takeIf { it.isNotBlank() } ?: tr("Strona pyta"), prompt.message)
-        Spacer(Modifier.height(12.dp))
-        InputField(text, "", focus = focus) { text = it }
-        TwoButtons(tr("OK"), tr("Anuluj"), onOk = { onAnswer(prompt.confirm(text)) }, onCancel = { onAnswer(prompt.dismiss()) })
+    QuestionCard(onOutside = { onAnswer(prompt.dismiss()) }) {
+        AskingSite(asker, hostOrUrl(asker.orEmpty()).ifBlank { tr("Strona pyta") })
+        prompt.message?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = p.content, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        InputField(text, "", focus = focus, marked = true, onDone = { onAnswer(prompt.confirm(text)) }) { text = it }
+        PopButtons(tr("OK"), tr("Anuluj"), onOk = { onAnswer(prompt.confirm(text)) }, onCancel = { onAnswer(prompt.dismiss()) })
     }
 }
 
 // ------------------------------------------------------------------ HTTP login
 
 @Composable
-private fun AuthCard(prompt: PromptDelegate.AuthPrompt, haze: HazeState, onAnswer: (PromptResponse) -> Unit) {
+private fun AuthCard(prompt: PromptDelegate.AuthPrompt, asker: String?, onAnswer: (PromptResponse) -> Unit) {
+    val p = palette()
     val opts = prompt.authOptions
     val onlyPassword = opts.flags and PromptDelegate.AuthPrompt.AuthOptions.Flags.ONLY_PASSWORD != 0
     val failed = opts.flags and PromptDelegate.AuthPrompt.AuthOptions.Flags.PREVIOUS_FAILED != 0
     var user by remember(prompt) { mutableStateOf(opts.username.orEmpty()) }
     var pass by remember(prompt) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+    val answer = { onAnswer(if (onlyPassword) prompt.confirm(pass) else prompt.confirm(user, pass)) }
     LaunchedEffect(prompt) { runCatching { focus.requestFocus() } }
-    val host = opts.uri?.let { Urls.displayHost(it) }.orEmpty()
-    PageCard(haze, onOutside = { onAnswer(prompt.dismiss()) }) {
-        CardTitle(
-            tr("Zaloguj się"),
-            listOfNotNull(
-                host.ifBlank { null },
-                prompt.message?.takeIf { it.isNotBlank() },
-                if (failed) tr("Poprzednia próba się nie udała.") else null,
-            ).joinToString("\n"),
-        )
-        Spacer(Modifier.height(12.dp))
+    QuestionCard(onOutside = { onAnswer(prompt.dismiss()) }) {
+        AskingSite(asker, hostOrUrl(asker.orEmpty()))
+        Text(tr("Zaloguj się"), color = p.content, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+        prompt.message?.takeIf { it.isNotBlank() }?.let { Text(it, color = p.secondary, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 6.dp)) }
+        if (failed) Text(tr("Poprzednia próba się nie udała."), color = p.danger, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(14.dp))
         if (!onlyPassword) {
             InputField(user, tr("Nazwa użytkownika"), focus = focus) { user = it }
             Spacer(Modifier.height(8.dp))
         }
-        InputField(pass, tr("Hasło"), secret = true, focus = if (onlyPassword) focus else null) { pass = it }
-        TwoButtons(
-            tr("Zaloguj"), tr("Anuluj"),
-            onOk = { onAnswer(if (onlyPassword) prompt.confirm(pass) else prompt.confirm(user, pass)) },
-            onCancel = { onAnswer(prompt.dismiss()) },
-        )
+        InputField(pass, tr("Hasło"), secret = true, focus = if (onlyPassword) focus else null, onDone = answer) { pass = it }
+        PopButtons(tr("Zaloguj"), tr("Anuluj"), onOk = answer, onCancel = { onAnswer(prompt.dismiss()) })
     }
 }
 
@@ -306,82 +259,105 @@ private fun flatten(choices: Array<PromptDelegate.ChoicePrompt.Choice>?, nested:
         }
     }
 
+/** From this many choices on, the list can be searched. */
+private const val SEARCHABLE = 16
+
 @Composable
-private fun ChoiceCard(prompt: PromptDelegate.ChoicePrompt, haze: HazeState, onAnswer: (PromptResponse) -> Unit) {
+private fun ChoiceCard(prompt: PromptDelegate.ChoicePrompt, touched: Offset?, onAnswer: (PromptResponse) -> Unit) {
     val p = palette()
     val haptics = LocalHaptics.current
-    val rows = remember(prompt) { flatten(prompt.choices) }
+    val all = remember(prompt) { flatten(prompt.choices) }
     val multiple = prompt.type == PromptDelegate.ChoicePrompt.Type.MULTIPLE
     var picked by remember(prompt) {
-        mutableStateOf(rows.filterIsInstance<ChoiceRow.Item>().filter { it.choice.selected }.map { it.choice.id }.toSet())
+        mutableStateOf(all.filterIsInstance<ChoiceRow.Item>().filter { it.choice.selected }.map { it.choice.id }.toSet())
     }
+    var query by remember(prompt) { mutableStateOf("") }
+    val rows = remember(all, query) {
+        if (query.isBlank()) all else all.filter { it is ChoiceRow.Item && it.choice.label.contains(query.trim(), ignoreCase = true) }
+    }
+    // opens at the current choice, with a bit of what comes before it
+    val list = rememberLazyListState((all.indexOfFirst { it is ChoiceRow.Item && it.choice.selected } - 2).coerceAtLeast(0))
+    // as wide as its words need
+    val width = remember(all) { ((all.maxOfOrNull { (it as? ChoiceRow.Item)?.choice?.label?.length ?: 0 } ?: 0) * 9 + 84).coerceIn(230, 340).dp }
     LaunchedEffect(prompt) { haptics.rise() }
-    PageCard(haze, onOutside = { onAnswer(prompt.dismiss()) }) {
-        CardTitle(prompt.title?.takeIf { it.isNotBlank() }, prompt.message)
-        LazyColumn(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp),
-        ) {
-            items(rows) { row ->
-                when (row) {
-                    is ChoiceRow.Header -> Text(
-                        row.label, color = p.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 4.dp),
+    PopCard(touched?.let { Spot.At(it) } ?: Spot.Middle, if (all.size >= SEARCHABLE) 340.dp else width, onOutside = { onAnswer(prompt.dismiss()) }) {
+        Column(Modifier.fillMaxWidth()) {
+            if (all.size >= SEARCHABLE) Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 15.dp, bottom = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(tr("Szukaj na liście"), color = p.secondary, fontSize = 16.sp, maxLines = 1)
+                    BasicTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        textStyle = TextStyle(color = p.content, fontSize = 16.sp), cursorBrush = SolidColor(p.accent),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    ChoiceRow.Divider -> Box(
-                        Modifier
-                            .padding(vertical = 6.dp)
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(p.chip),
-                    )
-                    is ChoiceRow.Item -> {
-                        val c = row.choice
-                        val on = c.id in picked
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (on) p.accent.copy(alpha = 0.12f) else Color.Transparent)
-                                .bouncyClick(0.98f, enabled = !c.disabled) {
-                                    if (multiple) {
-                                        haptics.tick()
-                                        picked = if (on) picked - c.id else picked + c.id
-                                    } else {
-                                        haptics.confirm()
-                                        onAnswer(prompt.confirm(c))
-                                    }
-                                }
-                                .padding(start = if (row.nested) 18.dp else 10.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                c.label, fontSize = 15.sp,
-                                color = if (c.disabled) p.secondary.copy(alpha = 0.4f) else p.content,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.weight(1f),
-                            )
+                }
+            }
+            if (all.size >= SEARCHABLE) Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list, contentPadding = PaddingValues(7.dp)) {
+                items(rows) { row ->
+                    when (row) {
+                        is ChoiceRow.Header -> Text(
+                            row.label, color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 13.dp, end = 13.dp, top = 14.dp, bottom = 6.dp),
+                        )
+                        ChoiceRow.Divider -> Box(Modifier.padding(horizontal = 13.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(p.divider))
+                        is ChoiceRow.Item -> ChoiceLine(row, on = row.choice.id in picked && !(row.choice.disabled && !multiple), multiple) {
+                            val c = row.choice
                             if (multiple) {
-                                Box(
-                                    Modifier
-                                        .size(22.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (on) p.accent else Color.Transparent)
-                                        .border(2.dp, if (on) p.accent else p.secondary.copy(alpha = 0.5f), RoundedCornerShape(7.dp)),
-                                    contentAlignment = Alignment.Center,
-                                ) { if (on) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = Color.White) }
-                            } else if (on) {
-                                Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = p.accent)
+                                haptics.tick()
+                                picked = if (c.id in picked) picked - c.id else picked + c.id
+                            } else {
+                                haptics.confirm()
+                                onAnswer(prompt.confirm(c))
                             }
                         }
                     }
                 }
+                if (rows.isEmpty()) item { Text(tr("Brak wyników"), color = p.secondary, fontSize = 15.sp, modifier = Modifier.padding(13.dp)) }
             }
+            if (multiple) PopButtons(
+                tr("Gotowe"), null, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                onOk = { onAnswer(prompt.confirm(picked.toTypedArray())) }, onCancel = {},
+            )
         }
+    }
+}
+
+@Composable
+private fun ChoiceLine(row: ChoiceRow.Item, on: Boolean, multiple: Boolean, onClick: () -> Unit) {
+    val p = palette()
+    val c = row.choice
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(17.dp))
+            .background(if (on && !multiple) p.accentInk.copy(alpha = if (p.dark) 0.18f else 0.10f) else Color.Transparent)
+            .bouncyClick(0.98f, enabled = !c.disabled, onClick = onClick)
+            .heightIn(min = 50.dp)
+            .padding(start = 13.dp, end = 13.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            c.label, fontSize = 16.sp, lineHeight = 21.sp,
+            color = if (c.disabled) p.secondary.copy(alpha = 0.6f) else if (on && !multiple) p.accentInk else p.content,
+            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
         if (multiple) {
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton(tr("Gotowe")) { haptics.confirm(); onAnswer(prompt.confirm(picked.toTypedArray())) }
+            val box = RoundedCornerShape(8.dp)
+            Box(
+                Modifier.size(24.dp).clip(box).background(if (on) p.accent else Color.Transparent)
+                    .border(2.dp, if (on) p.accent else p.secondary.copy(alpha = 0.5f), box),
+                contentAlignment = Alignment.Center,
+            ) { if (on) Icon(Icons.Rounded.Check, null, Modifier.size(17.dp), tint = Color.White) }
+        } else if (on) {
+            Spacer(Modifier.width(10.dp))
+            Icon(Icons.Rounded.Check, null, Modifier.size(21.dp), tint = p.accentInk)
         }
     }
 }
@@ -399,142 +375,45 @@ private fun parseColor(hex: String): Color? =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorCard(prompt: PromptDelegate.ColorPrompt, haze: HazeState, onAnswer: (PromptResponse) -> Unit) {
+private fun ColorCard(prompt: PromptDelegate.ColorPrompt, onAnswer: (PromptResponse) -> Unit) {
     val p = palette()
     val haptics = LocalHaptics.current
     var hex by remember(prompt) { mutableStateOf(prompt.defaultValue?.lowercase(Locale.ROOT) ?: "#2f6bff") }
     val swatches = remember(prompt) { (prompt.predefinedValues?.toList().orEmpty() + defaultColors).map { it.lowercase(Locale.ROOT) }.distinct() }
-    PageCard(haze, onOutside = { onAnswer(prompt.dismiss()) }) {
-        CardTitle(prompt.title?.takeIf { it.isNotBlank() } ?: tr("Wybierz kolor"))
-        Spacer(Modifier.height(12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val valid = Regex("^#[0-9a-f]{6}$").matches(hex)
+    QuestionCard(onOutside = { onAnswer(prompt.dismiss()) }) {
+        Text(tr("Wybierz kolor"), color = p.content, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             swatches.forEach { s ->
                 val c = parseColor(s) ?: return@forEach
                 val on = s == hex
                 Box(
                     Modifier
-                        .size(36.dp)
+                        .size(40.dp)
+                        .bouncyClick(0.85f) { haptics.tick(); hex = s }
+                        .border(if (on) 2.5.dp else 0.dp, if (on) p.accentInk else Color.Transparent, CircleShape)
+                        .padding(if (on) 5.dp else 0.dp)
                         .clip(CircleShape)
                         .background(c)
-                        .border(if (on) 3.dp else 1.dp, if (on) p.accent else p.secondary.copy(alpha = 0.3f), CircleShape)
-                        .bouncyClick(0.85f) { haptics.tick(); hex = s },
+                        .border(1.dp, p.content.copy(alpha = 0.14f), CircleShape),
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(parseColor(hex) ?: Color.Transparent)
-                    .border(1.dp, p.secondary.copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
+                    .border(1.dp, p.content.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
             )
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) { InputField(hex, "#rrggbb") { hex = it.lowercase(Locale.ROOT) } }
         }
-        val valid = Regex("^#[0-9a-f]{6}$").matches(hex)
-        TwoButtons(
-            tr("Wybierz"), tr("Anuluj"),
-            onOk = { if (valid) onAnswer(prompt.confirm(hex)) else haptics.fall() },
-            onCancel = { onAnswer(prompt.dismiss()) },
-        )
+        PopButtons(tr("Wybierz"), tr("Anuluj"), enabled = valid, onOk = { onAnswer(prompt.confirm(hex)) }, onCancel = { onAnswer(prompt.dismiss()) })
     }
-}
-
-// ------------------------------------------------------------------ date and time
-
-/** Gecko's formats: date yyyy-MM-dd, month yyyy-MM, week yyyy-Www, time HH:mm, local datetime yyyy-MM-ddTHH:mm. */
-@Composable
-private fun DateTimePicker(prompt: PromptDelegate.DateTimePrompt, onAnswer: (PromptResponse) -> Unit) {
-    val context = LocalContext.current
-    val clearLabel = tr("Wyczyść")
-    DisposableEffect(prompt) {
-        var answered = false
-        fun send(value: String?) {
-            if (answered) return
-            answered = true
-            onAnswer(if (value == null) prompt.dismiss() else prompt.confirm(value))
-        }
-        val type = prompt.type
-        val cal = parseInto(prompt.defaultValue, type) ?: Calendar.getInstance()
-        var open: android.app.Dialog? = null
-
-        fun pickTime(onTime: (Int, Int) -> Unit): android.app.Dialog =
-            TimePickerDialog(
-                context, { _, h, m -> onTime(h, m) },
-                cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), DateFormat.is24HourFormat(context),
-            ).apply {
-                setButton(DialogInterface.BUTTON_NEUTRAL, clearLabel) { _, _ -> send("") }
-                setOnCancelListener { send(null) }
-            }
-
-        open = if (type == DT.TIME) {
-            pickTime { h, m -> send(String.format(Locale.ROOT, "%02d:%02d", h, m)) }
-        } else {
-            DatePickerDialog(context, { _, y, mo, d ->
-                val date = String.format(Locale.ROOT, "%04d-%02d-%02d", y, mo + 1, d)
-                when (type) {
-                    DT.MONTH -> send(String.format(Locale.ROOT, "%04d-%02d", y, mo + 1))
-                    DT.WEEK -> {
-                        val w = isoCalendar().apply { set(y, mo, d) }
-                        send(String.format(Locale.ROOT, "%04d-W%02d", w.weekYear, w.get(Calendar.WEEK_OF_YEAR)))
-                    }
-                    DT.DATETIME_LOCAL -> {
-                        open = pickTime { h, m -> send(date + String.format(Locale.ROOT, "T%02d:%02d", h, m)) }
-                        open?.show()
-                    }
-                    else -> send(date)
-                }
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
-                parseInto(prompt.minValue, type)?.let { datePicker.minDate = it.timeInMillis }
-                parseInto(prompt.maxValue, type)?.let { datePicker.maxDate = it.timeInMillis }
-                setButton(DialogInterface.BUTTON_NEUTRAL, clearLabel) { _, _ -> send("") }
-                setOnCancelListener { send(null) }
-            }
-        }
-        open?.show()
-        onDispose {
-            open?.setOnCancelListener(null)
-            open?.dismiss()
-            send(null)
-        }
-    }
-}
-
-private fun isoCalendar(): Calendar = Calendar.getInstance().apply {
-    firstDayOfWeek = Calendar.MONDAY
-    minimalDaysInFirstWeek = 4
-}
-
-private fun parseInto(value: String?, type: Int): Calendar? {
-    if (value.isNullOrBlank()) return null
-    return runCatching {
-        val c = Calendar.getInstance().apply { clear() }
-        when (type) {
-            DT.TIME -> {
-                val (h, m) = value.split(":").map { it.take(2).toInt() }
-                Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m) }
-            }
-            DT.WEEK -> {
-                val (y, w) = value.split("-W").map { it.toInt() }
-                isoCalendar().apply { clear(); setWeekDate(y, w, Calendar.MONDAY) }
-            }
-            DT.MONTH -> {
-                val (y, m) = value.split("-").map { it.toInt() }
-                c.apply { set(y, m - 1, 1) }
-            }
-            else -> {
-                val date = value.substringBefore("T")
-                val (y, m, d) = date.split("-").map { it.toInt() }
-                c.set(y, m - 1, d)
-                value.substringAfter("T", "").takeIf { it.length >= 5 }?.let {
-                    c.set(Calendar.HOUR_OF_DAY, it.take(2).toInt()); c.set(Calendar.MINUTE, it.substring(3, 5).toInt())
-                }
-                c
-            }
-        }
-    }.getOrNull()
 }
 
 // ------------------------------------------------------------------ navigator.share()

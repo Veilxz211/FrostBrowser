@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import app.frost.browser.BuildConfig
 import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.util.tr
-import dev.chrisbanes.haze.HazeState
 
 private class Library(val name: String, val by: String, val license: String, val url: String)
 
@@ -85,7 +83,7 @@ private fun open(context: android.content.Context, url: String) {
 
 /** Support (GitHub Sponsors), source code, rating, privacy policy and the open-source licences. */
 @Composable
-fun AboutCard(haze: HazeState, onShowTour: () -> Unit = {}) {
+fun AboutCard(onShowTour: () -> Unit = {}) {
     val p = palette()
     val context = LocalContext.current
     val haptics = LocalHaptics.current

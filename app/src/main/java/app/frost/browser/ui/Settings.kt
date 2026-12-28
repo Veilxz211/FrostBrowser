@@ -111,7 +111,6 @@ import app.frost.browser.util.ThemeMode
 import app.frost.browser.util.Tracking
 import app.frost.browser.util.Language
 import app.frost.browser.util.TextSize
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mozilla.components.concept.sync.SyncEngine
@@ -147,7 +146,7 @@ private val index: List<Pair<String, Room>> = listOf(
 ).flatMap { (room, names) -> names.map { it to room } }
 
 @Composable
-fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDismiss: () -> Unit, onShowTour: () -> Unit = {}) {
+fun SettingsSheet(app: BrowserApp, onSignIn: () -> Unit, onDismiss: () -> Unit, onShowTour: () -> Unit = {}) {
     val p = palette()
     val haptics = LocalHaptics.current
     var room by remember { mutableStateOf<Room?>(null) }
@@ -157,7 +156,7 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
     Box(
         Modifier
             .fillMaxSize()
-            .glass(haze, RoundedCornerShape(0.dp), p, blur = 40, strong = true)
+            .background(p.base)
             .combinedClickableNoRipple { },
     ) {
         AnimatedContent(
@@ -204,7 +203,7 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
                     Room.Blocking -> BlockingRoom(app, onDismiss)
                     Room.Privacy -> PrivacyRoom(app)
                     Room.Ai -> AiRoom(app)
-                    Room.About -> AboutCard(haze, onShowTour)
+                    Room.About -> AboutCard(onShowTour)
                 }
             }
         }

@@ -26,13 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.frost.browser.engine.PopupGuard
 import app.frost.browser.util.tr
-import dev.chrisbanes.haze.HazeState
 
 /** "Blocked a pop-up to x.com · Open · Always here", floating over the bottom bar. */
 @Composable
 fun BlockedChip(
     b: PopupGuard.Blocked,
-    haze: HazeState,
     onOpen: () -> Unit,
     onAllowSite: () -> Unit,
     onDismiss: () -> Unit,
@@ -46,7 +44,7 @@ fun BlockedChip(
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .floating(shape, p)
-            .glass(haze, shape, p, strong = true)
+            .panel(shape, p)
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Column {

@@ -20,8 +20,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +54,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -69,7 +66,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.zIndex
@@ -1164,6 +1160,8 @@ fun BrowserScreen(
 
         // ---- the quick menu cranked out of the "+" ----
         if (plusMenu || plusReveal.value > 0.001f) {
+            // the page steps back as far as the menu has come out
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = (if (p.dark) 0.42f else 0.24f) * plusReveal.value.coerceIn(0f, 1f))) })
             if (plusMenu) Box(Modifier.fillMaxSize().combinedClickableNoRipple { haptics.fall(); plusMenu = false })
             val t = selected
             val onPage = t != null && t.url != Urls.HOME && t.url.startsWith("http")
@@ -1192,7 +1190,6 @@ fun BrowserScreen(
                     onPageMenu = go { haptics.rise(); scope.launch { bookmarked = t != null && app.sync.isBookmarked(t.url) }; pageMenu = true },
                     onSettings = go { showSettings = true },
                 ),
-                haze = pageHaze,
                 reveal = plusReveal.value,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -1204,7 +1201,7 @@ fun BrowserScreen(
         // ---- find in page ----
         find?.let { q ->
             FindBar(
-                pageHaze, q, findAt.first, findAt.second,
+                q, findAt.first, findAt.second,
                 onQuery = { findText(it) }, onNext = { findText(q) }, onPrevious = { findText(q, backwards = true) }, onClose = { closeFind() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -1216,11 +1213,11 @@ fun BrowserScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val rise = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 }
-            val fall = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 }
+            val rise = chipIn(p)
+            val fall = chipOut(p)
             AnimatedVisibility(arrived.isNotEmpty() && search == null, enter = rise, exit = fall) {
                 val first = remember { arrived.first() }
-                ActionChip(pageHaze, tr("Z %s: %s", first.from ?: "Zen", first.title.ifBlank { hostOrUrl(first.url) }), tr("Otwórz"), Icons.AutoMirrored.Rounded.ArrowForward) {
+                ActionChip(tr("Z %s: %s", first.from ?: "Zen", first.title.ifBlank { hostOrUrl(first.url) }), tr("Otwórz"), Icons.AutoMirrored.Rounded.ArrowForward) {
                     pageEnter = PageEnter.Pop
                     arrived.forEachIndexed { i, t -> tabs.open(t.url, select = i == 0) }
                     arrived = emptyList()
@@ -1229,7 +1226,7 @@ fun BrowserScreen(
             AnimatedVisibility((offerTranslate || selected?.translating == true) && search == null, enter = rise, exit = fall) {
                 val lang = remember { java.util.Locale.forLanguageTag(selected?.translateFrom ?: "en").getDisplayLanguage(java.util.Locale.forLanguageTag(prefs.language.code)) }
                 ActionChip(
-                    pageHaze, if (selected?.translating == true) tr("Tłumaczę…") else tr("Język strony: %s", lang), tr("Przetłumacz"), Icons.Rounded.Translate,
+                    if (selected?.translating == true) tr("Tłumaczę…") else tr("Język strony: %s", lang), tr("Przetłumacz"), Icons.Rounded.Translate,
                 ) { offerTranslate = false; selected?.let { if (!it.translating) tabs.translate(it) } }
             }
         }
@@ -1243,13 +1240,13 @@ fun BrowserScreen(
         }
         AnimatedVisibility(
             visible = blockedNow != null,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 },
+            enter = chipIn(p),
+            exit = chipOut(p),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar),
         ) {
             shownBlocked?.let { b ->
                 BlockedChip(
-                    b, pageHaze,
+                    b,
                     onOpen = {
                         haptics.confirm()
                         app.popupGuard.dismiss()
@@ -1268,54 +1265,26 @@ fun BrowserScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = saveLogin != null || pickLogin != null,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 3 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 3 },
-        ) {
-            saveLogin?.let { (login, answer) ->
-                SavePasswordSheet(login, pageHaze) { answer(it); saveLogin = null }
-            }
-            pickLogin?.let { (logins, answer) ->
-                PickLoginSheet(logins, pageHaze) { answer(it); pickLogin = null }
-            }
-        }
+        PopHost(saveLogin) { (login, answer) -> SavePasswordSheet(login) { answer(it); saveLogin = null } }
+        PopHost(pickLogin) { (logins, answer) -> PickLoginSheet(logins) { answer(it); pickLogin = null } }
 
         // dialogs the page asked for (<select>, alert, date picker…), only for the tab in front
         val pagePrompt = tabs.promptOf(selected)
-        var shownPrompt by remember { mutableStateOf<app.frost.browser.engine.TabManager.PagePrompt?>(null) }
-        if (pagePrompt != null) shownPrompt = pagePrompt
         BackHandler(enabled = pagePrompt != null) { pagePrompt?.let { tabs.answerPrompt(it, it.prompt.dismiss()) } }
-        AnimatedVisibility(
-            visible = pagePrompt != null,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 3 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 3 },
-        ) {
-            // keep drawing the last one while it slides away, but only the live one may answer
-            shownPrompt?.let { pp ->
-                androidx.compose.runtime.key(pp) {
-                    PagePromptHost(pp, pageHaze) { response -> if (tabs.promptOf(selected) === pp) tabs.answerPrompt(pp, response) }
-                }
+        // the last one is still drawn while it goes away, but only the live one may answer
+        PopHost(pagePrompt) { pp ->
+            val touched = remember { container.touched() }
+            PagePromptHost(pp, tabs.tabs.firstOrNull { it.id == pp.tabId }?.url, touched) { response ->
+                if (tabs.promptOf(selected) === pp) tabs.answerPrompt(pp, response)
             }
         }
 
         // ---- cards about the page ----
-        @Composable
-        fun <T : Any> Risen(value: T?, content: @Composable (T) -> Unit) {
-            // keeps drawing the last one while it slides away
-            var last by remember { mutableStateOf(value) }
-            if (value != null) last = value
-            AnimatedVisibility(
-                visible = value != null,
-                enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 4 },
-                exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 4 },
-            ) { last?.let { androidx.compose.runtime.key(it) { content(it) } } }
-        }
         val current = selected
-        Risen(current.takeIf { pageMenu }) { t ->
+        PopHost(current.takeIf { pageMenu }) { t ->
             fun go(block: () -> Unit): () -> Unit = { pageMenu = false; block() }
             PageMenuCard(
-                t, pageHaze, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = app.sync.account is AccountState.SignedIn && !t.private,
+                t, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = app.sync.account is AccountState.SignedIn && !t.private,
                 actions = PageMenuActions(
                     dark = { PopupGuard.siteOf(t.url)?.let { site -> prefs.flipDark(site); app.pages.refreshLooks(); haptics.confirm() } },
                     forward = go { tabs.goForward(t) },
@@ -1330,9 +1299,9 @@ fun BrowserScreen(
                 ),
             ) { pageMenu = false }
         }
-        Risen(current.takeIf { siteInfo }) { t -> SiteCard(t, app, pageHaze) { siteInfo = false } }
-        Risen(current.takeIf { sendTab }) { t ->
-            SendTabCard(app.sync, pageHaze, onPick = { target ->
+        PopHost(current.takeIf { siteInfo }) { t -> SiteCard(t, app) { siteInfo = false } }
+        PopHost(current.takeIf { sendTab }) { t ->
+            SendTabCard(app.sync, onPick = { target ->
                 sendTab = false
                 scope.launch {
                     val ok = app.sync.sendTab(target, t.url, t.title)
@@ -1341,9 +1310,9 @@ fun BrowserScreen(
                 }
             }) { sendTab = false }
         }
-        Risen(pressed) { e ->
+        PopHost(pressed) { e ->
             LongPressCard(
-                e, pageHaze,
+                e, remember { container.touched() },
                 onOpen = { url, background, private ->
                     val from = tabs.selected
                     val opened = tabs.open(url, select = !background, private = private || from?.private == true)
@@ -1353,41 +1322,29 @@ fun BrowserScreen(
                 onDownload = { url -> app.downloads.fetch(url, tabs.selected?.private == true, tabs.selected?.url) },
             ) { pressed = null }
         }
-        Risen(fileAsk) { req ->
+        PopHost(fileAsk) { req ->
             FileSourceCard(
-                req, pageHaze,
+                req,
                 onCamera = { video -> fileAsk = null; openCamera(video) },
                 onGallery = { fileAsk = null; openPicker(req, anyFile = false) },
                 onFiles = { fileAsk = null; openPicker(req, anyFile = true) },
             ) { fileAsk = null; fileAnswer?.invoke(null); fileAnswer = null }
         }
-        Risen(tabs.askOf(selected)) { ask -> SiteAskCard(ask, pageHaze) { yes -> tabs.answerAsk(ask, yes) } }
+        PopHost(tabs.askOf(selected)) { ask -> SiteAskCard(ask) { yes -> tabs.answerAsk(ask, yes) } }
 
         AnimatedVisibility(
             visible = reader != null,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 6 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 6 },
+            enter = sheetIn(p),
+            exit = sheetOut(p),
         ) {
             var last by remember { mutableStateOf(reader) }
             if (reader != null) last = reader
             last?.let { ReaderSheet(it, selected?.url.orEmpty(), prefs, readerAloud) { reader = null } }
         }
 
-        AnimatedVisibility(
-            visible = summary != null,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 3 } +
-                scaleIn(Motion.bouncy(p), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 1f)),
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 3 },
-        ) {
-            summary?.let {
-                SummarySheet(
-                    state = it,
-                    title = summaryTitle,
-                    haze = pageHaze,
-                    onOpenSettings = { showSettings = true },
-                    onDismiss = { closeSummary() },
-                )
-            }
+        // the same card from the first word of the summary to the last
+        PopHost(summary, id = { Unit }) {
+            SummarySheet(state = it, title = summaryTitle, onOpenSettings = { showSettings = true }, onDismiss = { closeSummary() })
         }
 
         if (locked) PrivateLock(onUnlock = { unlock() }, onLeave = { leavePrivate() })
@@ -1420,29 +1377,28 @@ fun BrowserScreen(
 
         AnimatedVisibility(
             visible = showSwitcher && app.privateLocked && tabs.tabs.any { it.private },
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
-            exit = fadeOut(Motion.snappy(p)),
+            enter = chipIn(p),
+            exit = chipOut(p),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar),
-        ) { ActionChip(pageHaze, tr("Karty prywatne są zablokowane"), tr("Odblokuj"), Icons.Rounded.LockOpen) { unlock() } }
+        ) { ActionChip(tr("Karty prywatne są zablokowane"), tr("Odblokuj"), Icons.Rounded.LockOpen) { unlock() } }
 
         // over the switcher too: that is where most tabs are closed
         AnimatedVisibility(
             visible = undo != null && search == null,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 2 },
+            enter = chipIn(p),
+            exit = chipOut(p),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar + if (showSwitcher) 64.dp else 0.dp),
         ) {
-            ActionChip(pageHaze, tr("Zamknięto kartę"), tr("Cofnij")) {
+            ActionChip(tr("Zamknięto kartę"), tr("Cofnij")) {
                 val item = undo
                 undo = null
                 if (tabs.reopen(item) != null) { pageEnter = PageEnter.Pop; showSwitcher = false }
             }
         }
 
-        if (showArchive) {
+        PopHost(Unit.takeIf { showArchive }) {
             ArchiveSheet(
                 items = tabs.archive,
-                haze = pageHaze,
                 onOpen = { tabs.restoreFromArchive(it); showArchive = false; showSwitcher = false },
                 onDismiss = { showArchive = false },
             )
@@ -1496,11 +1452,10 @@ fun BrowserScreen(
 
         AnimatedVisibility(
             visible = showLibrary,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 5 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 5 },
+            enter = sheetIn(p),
+            exit = sheetOut(p),
         ) {
             LibrarySheet(
-                haze = pageHaze,
                 initialSection = librarySection,
                 sync = app.sync,
                 onOpen = { openUrl(it) },
@@ -1511,19 +1466,18 @@ fun BrowserScreen(
 
         AnimatedVisibility(
             visible = showDownloads,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 5 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 5 },
+            enter = sheetIn(p),
+            exit = sheetOut(p),
         ) {
-            DownloadsSheet(haze = pageHaze, downloads = app.downloads) { showDownloads = false }
+            DownloadsSheet(downloads = app.downloads) { showDownloads = false }
         }
 
         AnimatedVisibility(
             visible = showSettings,
-            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 5 },
-            exit = fadeOut(Motion.snappy(p)) + slideOutVertically(Motion.snappy(p)) { it / 5 },
+            enter = sheetIn(p),
+            exit = sheetOut(p),
         ) {
             SettingsSheet(
-                haze = pageHaze,
                 app = app,
                 onSignIn = { signIn() },
                 onDismiss = { showSettings = false },

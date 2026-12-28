@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,7 +79,6 @@ import app.frost.browser.engine.TabManager
 import app.frost.browser.sync.SyncService
 import app.frost.browser.util.Urls
 import app.frost.browser.util.tr
-import dev.chrisbanes.haze.HazeState
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission
 import org.mozilla.geckoview.StorageController
@@ -123,10 +124,10 @@ class PageMenuActions(
 )
 
 @Composable
-fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, dark: Boolean, canSend: Boolean, actions: PageMenuActions, onDismiss: () -> Unit) {
-    FloatingCard(haze, onDismiss) {
+fun PageMenuCard(tab: Tab, bookmarked: Boolean, dark: Boolean, canSend: Boolean, actions: PageMenuActions, onDismiss: () -> Unit) {
+    FloatingCard(onDismiss) {
         SiteHeader(tab.url, tab.title.ifBlank { hostOrUrl(tab.url) }, hostOrUrl(tab.url)) {
-            RoundGlassButton(haze, if (tab.secure) Icons.Rounded.Lock else Icons.Rounded.Warning, size = 40.dp) { actions.site() }
+            RoundButton(if (tab.secure) Icons.Rounded.Lock else Icons.Rounded.Warning, tr("O stronie"), size = 42.dp) { actions.site() }
         }
         Spacer(Modifier.height(14.dp))
         ActionTiles(
@@ -154,7 +155,7 @@ fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, dark: Boolean, 
 @Composable
 fun LongPressCard(
     e: PressedElement,
-    haze: HazeState,
+    touched: Offset?,
     onOpen: (url: String, background: Boolean, private: Boolean) -> Unit,
     onDownload: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -166,8 +167,9 @@ fun LongPressCard(
     val image = e.image
     val video = e.video
     val webLink = link != null && (link.startsWith("http://") || link.startsWith("https://"))
-    FloatingCard(haze, onDismiss) {
-        SiteHeader(link ?: image ?: video, e.text?.trim()?.ifBlank { null } ?: hostOrUrl(link ?: image ?: video ?: ""), (link ?: image ?: video ?: "").take(300))
+    // the menu opens right by the finger
+    FloatingCard(onDismiss, spot = touched?.let { Spot.At(it) } ?: Spot.Middle, width = 300.dp, padding = 8.dp) {
+        Box(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { SiteHeader(link ?: image ?: video, e.text?.trim()?.ifBlank { null } ?: hostOrUrl(link ?: image ?: video ?: ""), (link ?: image ?: video ?: "").take(300)) }
         Spacer(Modifier.height(8.dp))
         if (link != null) {
             if (webLink) {
@@ -200,7 +202,7 @@ fun LongPressCard(
 // ------------------------------------------------------------------ permissions
 
 @Composable
-fun SiteAskCard(ask: SiteAsk, haze: HazeState, onAnswer: (Boolean) -> Unit) {
+fun SiteAskCard(ask: SiteAsk, onAnswer: (Boolean) -> Unit) {
     val (icon, what) = when (ask.kind) {
         SiteAsk.Kind.Location -> Icons.Rounded.LocationOn to tr("Chce poznać Twoją lokalizację")
         SiteAsk.Kind.Notifications -> Icons.Rounded.Notifications to tr("Chce wysyłać Ci powiadomienia")
@@ -211,13 +213,13 @@ fun SiteAskCard(ask: SiteAsk, haze: HazeState, onAnswer: (Boolean) -> Unit) {
         SiteAsk.Kind.LocalNetwork -> Icons.Rounded.Lan to tr("Chce łączyć się z urządzeniami w Twojej sieci")
         SiteAsk.Kind.Vr -> Icons.Rounded.ViewInAr to tr("Chce użyć VR")
     }
-    AskCard(haze, icon, ask.site, what, yes = tr("Pozwól"), no = tr("Nie"), onAnswer = onAnswer)
+    AskCard(icon, ask.site, what, yes = tr("Pozwól"), no = tr("Nie"), onAnswer = onAnswer)
 }
 
 /** Where a page's file comes from: the camera, the gallery or any app with files. */
 @Composable
-fun FileSourceCard(request: TabManager.FileRequest, haze: HazeState, onCamera: (video: Boolean) -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDismiss: () -> Unit) {
-    FloatingCard(haze, onDismiss) {
+fun FileSourceCard(request: TabManager.FileRequest, onCamera: (video: Boolean) -> Unit, onGallery: () -> Unit, onFiles: () -> Unit, onDismiss: () -> Unit) {
+    FloatingCard(onDismiss) {
         Text(tr("Dodaj plik"), color = palette().content, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp, bottom = 6.dp))
         if (FilePicks.wantsImages(request.accept)) MenuLine(Icons.Rounded.PhotoCamera, tr("Zrób zdjęcie")) { onCamera(false) }
         if (FilePicks.wantsVideo(request.accept)) MenuLine(Icons.Rounded.Videocam, tr("Nagraj film")) { onCamera(true) }
@@ -229,10 +231,10 @@ fun FileSourceCard(request: TabManager.FileRequest, haze: HazeState, onCamera: (
 // ------------------------------------------------------------------ about the site
 
 @Composable
-fun SiteCard(tab: Tab, app: BrowserApp, haze: HazeState, onDismiss: () -> Unit) {
+fun SiteCard(tab: Tab, app: BrowserApp, onDismiss: () -> Unit) {
     val p = palette()
     val site = PopupGuard.siteOf(tab.url)
-    FloatingCard(haze, onDismiss) {
+    FloatingCard(onDismiss) {
         SiteHeader(tab.url, hostOrUrl(tab.url), if (tab.secure) tr("Połączenie szyfrowane") else tr("Połączenie nie jest szyfrowane"))
         Spacer(Modifier.height(10.dp))
         val cert = tab.security?.certificate
@@ -294,11 +296,11 @@ private fun SwitchLine(title: String, detail: String?, checked: Boolean, onChang
 // ------------------------------------------------------------------ send to another device
 
 @Composable
-fun SendTabCard(sync: SyncService, haze: HazeState, onPick: (SyncService.Target) -> Unit, onDismiss: () -> Unit) {
+fun SendTabCard(sync: SyncService, onPick: (SyncService.Target) -> Unit, onDismiss: () -> Unit) {
     val p = palette()
     var targets by remember { mutableStateOf<List<SyncService.Target>?>(null) }
     LaunchedEffect(Unit) { targets = sync.sendTargets() }
-    FloatingCard(haze, onDismiss) {
+    FloatingCard(onDismiss) {
         Text(tr("Wyślij kartę"), color = p.content, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp, bottom = 6.dp))
         when {
             targets == null -> Text(tr("Szukam urządzeń…"), color = p.secondary, fontSize = 14.sp, modifier = Modifier.padding(10.dp))

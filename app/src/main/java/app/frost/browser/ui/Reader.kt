@@ -50,8 +50,6 @@ import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.util.Prefs
 import app.frost.browser.util.Urls
 import app.frost.browser.util.tr
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import java.util.Locale
 
 /** Reads an article aloud with the phone's own voices, one paragraph at a time. */
@@ -103,7 +101,6 @@ fun ReaderSheet(article: Article, url: String, prefs: Prefs, readAloud: Boolean,
     val p = palette()
     val haptics = LocalHaptics.current
     val context = LocalContext.current
-    val haze = remember { HazeState() }
     val list = rememberLazyListState()
     val speaker = remember(article) { Speaker(context, article) }
     DisposableEffect(speaker) { onDispose { speaker.close() } }
@@ -114,7 +111,7 @@ fun ReaderSheet(article: Article, url: String, prefs: Prefs, readAloud: Boolean,
     val paper = if (p.dark) Color(0xFF101319) else Color(0xFFFBFAF7)
 
     Box(Modifier.fillMaxSize().background(paper).combinedClickableNoRipple { }) {
-        SelectionContainer(Modifier.fillMaxSize().hazeSource(haze)) {
+        SelectionContainer(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize().background(paper),
@@ -157,7 +154,7 @@ fun ReaderSheet(article: Article, url: String, prefs: Prefs, readAloud: Boolean,
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp)
                 .floating(CircleShape, p)
-                .glass(haze, CircleShape, p, strong = true)
+                .panel(CircleShape, p)
                 .padding(5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),

@@ -58,7 +58,6 @@ import app.frost.browser.sync.AccountState
 import app.frost.browser.sync.DeviceTabs
 import app.frost.browser.sync.SyncService
 import app.frost.browser.util.Urls
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mozilla.components.concept.storage.BookmarkNode
@@ -69,7 +68,6 @@ private val sections = listOf("Inne urządzenia", "Zakładki", "Historia")
 /** Bookmarks, history and the tabs open on other devices (e.g. Zen on the PC). */
 @Composable
 fun LibrarySheet(
-    haze: HazeState,
     sync: SyncService,
     initialSection: Int = 0,
     onOpen: (String) -> Unit,
@@ -97,7 +95,7 @@ fun LibrarySheet(
     Box(
         Modifier
             .fillMaxSize()
-            .glass(haze, RoundedCornerShape(0.dp), p, blur = 40, strong = true)
+            .background(p.base)
             .combinedClickableNoRipple { },
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -109,7 +107,7 @@ fun LibrarySheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(tr("Biblioteka"), color = p.content, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                RoundGlassButton(haze, Icons.Rounded.Close) { haptics.fall(); onDismiss() }
+                RoundButton(Icons.Rounded.Close, tr("Zamknij")) { haptics.fall(); onDismiss() }
             }
             Box(Modifier.padding(horizontal = 16.dp)) {
                 SegmentTabs(ids.map { tr(sections[it]) }, ids.indexOf(section)) { section = ids[it]; haptics.tick() }
