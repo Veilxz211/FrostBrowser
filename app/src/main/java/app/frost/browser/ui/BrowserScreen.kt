@@ -50,6 +50,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -1006,7 +1008,19 @@ fun BrowserScreen(
                 .hazeSource(pageHaze)
                 .intoCard()
                 // a page that has drawn nothing yet is still a card, not a hole
-                .then(if (pulling) Modifier.background(statusColor) else if (leaving != null) Modifier.background(if (isPrivate) fallbackTop else selected?.topColor ?: fallbackTop) else Modifier)
+                .then(
+                    if (!pulling && leaving == null) Modifier
+                    else {
+                        val strip = if (pulling) statusColor else if (isPrivate) fallbackTop else selected?.topColor ?: fallbackTop
+                        val unpainted = drawn != selected?.id
+                        Modifier.drawBehind {
+                            // the page's colour belongs behind the clock only: under a painted page it would
+                            // show as a coloured hairline along the card's edges
+                            drawRect(strip, size = androidx.compose.ui.geometry.Size(size.width, statusH))
+                            if (unpainted) drawRect(fallbackTop, topLeft = Offset(0f, statusH))
+                        }
+                    }
+                )
         ) {
             // the page starts below the status bar, so it never hides the system icons
             AndroidView(
