@@ -261,6 +261,7 @@ fun BrowserScreen(
             val bmp = container.snapshot(w, h) ?: return
             if (blank(bmp)) { bmp.recycle(); return }
             if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
+            bmp.prepareToDraw()   // on its way to the GPU before the card needs it
             tabs.picture(tab, bmp.asImageBitmap())
             if (sharp) trimThumbnails()
         } else {
@@ -280,9 +281,17 @@ fun BrowserScreen(
         sampleJob = scope.launch { delay(180); capture(tabs.selected, thumbnail = false) }
     }
 
+    // a finger on the bar: the picture of the page and everything behind it are made ready now, while
+    // nothing moves yet, so the page follows the finger from the very first frame
+    var grabbed by remember { mutableStateOf(false) }
+    fun onGrab(down: Boolean) {
+        if (down && !showSwitcher && search == null) { capture(tabs.selected, sharp = true); grabbed = true }
+        else grabbed = false
+    }
+
     fun onPullDrag(up: Float) {
         if (showSwitcher) return
-        if (pullP.value == 0f && up > 0f) capture(tabs.selected, sharp = true)   // fresh thumbnail for the card
+        if (pullP.value == 0f && up > 0f && !grabbed) capture(tabs.selected, sharp = true)   // fresh thumbnail for the card
         val before = pullP.value
         val prog = up / armPx
         // the string tightens: soft ticks, then a firm thump when it is armed
@@ -928,7 +937,7 @@ fun BrowserScreen(
     // how far the pull-to-open transition has come (0..1); drives the page -> card morph
     // (read while drawing only, so a finger on the bar moves layers and composes nothing anew)
     fun pullShare() = if (showSwitcher) 0f else ramp(pullP.value, 0f, 1f)
-    val pulling by remember { androidx.compose.runtime.derivedStateOf { !showSwitcher && kotlin.math.abs(pullP.value) > 0.003f } }
+    val pulling by remember { androidx.compose.runtime.derivedStateOf { !showSwitcher && (grabbed || kotlin.math.abs(pullP.value) > 0.003f) } }
     val pullResting by remember { androidx.compose.runtime.derivedStateOf { pullP.value == 0f } }
     val pullLow by remember { androidx.compose.runtime.derivedStateOf { pullP.value < 0.5f } }
     val statusH = WindowInsets.statusBars.getTop(density).toFloat()
@@ -1094,7 +1103,7 @@ fun BrowserScreen(
                     val i = tabs.tabs.indexOf(selected)
                     val next = tabs.tabs.getOrNull(i + dir)
                     if (next != null) {
-                        capture(selected, sharp = true)
+                        if (!grabbed) capture(selected, sharp = true)
                         if (!p.reduceMotion) {
                             leaving = selected; leavingColor = statusColor
                             pageEnter = if (dir > 0) PageEnter.FromRight else PageEnter.FromLeft
@@ -1105,6 +1114,7 @@ fun BrowserScreen(
                 },
                 onPullDrag = { onPullDrag(it) },
                 onPullEnd = { onPullEnd() },
+                onGrab = { onGrab(it) },
                 onExpand = { setCollapsed(false) },
                 onHide = { setCollapsed(true) },
                 onReload = { selected?.let { if (it.loading && it.progress < 100) it.session?.stop() else tabs.reload(it) } },

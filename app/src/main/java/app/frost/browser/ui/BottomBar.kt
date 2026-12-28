@@ -147,6 +147,8 @@ fun BottomBar(
     onSwipeTab: (direction: Int) -> Unit,
     onPullDrag: (upPx: Float) -> Unit,
     onPullEnd: () -> Unit,
+    /** A finger is on the capsule (true) or has left it: time to get ready before anything moves. */
+    onGrab: (Boolean) -> Unit = {},
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
     canBack: Boolean = tab?.canGoBack == true,
@@ -303,6 +305,14 @@ fun BottomBar(
                 .floating(RoundedCornerShape(corner), p, elevation = lerp(14.dp, 8.dp, shrink))
                 .glass(haze, RoundedCornerShape(corner), p, blur = 30)
                 .then(if (private) Modifier.background(PrivateTint, RoundedCornerShape(corner)) else Modifier)
+                .pointerInput(collapsed) {
+                    if (collapsed) return@pointerInput
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        onGrab(true)
+                        try { while (awaitPointerEvent().changes.any { it.pressed }) Unit } finally { onGrab(false) }
+                    }
+                }
                 .pointerInput(tab?.id, swipeEnabled, collapsed, hideZone, travel) {
                     if (collapsed) return@pointerInput
                     // axis: 1 = swipe tabs, 2 = pull up, 3 = hide (started at the left end, by the back arrow)
