@@ -663,7 +663,11 @@ fun BrowserScreen(
             override fun onPageLoaded(tab: Tab) {
                 if (tab != tabs.selected) return
                 haptics.softTick()
-                scope.launch { delay(450); capture(tab) }
+                scope.launch {
+                    delay(450); capture(tab)
+                    // the top colour once more, for pages that settle late
+                    delay(3000); if (tab == tabs.selected && !showSwitcher) capture(tab, thumbnail = false)
+                }
                 publishTabs()
             }
         }
@@ -794,12 +798,14 @@ fun BrowserScreen(
     val view = LocalView.current
     // (the start screen and the tab switcher have their own backdrop, not the page's colour)
     val photoStart = onStart && prefs.backdrop == Backdrop.Photo && prefs.backdropPhoto > 0
-    val darkSurface = if (onStart || showSwitcher) isPrivate || p.dark || (photoStart && !showSwitcher) else statusColor.luminance() < 0.45f
+    // (search and the full-screen panels lie over both edges)
+    val covered = search != null || showSettings || showLibrary || showArchive || showDownloads
+    val darkSurface = if (covered) p.dark || isPrivate else if (onStart || showSwitcher) isPrivate || p.dark || (photoStart && !showSwitcher) else statusColor.luminance() < 0.45f
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkSurface
         // the three buttons (or the gesture line) lie on the page's bottom edge, not on its header
-        val darkFoot = if (onStart || showSwitcher) darkSurface else pageFootDark ?: (isPrivate || p.dark || pageDark)
+        val darkFoot = if (covered || onStart || showSwitcher) darkSurface else pageFootDark ?: (isPrivate || p.dark || pageDark)
         WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkFoot
         // private tabs stay out of screenshots and the recents preview
         val secure = isPrivate && prefs.hidePrivate
