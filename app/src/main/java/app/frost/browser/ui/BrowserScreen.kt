@@ -289,13 +289,15 @@ fun BrowserScreen(
     // a finger on the bar: the picture of the page and everything behind it are made ready now, while
     // nothing moves yet, so the page follows the finger from the very first frame
     var grabbed by remember { mutableStateOf(false) }
+    // no pages, no cards: from the start screen there is nothing to pull up
+    fun hasCards() = tabs.tabs.any { !it.atHome }
     fun onGrab(down: Boolean) {
-        if (down && !showSwitcher && search == null) { capture(tabs.selected, sharp = true); grabbed = true }
+        if (down && hasCards() && !showSwitcher && search == null) { capture(tabs.selected, sharp = true); grabbed = true }
         else grabbed = false
     }
 
     fun onPullDrag(up: Float) {
-        if (showSwitcher) return
+        if (showSwitcher || !hasCards()) return
         if (pullP.value == 0f && up > 0f && !grabbed) capture(tabs.selected, sharp = true)   // fresh thumbnail for the card
         val before = pullP.value
         val prog = up / armPx
@@ -354,6 +356,19 @@ fun BrowserScreen(
         }
         leftByCard = true
         showSwitcher = false
+    }
+
+    /** The last card is gone: the switcher melts into the start screen, the bar stretches out meanwhile. */
+    fun leaveEmptyDeck() {
+        if (!showSwitcher || tabs.tabs.isNotEmpty() || deckMotion.toStart) return
+        val m = deckMotion
+        m.toStart = true
+        scope.launch {
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+            m.openT.animateTo(1f, if (p.reduceMotion) snap() else tween(480, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            // (undone in the meantime, or a page was opened: that has taken the switcher away already)
+            if (showSwitcher && deckMotion === m) { leftByCard = true; showSwitcher = false; m.toStart = false }
+        }
     }
 
     fun summarize() {
@@ -839,6 +854,13 @@ fun BrowserScreen(
     // a window a page opened empty (to fill it in itself) is a page, not the start screen
     val onStart = selected == null || (selected.url == Urls.HOME && selected.parentId == null)
 
+    // the last tab was closed: the start screen comes in, it does not just appear
+    val noTab = selected == null
+    val hadTab = remember { booleanArrayOf(false) }
+    val startIn = remember(noTab) { Animatable(if (noTab && hadTab[0] && !p.reduceMotion) 0f else 1f) }
+    SideEffect { if (!noTab) hadTab[0] = true }
+    LaunchedEffect(startIn) { startIn.animateTo(1f, tween(480, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+
     // ---- the start screen's own things ----
     var frequent by remember { mutableStateOf<List<Favorite>>(emptyList()) }
     LaunchedEffect(onStart, isPrivate, prefs.showFrequent, app.favorites.items.size) {
@@ -887,7 +909,7 @@ fun BrowserScreen(
     val photoStart = onStart && prefs.backdrop == Backdrop.Photo && prefs.backdropPhoto > 0
     // (search and the full-screen panels lie over both edges)
     val covered = search != null || showSettings || showLibrary || showArchive || showDownloads
-    val inDeck = showSwitcher && deckMotion.opening == null
+    val inDeck = showSwitcher && deckMotion.opening == null && !deckMotion.toStart
     val darkSurface = if (covered) p.dark || isPrivate else if (onStart || inDeck) isPrivate || p.dark || (photoStart && !inDeck) else statusColor.luminance() < 0.45f
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
@@ -1037,9 +1059,15 @@ fun BrowserScreen(
             cover?.takeIf { it == selected }?.let { c ->
                 Box(Modifier.fillMaxSize().statusBarsPadding().graphicsLayer { alpha = coverAlpha.value }) { CardFace(c, plain = statusColor) { 1f } }
             }
-            if (onStart) Box(Modifier.fillMaxSize()) {
+            if (onStart) Box(Modifier.fillMaxSize()) { androidx.compose.runtime.key(noTab) {
                 StartScreen(
-                    settled = remember { showSwitcher },
+                    modifier = Modifier.graphicsLayer {
+                        val s = 1f + 0.07f * (1f - startIn.value)
+                        scaleX = s; scaleY = s
+                        // (under the switcher it is the switcher that fades)
+                        alpha = if (deckMotion.toStart) 1f else startIn.value
+                    },
+                    settled = remember { showSwitcher && !deckMotion.toStart },
                     private = isPrivate,
                     favorites = if (prefs.showFavorites) app.favorites.items else emptyList(),
                     showGreeting = prefs.showGreeting,
@@ -1052,7 +1080,7 @@ fun BrowserScreen(
                     },
                     onRemoveFavorite = { app.favorites.remove(it) },
                 )
-            }
+            } }
 
             // status bar strip in the page's own colour (changes live as you scroll)
             if (!onStart && !immersive) {
@@ -1185,7 +1213,6 @@ fun BrowserScreen(
                         if (t != null) {
                             haptics.dismiss()
                             tabs.archiveTab(t)
-                            if (tabs.tabs.isEmpty()) search = SearchTarget("", true)
                         }
                     },
                     onLike = {
@@ -1371,10 +1398,10 @@ fun BrowserScreen(
                 haze = pageHaze,
                 statusColor = { statusColor },
                 onSelect = { finishOpening(it) },
-                onClose = { tabs.close(it) },
+                onClose = { tabs.close(it); leaveEmptyDeck() },
                 onNew = { priv -> showSwitcher = false; search = SearchTarget("", true, private = priv) },
                 onArchive = { showArchive = true },
-                onCloseAll = { priv -> tabs.tabs.filter { it.private == priv }.forEach { tabs.close(it) } },
+                onCloseAll = { priv -> tabs.tabs.filter { it.private == priv }.forEach { tabs.close(it) }; leaveEmptyDeck() },
                 onLibrary = { showLibrary = true },
                 onSettings = { showSettings = true },
                 onPreview = { startOpening(it) },
@@ -1390,11 +1417,12 @@ fun BrowserScreen(
         ) { ActionChip(tr("Karty prywatne są zablokowane"), tr("Odblokuj"), Icons.Rounded.LockOpen) { unlock() } }
 
         // over the switcher too: that is where most tabs are closed
+        val undoLift by androidx.compose.animation.core.animateDpAsState(if (showSwitcher && !deckMotion.toStart) 64.dp else 0.dp, Motion.snappy(p), label = "undoLift")
         AnimatedVisibility(
             visible = undo != null && search == null,
             enter = chipIn(p),
             exit = chipOut(p),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar + if (showSwitcher) 64.dp else 0.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar + undoLift.coerceAtLeast(0.dp)),
         ) {
             ActionChip(tr("Zamknięto kartę"), tr("Cofnij")) {
                 val item = undo

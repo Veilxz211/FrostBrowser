@@ -115,6 +115,10 @@ class SwitcherMotion(private: Boolean = false) {
     /** The card that is turning into the page, and how far it got. */
     var opening by mutableStateOf<Tab?>(null)
     val openT = Animatable(0f)
+    /** No card is left: the switcher gives way to the start screen, on [openT] as well. */
+    var toStart by mutableStateOf(false)
+    /** "Close all": how far the cards of the deck on screen have flown away together. */
+    internal val sweep = Animatable(0f)
     /** Goes back to the tab the switcher was opened from, the same way a tapped card opens. */
     internal var back: (() -> Unit)? = null
     fun goBack(): Boolean = back?.let { it(); true } ?: false
@@ -176,7 +180,7 @@ fun TabSwitcher(
     val opened = { openT.value.coerceIn(0f, 1f) }
     // the backdrop keeps the page it was opened from until the card covers it
     var tintTab by remember { mutableStateOf(selected) }
-    if (opening == null && tintTab != selected) tintTab = selected
+    if (opening == null && !motion.toStart && tintTab != selected) tintTab = selected
 
     var leaving by remember { mutableStateOf(false) }
     fun open(tab: Tab) {
@@ -250,7 +254,7 @@ fun TabSwitcher(
         val h = screen.height
 
         // the glass on top blurs the backdrop and the cards alike
-        Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f)) {
+        Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f).graphicsLayer { alpha = if (motion.toStart) 1f - ramp(opened(), 0f, 0.8f) else 1f }) {
         // backgrounds: the private dusk fades in as its deck comes down
         if (deck.value < 0.999f) DuskBackground(tintTab, false)
         if (deck.value > 0.001f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = deck.value.coerceIn(0f, 1f) }) { DuskBackground(tintTab, true) }
@@ -258,14 +262,14 @@ fun TabSwitcher(
         // ---- the two decks ----
         Deck(
             tabs = normal, pager = normalPager, private = false,
-            offsetY = deck.value * h, statusH = statusH, opening = opening, openT = opened, chromeAlpha = chromeAlpha, statusColor = statusColor,
+            offsetY = deck.value * h, sweep = { if (inPrivate) 0f else motion.sweep.value }, bare = motion.toStart, statusH = statusH, opening = opening, openT = opened, chromeAlpha = chromeAlpha, statusColor = statusColor,
             onOpen = { open(it) }, onClose = onClose,
             onDeckDrag = { deckDrag(it) }, onDeckDragEnd = { deckDragEnd() },
         )
         if (deck.value > 0.001f || privateTabs.isNotEmpty()) CompositionLocalProvider(LocalPalette provides dark) {
             Deck(
                 tabs = privateTabs, pager = privatePager, private = true,
-                offsetY = (deck.value - 1f) * h, statusH = statusH, opening = opening, openT = opened, chromeAlpha = chromeAlpha, statusColor = statusColor,
+                offsetY = (deck.value - 1f) * h, sweep = { if (inPrivate) motion.sweep.value else 0f }, bare = motion.toStart, statusH = statusH, opening = opening, openT = opened, chromeAlpha = chromeAlpha, statusColor = statusColor,
                 onOpen = { open(it) }, onClose = onClose,
                 onDeckDrag = { deckDrag(it) }, onDeckDragEnd = { deckDragEnd() },
             )
@@ -325,7 +329,7 @@ fun TabSwitcher(
             ) { Icon(Icons.Rounded.MoreHoriz, tr("Więcej"), Modifier.size(22.dp), tint = base.content) }
 
             // while a card opens, the real bar (with its own "+") is already in place of these two
-            if (opening == null) Box(
+            if (opening == null && !motion.toStart) Box(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
@@ -435,7 +439,15 @@ fun TabSwitcher(
                             if (armed) tr("Na pewno? Stuknij ponownie") else if (inPrivate) tr("Zamknij prywatne (%d)", activeTabs.size) else tr("Zamknij wszystkie (%d)", activeTabs.size),
                             danger = true,
                         ) {
-                            if (armed) { haptics.dismiss(); more = false; onCloseAll(inPrivate) } else { haptics.threshold(); armed = true }
+                            if (armed) {
+                                haptics.dismiss(); more = false
+                                val priv = inPrivate
+                                scope.launch {
+                                    if (!base.reduceMotion) motion.sweep.animateTo(1f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+                                    onCloseAll(priv)
+                                    motion.sweep.snapTo(0f)
+                                }
+                            } else { haptics.threshold(); armed = true }
                         }
                     }
                   }
@@ -470,6 +482,10 @@ private fun Deck(
     pager: androidx.compose.foundation.pager.PagerState,
     private: Boolean,
     offsetY: Float,
+    /** All of them are being closed: how far they have flown (0..1). */
+    sweep: () -> Float,
+    /** Nothing is said about having no cards: the start screen is on its way. */
+    bare: Boolean,
     statusH: Float,
     opening: Tab?,
     openT: () -> Float,
@@ -495,7 +511,7 @@ private fun Deck(
         val cardH: Dp = with(LocalDensity.current) { rect.height.toDp() }
         val sidePad = (maxWidth - cardW) / 2
 
-        if (tabs.isEmpty()) {
+        if (tabs.isEmpty() && !bare) {
             Column(
                 Modifier
                     .align(Alignment.Center)
@@ -523,7 +539,12 @@ private fun Deck(
             pageSpacing = 16.dp,
             key = { tabs.getOrNull(it)?.id ?: it },
             userScrollEnabled = opening == null,
-            modifier = Modifier.fillMaxSize(),
+            // the same way a single card is thrown out: up, private ones down
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val t = sweep()
+                translationY = (if (private) 1f else -1f) * t * size.height
+                alpha = 1f - ramp(t, 0.5f, 1f)
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) { page ->
             val tab = tabs.getOrNull(page) ?: return@HorizontalPager
