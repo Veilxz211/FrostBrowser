@@ -40,6 +40,9 @@ class BrowserApp : Application() {
     /** Private tabs wait for a fingerprint (see [Prefs.lockPrivate]). */
     var privateLocked by androidx.compose.runtime.mutableStateOf(false)
 
+    /** The page on screen was made dark: a light veil over it would turn muddy, so the app goes dark with it. */
+    var overDarkPage by androidx.compose.runtime.mutableStateOf(false)
+
     /** The screen on display, for things only an activity can start (security keys). */
     var activity: MainActivity? = null
 

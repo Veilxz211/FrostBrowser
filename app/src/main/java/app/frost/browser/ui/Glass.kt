@@ -44,7 +44,7 @@ import dev.chrisbanes.haze.blur.hazeBlur
 /** Palette shared by all frosted surfaces. */
 class FrostPalette(
     val dark: Boolean,
-    accentSet: Accent = Accent.Frost,
+    private val accentSet: Accent = Accent.Frost,
     val glassLevel: GlassLevel = GlassLevel.Normal,
     val reduceMotion: Boolean = false,
     val barSize: BarSize = BarSize.Compact,
@@ -76,6 +76,8 @@ class FrostPalette(
     val aboveBar: Dp = bar + BAR_BOTTOM + 10.dp
 
     /** Same settings, another theme (the private deck is always dark). */
+    /** The same look for a dark page under a light theme. */
+    fun night() = if (dark) this else FrostPalette(true, accentSet, glassLevel, reduceMotion, barSize)
     fun asDark() = FrostPalette(true, Accent.Frost, glassLevel, reduceMotion, barSize)
 
     // The blur "recipes". Haze compares styles by identity, so they are built once per palette.

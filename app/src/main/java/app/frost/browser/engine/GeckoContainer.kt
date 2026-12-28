@@ -104,6 +104,13 @@ class GeckoContainer(context: Context) : FrameLayout(context) {
         return runCatching { tv.getBitmap(width, height) }.getOrNull()
     }
 
+    /** Shows the page's latest picture: after a tab change or a break the view can keep an old, black one. */
+    fun repaint() {
+        findTexture(geckoView)?.invalidate()
+        geckoView.invalidate()
+        invalidate()
+    }
+
     init {
         addView(geckoView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }

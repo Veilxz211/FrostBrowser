@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -235,6 +236,7 @@ fun BrowserScreen(
             // nothing painted yet: an all-black (or see-through) picture says nothing about the page
             if (tab == tabs.selected && !blank(bmp)) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
             bmp.recycle()
+            container.repaint()
         }
     }
 
@@ -486,6 +488,7 @@ fun BrowserScreen(
                     s.setActive(false)
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    scope.launch { delay(150); container.repaint(); delay(700); container.repaint() }
                     s.setActive(true)
                     container.geckoView.requestLayout()
                     container.geckoView.invalidate()
@@ -650,7 +653,12 @@ fun BrowserScreen(
 
             override fun onShowBar(tab: Tab) { if (tab == tabs.selected) setCollapsed(false) }
 
-            override fun onPagePainted(tab: Tab) { if (tab == tabs.selected) sampleTopLive() }
+            override fun onPagePainted(tab: Tab) {
+                if (tab != tabs.selected) return
+                sampleTopLive()
+                // and once more when pictures, styles and the dark look have settled
+                scope.launch { delay(1500); if (tab == tabs.selected && !showSwitcher) capture(tab, thumbnail = false) }
+            }
 
             override fun onPageLoaded(tab: Tab) {
                 if (tab != tabs.selected) return
@@ -761,15 +769,19 @@ fun BrowserScreen(
     // new tab -> forget the old page's colour until we sample the new one
     LaunchedEffect(selected?.id) {
         pageTopColor = null; pageFootDark = null
+        delay(120); container.repaint()
         // the second look is for pages slow to paint: the first may still see the previous one
-        delay(600); capture(tabs.selected, thumbnail = false)
+        delay(480); capture(tabs.selected, thumbnail = false)
         delay(1800); capture(tabs.selected, thumbnail = false)
     }
 
     // the strip behind the clock / wifi / battery icons takes the page's own top colour
+    val pageDark = !onStart && !isPrivate && prefs.isDark(remember(selected?.url) { PopupGuard.siteOf(selected?.url ?: "") })
+    SideEffect { app.overDarkPage = (pageDark || isPrivate) && !showSwitcher }
     val fallbackTop = when {
         isPrivate -> Color(0xFF15122B)
         p.dark -> p.base
+        pageDark -> Color(0xFF131417)
         else -> Color.White
     }
     val statusColor by animateColorAsState(
@@ -787,7 +799,7 @@ fun BrowserScreen(
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkSurface
         // the three buttons (or the gesture line) lie on the page's bottom edge, not on its header
-        val darkFoot = if (onStart || showSwitcher) darkSurface else pageFootDark ?: (isPrivate || p.dark)
+        val darkFoot = if (onStart || showSwitcher) darkSurface else pageFootDark ?: (isPrivate || p.dark || pageDark)
         WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkFoot
         // private tabs stay out of screenshots and the recents preview
         val secure = isPrivate && prefs.hidePrivate
@@ -936,65 +948,69 @@ fun BrowserScreen(
         PullToReloadIndicator(pull, pageHaze, Modifier.align(Alignment.TopCenter))
         PinchIndicator(pinch, pageHaze, Modifier.align(Alignment.Center))
 
-        if (find == null) BottomBar(
-            tab = selected,
-            canBack = canBack,
-            collapsed = collapsed && search == null && pullP.value == 0f,
-            haze = pageHaze,
-            onBack = { selected?.let { tabs.back(it) } },
-            onAddress = {
-                val url = selected?.url
-                val initial = Urls.searchQuery(url) ?: url?.takeIf { it != Urls.HOME } ?: ""
-                val onPage = selected != null && url != null && url != Urls.HOME
-                if (onPage) scope.launch { bookmarked = app.sync.isBookmarked(url) }
-                search = SearchTarget(initial, newTab = selected == null, withActions = onPage)
-            },
-            onAddressLongPress = {
-                selected?.url?.let { copyText(context, it) }
-            },
-            onNewTab = { search = SearchTarget("", true, private = selected?.private == true) },
-            swipeEnabled = prefs.swipeBarForTabs,
-            onSwipeTab = { dir ->
-                val i = tabs.tabs.indexOf(selected)
-                val next = tabs.tabs.getOrNull(i + dir)
-                if (next != null) {
-                    capture(selected)
-                    pageEnter = if (dir > 0) PageEnter.FromRight else PageEnter.FromLeft
-                    tabs.select(next)
-                } else haptics.error()
-            },
-            onPullDrag = { onPullDrag(it) },
-            onPullEnd = { onPullEnd() },
-            onExpand = { setCollapsed(false) },
-            onHide = { setCollapsed(true) },
-            onReload = { selected?.let { if (it.loading && it.progress < 100) it.session?.stop() else tabs.reload(it) } },
-            pullUp = if (showSwitcher) 0f else pullLift(pullP.value),
-            pullShrink = if (showSwitcher) 0f else ramp(pullP.value, 0f, 0.7f),
-            // the search field stands in for the capsule while searching
-            capsuleHidden = search != null,
-            onPlusLongPress = { plusMenu = !plusMenu },
-            plusOpen = plusMenu,
-            onPlusCrank = { v -> plusCranking = true; scope.launch { plusReveal.snapTo(v) } },
-            onPlusCrankEnd = { open ->
-                plusCranking = false
-                plusMenu = open
-                // let go past the notch: the rest springs out (a little past, then back)
-                scope.launch { plusReveal.animateTo(if (open) 1f else 0f, if (open) spring(0.55f, 260f) else spring(0.85f, 420f)) }
-            },
-            plusReveal = plusReveal.value.coerceAtLeast(0f),
-            downloadMode = when {
-                runningDownloads.isNotEmpty() -> 1
-                downloadJustDone -> 2
-                else -> 0
-            },
-            downloadProgress = run {
-                val total = runningDownloads.sumOf { it.total }
-                if (runningDownloads.any { it.total <= 0 } || total <= 0) -1f
-                else runningDownloads.sumOf { it.done }.toFloat() / total
-            },
-            onDownloads = { downloadJustDone = false; showDownloads = true },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        // the same goes for a page that is dark by itself, as far as the bar is concerned
+        val barLook = if (!onStart && !isPrivate && pageFootDark == true) remember(p) { p.night() } else p
+        if (find == null) CompositionLocalProvider(LocalPalette provides barLook) {
+            BottomBar(
+                tab = selected,
+                canBack = canBack,
+                collapsed = collapsed && search == null && pullP.value == 0f,
+                haze = pageHaze,
+                onBack = { selected?.let { tabs.back(it) } },
+                onAddress = {
+                    val url = selected?.url
+                    val initial = Urls.searchQuery(url) ?: url?.takeIf { it != Urls.HOME } ?: ""
+                    val onPage = selected != null && url != null && url != Urls.HOME
+                    if (onPage) scope.launch { bookmarked = app.sync.isBookmarked(url) }
+                    search = SearchTarget(initial, newTab = selected == null, withActions = onPage)
+                },
+                onAddressLongPress = {
+                    selected?.url?.let { copyText(context, it) }
+                },
+                onNewTab = { search = SearchTarget("", true, private = selected?.private == true) },
+                swipeEnabled = prefs.swipeBarForTabs,
+                onSwipeTab = { dir ->
+                    val i = tabs.tabs.indexOf(selected)
+                    val next = tabs.tabs.getOrNull(i + dir)
+                    if (next != null) {
+                        capture(selected)
+                        pageEnter = if (dir > 0) PageEnter.FromRight else PageEnter.FromLeft
+                        tabs.select(next)
+                    } else haptics.error()
+                },
+                onPullDrag = { onPullDrag(it) },
+                onPullEnd = { onPullEnd() },
+                onExpand = { setCollapsed(false) },
+                onHide = { setCollapsed(true) },
+                onReload = { selected?.let { if (it.loading && it.progress < 100) it.session?.stop() else tabs.reload(it) } },
+                pullUp = if (showSwitcher) 0f else pullLift(pullP.value),
+                pullShrink = if (showSwitcher) 0f else ramp(pullP.value, 0f, 0.7f),
+                // the search field stands in for the capsule while searching
+                capsuleHidden = search != null,
+                onPlusLongPress = { plusMenu = !plusMenu },
+                plusOpen = plusMenu,
+                onPlusCrank = { v -> plusCranking = true; scope.launch { plusReveal.snapTo(v) } },
+                onPlusCrankEnd = { open ->
+                    plusCranking = false
+                    plusMenu = open
+                    // let go past the notch: the rest springs out (a little past, then back)
+                    scope.launch { plusReveal.animateTo(if (open) 1f else 0f, if (open) spring(0.55f, 260f) else spring(0.85f, 420f)) }
+                },
+                plusReveal = plusReveal.value.coerceAtLeast(0f),
+                downloadMode = when {
+                    runningDownloads.isNotEmpty() -> 1
+                    downloadJustDone -> 2
+                    else -> 0
+                },
+                downloadProgress = run {
+                    val total = runningDownloads.sumOf { it.total }
+                    if (runningDownloads.any { it.total <= 0 } || total <= 0) -1f
+                    else runningDownloads.sumOf { it.done }.toFloat() / total
+                },
+                onDownloads = { downloadJustDone = false; showDownloads = true },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
 
         // ---- the quick menu cranked out of the "+" ----
         if (plusMenu || plusReveal.value > 0.001f) {

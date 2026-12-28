@@ -22,6 +22,7 @@ import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.ui.BrowserScreen
 import app.frost.browser.ui.Incoming
 import app.frost.browser.ui.LocalPalette
+import androidx.compose.runtime.remember
 import app.frost.browser.ui.LocalSiteIcons
 import app.frost.browser.ui.rememberPalette
 import app.frost.browser.util.Urls
@@ -48,7 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             CompositionLocalProvider(
                 LocalHaptics provides app.haptics,
-                LocalPalette provides rememberPalette(app.prefs),
+                LocalPalette provides rememberPalette(app.prefs).let { if (app.overDarkPage) remember(it) { it.night() } else it },
                 LocalSiteIcons provides icons,
             ) {
                 BrowserScreen(
