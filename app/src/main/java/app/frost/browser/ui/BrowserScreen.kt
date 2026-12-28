@@ -207,6 +207,9 @@ fun BrowserScreen(
     var coverJob by remember { mutableStateOf<Job?>(null) }
     var drawn by remember { mutableStateOf<String?>(null) }   // id of the tab the engine last put on screen
     var coverWait by remember { mutableStateOf(0L) }
+    // the page swiped away with the bar: its picture leaves on one side while the new one comes in on the other
+    var leaving by remember { mutableStateOf<Tab?>(null) }
+    var leavingColor by remember { mutableStateOf(Color.Transparent) }
     val armPx = with(density) { 120.dp.toPx() }
     fun pullLift(prog: Float): Float {
         val raw = prog * armPx
@@ -315,7 +318,7 @@ fun BrowserScreen(
     fun startOpening(tab: Tab) {
         coverJob?.cancel()
         // already on screen: ready. Held by the engine: a moment. Loaded again: until it paints
-        coverWait = if (tab == tabs.selected || tab.atHome) 0L else if (tab.alive) 700L else 3000L
+        coverWait = if (tab == tabs.selected || tab.atHome) 0L else if (tab.alive) 700L else 8000L
         if (tab != tabs.selected) drawn = null
         if (tab.topColor == null) tab.thumbnail?.let { tab.topColor = topColorOf(it.asAndroidBitmap()) }
         tabs.select(tab)
@@ -607,14 +610,15 @@ fun BrowserScreen(
         // slide / pop the new page in
         val w = container.width.toFloat().takeIf { it > 0 } ?: 1000f
         val enter = pageEnter
+        if (enter != PageEnter.FromRight && enter != PageEnter.FromLeft) { leaving = null; pageX.snapTo(0f) }
+        else pageX.snapTo(if (enter == PageEnter.FromRight) w else -w)
         pageEnter = PageEnter.None
         if (p.reduceMotion || enter == PageEnter.None) return@LaunchedEffect
         when (enter) {
             PageEnter.FromRight, PageEnter.FromLeft -> {
-                pageX.snapTo(if (enter == PageEnter.FromRight) w * 0.35f else -w * 0.35f)
-                pageAlpha.snapTo(0.2f)
-                launch { pageAlpha.animateTo(1f, Motion.snappy(p)) }
-                pageX.animateTo(0f, Motion.bouncy(p))
+                pageAlpha.snapTo(1f); pageScale.snapTo(1f)
+                pageX.animateTo(0f, Motion.expand(p))
+                leaving = null
             }
             PageEnter.Pop -> {
                 pageScale.snapTo(0.9f)
@@ -935,7 +939,8 @@ fun BrowserScreen(
      * switcher's centre card: evenly, so the picture never stretches. The strip slips away on the way.
      */
     fun Modifier.intoCard(): Modifier = graphicsLayer {
-        translationX = pageX.value
+        // (until the slide has started, the new page waits beside the screen)
+        translationX = when (pageEnter) { PageEnter.FromRight -> size.width; PageEnter.FromLeft -> -size.width; else -> pageX.value }
         alpha = pageAlpha.value
         var sx = pageScale.value
         var sy = pageScale.value
@@ -975,6 +980,16 @@ fun BrowserScreen(
             Box(Modifier.fillMaxSize().hazeSource(pageHaze, zIndex = -1f)) { DuskBackground(selected, isPrivate) }
         }
 
+        leaving?.let { old ->
+            Box(
+                Modifier.fillMaxSize().hazeSource(pageHaze, zIndex = -1f).graphicsLayer {
+                    val x = when (pageEnter) { PageEnter.FromRight -> size.width; PageEnter.FromLeft -> -size.width; else -> pageX.value }
+                    translationX = if (x > 0f) x - size.width else x + size.width
+                    alpha = if (x == 0f) 0f else 1f
+                }.background(leavingColor).statusBarsPadding()
+            ) { CardFace(old, plain = leavingColor) { 1f } }
+        }
+
         // The page (and start screen) is the source the glass blurs.
         Box(
             Modifier
@@ -982,7 +997,7 @@ fun BrowserScreen(
                 .hazeSource(pageHaze)
                 .intoCard()
                 // a page that has drawn nothing yet is still a card, not a hole
-                .then(if (pulling) Modifier.background(statusColor) else Modifier)
+                .then(if (pulling) Modifier.background(statusColor) else if (leaving != null) Modifier.background(if (isPrivate) fallbackTop else selected?.topColor ?: fallbackTop) else Modifier)
         ) {
             // the page starts below the status bar, so it never hides the system icons
             AndroidView(
@@ -993,7 +1008,7 @@ fun BrowserScreen(
                     .padding(bottom = with(density) { pageIme.toDp() }),
             )
             // the picture of a page just opened, until the page itself has been drawn
-            cover?.let { c ->
+            cover?.takeIf { it == selected }?.let { c ->
                 Box(Modifier.fillMaxSize().statusBarsPadding().graphicsLayer { alpha = coverAlpha.value }) { CardFace(c, plain = statusColor) { 1f } }
             }
             if (onStart) Box(Modifier.fillMaxSize()) {
@@ -1079,8 +1094,11 @@ fun BrowserScreen(
                     val i = tabs.tabs.indexOf(selected)
                     val next = tabs.tabs.getOrNull(i + dir)
                     if (next != null) {
-                        capture(selected)
-                        pageEnter = if (dir > 0) PageEnter.FromRight else PageEnter.FromLeft
+                        capture(selected, sharp = true)
+                        if (!p.reduceMotion) {
+                            leaving = selected; leavingColor = statusColor
+                            pageEnter = if (dir > 0) PageEnter.FromRight else PageEnter.FromLeft
+                        }
                         // its last picture slides in, the live page takes over once it is drawn
                         startOpening(next); finishOpening(next)
                     } else haptics.error()
