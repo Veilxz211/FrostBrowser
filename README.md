@@ -45,11 +45,17 @@ It's still young and not fully polished. Some things will be rough around the ed
 
 **Downloads in the + button.** While a file downloads, + turns into a download icon with a progress ring. When it finishes it flashes green; tap it to see your downloads.
 
-**Summaries.** Pinch a page, or use the address sheet, to get a short summary as it streams in. Bring your own key: Claude, or the free tiers of Groq, OpenRouter and Gemini, or any OpenAI-compatible server (Ollama, LM Studio). The key is stored only on the phone, and page text is sent only when you ask for a summary.
+**Summaries.** Pinch a page, or use the page tools, to get a short summary as it streams in. Bring your own key: Claude, or the free tiers of Groq, OpenRouter and Gemini, or any OpenAI-compatible server (Ollama, LM Studio). The key is stored only on the phone, and page text is sent only when you ask for a summary.
 
 **Ads and pop-ups blocked.** Frost installs [uBlock Origin](https://github.com/gorhill/uBlock) from addons.mozilla.org on first start (it is not bundled) and keeps it on in private tabs too. On top of that, Frost's own guard stops pop-unders and pages that send you elsewhere on their own, while links and buttons you actually tap still open. When something is blocked, a small chip lets you open it once or always allow that site.
 
+**Page tools.** Hold the address bar or open the + menu for the whole set: find in page, reader mode with adjustable text, read aloud, translation on the phone, print or save as PDF, desktop site, add to the home screen, and a site card with permissions, cookies and tracking protection.
+
+**Works like a browser should.** Fullscreen video with picture-in-picture, music that plays on in the background with controls in the notification, camera, microphone and location with a question per site, web notifications, photo and file uploads, passkeys, encrypted DNS, clear error pages and undo for closed tabs.
+
 **And also**
+- Hold a link or an image to open it in a new, background or private tab, copy, share or save it
+- Three bar sizes and four strengths of glass
 - Strict Enhanced Tracking Protection (Gecko)
 - Top bar that takes its colour from the page
 - Favourites on the start screen, history and saved passwords (all on the device)

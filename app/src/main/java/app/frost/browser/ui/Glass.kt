@@ -170,8 +170,8 @@ private fun buildMaterial(p: FrostPalette, blur: Int, strong: Boolean): GlassSty
     val level = p.glassLevel
     val radius = (blur * 0.62f * level.blurScale).dp
     // how milky the pane is: enough for the text on it to read on any page, no more
-    val milk = ((if (strong) 0.58f else 0.36f) + level.tintBoost + if (dark) 0.10f else 0f).coerceIn(0.12f, 0.9f)
-    val pane = if (dark) Color(0xFF14161E) else Color.White
+    val milk = ((if (strong) 0.58f else 0.36f) + level.tintBoost - if (dark) 0.06f else 0f).coerceIn(0.12f, 0.9f)
+    val pane = if (dark) Color(0xFF1B1F2B) else Color.White
     return GlassStyle {
         optics(
             GlassOptics.regular.copy(
@@ -186,8 +186,8 @@ private fun buildMaterial(p: FrostPalette, blur: Int, strong: Boolean): GlassSty
         tint(pane.copy(alpha = milk))
         fallbackColor(p.fallback)
         chromaMultiplier(if (dark) 1.7f else 1.8f)
-        contrast(if (dark) -0.12f else 0f)
-        whitePoint(if (dark) -0.12f else 0.22f)
+        contrast(if (dark) -0.04f else 0f)
+        whitePoint(if (dark) 0.02f else 0.22f)
         chromaticAberrationStrength(if (strong) 0f else 0.10f)
         lightPosition(Alignment.TopCenter)
         specularIntensity(if (dark) 0.42f else 0.62f)
@@ -195,7 +195,7 @@ private fun buildMaterial(p: FrostPalette, blur: Int, strong: Boolean): GlassSty
         edgeSoftness(1.dp)
         edgeShadow(Color.Black.copy(alpha = if (dark) 0.30f else 0.08f))
         edgeOutline(Color.Black.copy(alpha = if (dark) 0.45f else 0.10f), 0.6.dp, topAndBottomStrength = 0.6f)
-        rimHighlight(if (dark) 0.34f else 0.95f, 1.dp, 0.45f)
+        rimHighlight(if (dark) 0.50f else 0.95f, 1.dp, 0.45f)
         if (!p.reduceMotion) pressed {
             animate(spring(1f, 1400f), spring(0.7f, 300f)) {
                 lightingIntensity(0.55f)

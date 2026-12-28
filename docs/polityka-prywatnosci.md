@@ -23,13 +23,19 @@ Wszystkie te dane możesz usunąć w Ustawieniach (Prywatność i bezpieczeństw
 - **Streszczenia AI (tylko gdy ich użyjesz).** Po ściśnięciu strony albo stuknięciu „Streść” adres i tekst strony są wysyłane do dostawcy AI wybranego w Ustawieniach (Groq, OpenRouter, Google Gemini, Anthropic albo serwer, który sam wskażesz). Używasz przy tym własnego klucza API. Dane przetwarza ten dostawca według swojej polityki prywatności. Bez klucza nic nie jest wysyłane.
 - **Pobieranie plików.** Pliki trafiają do folderu Pobrane w telefonie.
 - **Ochrona silnika Gecko.** Silnik przeglądarki (Gecko, Mozilla) może pobierać listy znanych elementów śledzących i niebezpiecznych stron, żeby je blokować.
+- **Szyfrowany DNS (domyślnie wyłączony).** Jeśli go włączysz, zapytania o adresy stron trafiają do wybranego dostawcy (Cloudflare, Quad9 albo AdGuard) zamiast do Twojego operatora.
+- **Tłumaczenie stron** odbywa się w telefonie. Silnik pobiera tylko modele języków z serwerów Mozilli.
+- **Szukanie obrazem i głosem (tylko gdy ich użyjesz).** „Szukaj tym obrazem” wysyła adres obrazu do Google Lens. Szukanie głosem korzysta z rozpoznawania mowy zainstalowanego w telefonie.
 - **Przycisk „Zostaw napiwek na GitHubie”.** Otwiera stronę GitHub Sponsors. Frost niczego tam nie przekazuje, a ewentualne wsparcie obsługuje GitHub według swojej polityki prywatności.
 
 ## Uprawnienia
 
 - **Internet** – do wyświetlania stron.
 - **Wibracje** – do haptyki przy gestach.
-- Frost nie prosi o dostęp do lokalizacji, kontaktów, aparatu ani mikrofonu. Jeśli strona o to poprosi, Frost domyślnie odmawia.
+- **Aparat, mikrofon, lokalizacja** – tylko gdy strona o to poprosi (np. rozmowa wideo, mapa), a Ty pozwolisz tej stronie. Obraz, dźwięk i położenie dostaje strona, nie Frost. Zgodę cofniesz w narzędziach strony.
+- **Powiadomienia** – pobieranie, odtwarzanie w tle i strony, którym pozwolisz je wysyłać.
+- **Praca w tle** – żeby muzyka i pobieranie nie przerywały się po wyjściu z aplikacji.
+- Frost nie ma dostępu do kontaktów.
 
 ## Dzieci
 
@@ -55,8 +61,11 @@ Frost is an Android web browser. **Frost has no servers of its own, collects no 
 - **AI summaries (only when you use them):** the page address and text are sent to the AI provider you chose (Groq, OpenRouter, Google Gemini, Anthropic or your own server) using your own API key, under that provider’s privacy policy. Nothing is sent without a key.
 - **Downloads** are saved to your phone’s Download folder.
 - **The Gecko engine** may download lists of known trackers and dangerous sites to block them.
+- **Encrypted DNS (off by default):** when on, look-ups go to the provider you pick (Cloudflare, Quad9 or AdGuard) instead of your carrier.
+- **Page translation** runs on the phone; the engine only downloads language models from Mozilla.
+- **Image and voice search (only when you use them):** the image address goes to Google Lens; voice uses the speech recogniser installed on your phone.
 - **“Leave a tip on GitHub”** opens the GitHub Sponsors page; Frost sends nothing there and any support is handled by GitHub under its own privacy policy.
 
-**Permissions:** internet and vibration only. Frost does not request location, contacts, camera or microphone, and declines such requests from websites by default.
+**Permissions:** internet and vibration. Camera, microphone and location are requested only when a website asks and you allow that site; the site gets them, not Frost, and you can take the permission back in the page tools. Notifications cover downloads, background playback and sites you allow. Foreground services keep music and downloads going after you leave the app. Frost has no access to contacts.
 
 Frost is not directed at children under 13. Contact: **[YOUR E-MAIL]**.
