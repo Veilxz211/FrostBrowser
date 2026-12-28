@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -259,45 +258,23 @@ private fun flatten(choices: Array<PromptDelegate.ChoicePrompt.Choice>?, nested:
         }
     }
 
-/** From this many choices on, the list can be searched. */
-private const val SEARCHABLE = 16
-
 @Composable
 private fun ChoiceCard(prompt: PromptDelegate.ChoicePrompt, touched: Offset?, onAnswer: (PromptResponse) -> Unit) {
     val p = palette()
     val haptics = LocalHaptics.current
-    val all = remember(prompt) { flatten(prompt.choices) }
+    // (no search field here: the engine closes the list as soon as a keyboard comes up)
+    val rows = remember(prompt) { flatten(prompt.choices) }
     val multiple = prompt.type == PromptDelegate.ChoicePrompt.Type.MULTIPLE
     var picked by remember(prompt) {
-        mutableStateOf(all.filterIsInstance<ChoiceRow.Item>().filter { it.choice.selected }.map { it.choice.id }.toSet())
-    }
-    var query by remember(prompt) { mutableStateOf("") }
-    val rows = remember(all, query) {
-        if (query.isBlank()) all else all.filter { it is ChoiceRow.Item && it.choice.label.contains(query.trim(), ignoreCase = true) }
+        mutableStateOf(rows.filterIsInstance<ChoiceRow.Item>().filter { it.choice.selected }.map { it.choice.id }.toSet())
     }
     // opens at the current choice, with a bit of what comes before it
-    val list = rememberLazyListState((all.indexOfFirst { it is ChoiceRow.Item && it.choice.selected } - 2).coerceAtLeast(0))
+    val list = rememberLazyListState((rows.indexOfFirst { it is ChoiceRow.Item && it.choice.selected } - 2).coerceAtLeast(0))
     // as wide as its words need
-    val width = remember(all) { ((all.maxOfOrNull { (it as? ChoiceRow.Item)?.choice?.label?.length ?: 0 } ?: 0) * 9 + 84).coerceIn(230, 340).dp }
+    val width = remember(rows) { ((rows.maxOfOrNull { (it as? ChoiceRow.Item)?.choice?.label?.length ?: 0 } ?: 0) * 9 + 84).coerceIn(230, 340).dp }
     LaunchedEffect(prompt) { haptics.rise() }
-    PopCard(touched?.let { Spot.At(it) } ?: Spot.Middle, if (all.size >= SEARCHABLE) 340.dp else width, onOutside = { onAnswer(prompt.dismiss()) }) {
+    PopCard(touched?.let { Spot.At(it) } ?: Spot.Middle, width, onOutside = { onAnswer(prompt.dismiss()) }) {
         Column(Modifier.fillMaxWidth()) {
-            if (all.size >= SEARCHABLE) Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 15.dp, bottom = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
-                Spacer(Modifier.width(12.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(tr("Szukaj na liście"), color = p.secondary, fontSize = 16.sp, maxLines = 1)
-                    BasicTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        textStyle = TextStyle(color = p.content, fontSize = 16.sp), cursorBrush = SolidColor(p.accent),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            if (all.size >= SEARCHABLE) Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = list, contentPadding = PaddingValues(7.dp)) {
                 items(rows) { row ->
                     when (row) {
@@ -318,7 +295,6 @@ private fun ChoiceCard(prompt: PromptDelegate.ChoicePrompt, touched: Offset?, on
                         }
                     }
                 }
-                if (rows.isEmpty()) item { Text(tr("Brak wyników"), color = p.secondary, fontSize = 15.sp, modifier = Modifier.padding(13.dp)) }
             }
             if (multiple) PopButtons(
                 tr("Gotowe"), null, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),

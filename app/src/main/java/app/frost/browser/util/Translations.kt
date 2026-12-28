@@ -55,8 +55,6 @@ internal object Translations {
         r("Zaloguj", "Sign in", "Anmelden", "Iniciar sesión", "Se connecter", "Accedi", "Увійти", "Přihlásit", "Iniciar sessão"),
         r("Gotowe", "Done", "Fertig", "Listo", "Terminé", "Fatto", "Готово", "Hotovo", "Concluído"),
         r("O stronie", "About this site", "Über diese Seite", "Sobre este sitio", "À propos du site", "Info sul sito", "Про сайт", "O webu", "Sobre este site"),
-        r("Szukaj na liście", "Search the list", "Liste durchsuchen", "Buscar en la lista", "Rechercher dans la liste", "Cerca nell’elenco", "Пошук у списку", "Hledat v seznamu", "Pesquisar na lista"),
-        r("Brak wyników", "No results", "Keine Ergebnisse", "Sin resultados", "Aucun résultat", "Nessun risultato", "Немає результатів", "Žádné výsledky", "Sem resultados"),
         r("Wybierz kolor", "Choose a colour", "Farbe wählen", "Elige un color", "Choisir une couleur", "Scegli un colore", "Виберіть колір", "Vyberte barvu", "Escolha uma cor"),
         r("Wybierz", "Choose", "Auswählen", "Elegir", "Choisir", "Scegli", "Вибрати", "Vybrat", "Escolher"),
         r("Wyczyść", "Clear", "Leeren", "Borrar", "Effacer", "Cancella", "Очистити", "Vymazat", "Limpar"),

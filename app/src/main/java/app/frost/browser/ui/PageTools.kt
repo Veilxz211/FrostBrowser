@@ -289,7 +289,7 @@ private fun SwitchLine(title: String, detail: String?, checked: Boolean, onChang
             Text(title, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (detail != null) Text(detail, color = p.secondary, fontSize = 12.sp)
         }
-        Switch(on, { on = it; onChange(it) }, colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color.White))
+        Switch(on, { on = it; onChange(it) }, colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color.White, uncheckedTrackColor = p.chip, uncheckedThumbColor = p.secondary, uncheckedBorderColor = Color.Transparent))
     }
 }
 
