@@ -45,7 +45,7 @@ class SessionStates(context: Context) {
         text.substringBefore('\n') to state
     }.getOrNull()
 
-    private fun picture(id: String) = File(dir, "$id.webp")
+    private fun picture(id: String) = File(dir, "$id.jpg")
 
     /** A small picture of the page, so its card is not empty after a restart. */
     fun writePicture(id: String, bmp: Bitmap) {
@@ -53,8 +53,8 @@ class SessionStates(context: Context) {
             runCatching {
                 val w = minOf(PICTURE_W, bmp.width)
                 val small = if (w == bmp.width) bmp else Bitmap.createScaledBitmap(bmp, w, (bmp.height * (w / bmp.width.toFloat())).toInt().coerceAtLeast(1), true)
-                val tmp = File(dir, "$id.webp.tmp")
-                tmp.outputStream().use { small.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }
+                val tmp = File(dir, "$id.jpg.tmp")
+                tmp.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                 tmp.renameTo(picture(id))
             }
         }
