@@ -657,6 +657,9 @@ class TabManager(
                     // "sign in with…" boxes and embedded players that need their own cookies here
                     GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS -> ask(SiteAsk.Kind.StorageAccess, perm.thirdPartyOrigin ?: perm.uri)
                     GeckoSession.PermissionDelegate.PERMISSION_XR -> ask(SiteAsk.Kind.Vr)
+                    // a page on the internet reaching for a router, a TV or a printer at home
+                    GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS,
+                    GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS -> ask(SiteAsk.Kind.LocalNetwork)
                     else -> deny
                 }
             }
