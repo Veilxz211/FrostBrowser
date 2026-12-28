@@ -416,7 +416,7 @@ class SyncService(private val context: Context) {
     suspend fun sendTab(target: Target, url: String, title: String): Boolean {
         val c = manager.takeIf { available }?.authenticatedAccount()?.deviceConstellation() ?: return false
         return runCatching {
-            c.sendCommandToDevice(target.id, mozilla.components.concept.sync.DeviceCommandOutgoing.SendTab(title.ifBlank { url }, url))
+            c.sendCommandToDevice(target.id, mozilla.components.concept.sync.DeviceCommandOutgoing.SendTab(title.ifBlank { url }, url, privacy = false))
         }.getOrDefault(false)
     }
 

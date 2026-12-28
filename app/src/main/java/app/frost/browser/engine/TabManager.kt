@@ -591,7 +591,7 @@ class TabManager(
                     link = element.linkUri?.takeIf { it.isNotBlank() },
                     image = src.takeIf { type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE },
                     video = src.takeIf { type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO || type == GeckoSession.ContentDelegate.ContextElement.TYPE_AUDIO },
-                    text = element.textContent ?: element.title ?: element.altText,
+                    text = element.title ?: element.altText,
                 )
                 if (pressed.link != null || pressed.image != null || pressed.video != null) onLongPress(tab, pressed)
             }
@@ -796,10 +796,12 @@ class TabManager(
             }
         }
 
-        s.compositorScrollDelegate = GeckoSession.CompositorScrollDelegate { _, update ->
-            // the smallest zoom seen on this page is its natural size
-            if (tab.baseZoom == 0f || update.zoom < tab.baseZoom) tab.baseZoom = update.zoom
-            tab.zoomed = update.zoom > tab.baseZoom * 1.03f
+        s.compositorScrollDelegate = object : GeckoSession.CompositorScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
+                // the smallest zoom seen on this page is its natural size
+                if (tab.baseZoom == 0f || update.zoom < tab.baseZoom) tab.baseZoom = update.zoom
+                tab.zoomed = update.zoom > tab.baseZoom * 1.03f
+            }
         }
     }
 
