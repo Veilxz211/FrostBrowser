@@ -112,7 +112,7 @@ fun Onboarding(language: Language, onLanguage: (Language) -> Unit, onDone: () ->
     val scope = rememberCoroutineScope()
 
     val pages = listOf(
-        TourPage(tr("Witaj we Froście"), tr("Szybka przeglądarka z mroźnym szkłem. W minutę pokażę Ci, jak z niej korzystać.")) { WelcomeArt() },
+        TourPage(tr("Witaj we Froście"), tr("Szybka przeglądarka z jednym paskiem i gestami. W minutę pokażę Ci, jak z niej korzystać.")) { WelcomeArt() },
         TourPage(tr("Pasek na dole"), tr("Przesuń pasek w bok, aby przejść do sąsiedniej karty. Spróbuj!"), practice = true) { BarSwipePractice(it) },
         TourPage(tr("Wszystkie karty"), tr("Naciągnij pasek w górę i puść – strona zamieni się w karty. Spróbuj!"), practice = true) { PullPractice(it) },
         TourPage(tr("Karty prywatne"), tr("Przesuń palcem w dół, aby przejść do kart prywatnych. Nie zostawiają historii. Spróbuj!"), practice = true) { PrivatePractice(it) },
@@ -371,9 +371,9 @@ private fun MiniBar(label: @Composable BoxScope.() -> Unit, modifier: Modifier =
                 .graphicsLayer { val s = 1f - 0.12f * plusPress; scaleX = s; scaleY = s }
                 .shadow(10.dp, CircleShape)
                 .clip(CircleShape)
-                .background(surface()),
+                .background(plusBrush(p, false)),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = plusRotation }, tint = p.content) }
+        ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = plusRotation }, tint = Color.White) }
     }
 }
 
@@ -394,10 +394,12 @@ private fun WelcomeArt() {
     val p = palette()
     val intro = remember { Animatable(0f) }
     LaunchedEffect(Unit) { intro.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 120f)) }
+    val grown = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) { grown.animateTo(1f, tween(900)) }
     val t = loop(24_000)
     val pulse = loop(3000)
     Box(contentAlignment = Alignment.Center) {
-        // soft glow rings breathing behind the crystal
+        // soft glow rings breathing behind the mark
         listOf(0f, 0.5f).forEach { o ->
             val k = (pulse + o) % 1f
             Box(
@@ -411,8 +413,8 @@ private fun WelcomeArt() {
             size = 120.dp,
             tile = Color.Transparent,
             ink = if (p.dark) Color.White else FrostBlue,
-            spin = t * 360f + (1f - intro.value) * -720f,
-            modifier = Modifier.graphicsLayer { val s = 0.2f + 0.8f * intro.value; scaleX = s; scaleY = s; alpha = intro.value.coerceIn(0f, 1f) },
+            grown = grown.value,
+            modifier = Modifier.graphicsLayer { translationY = kotlin.math.sin(t * 8f * Math.PI.toFloat()) * 4.dp.toPx() },
         )
     }
 }
@@ -424,7 +426,7 @@ private fun DoneArt() {
     LaunchedEffect(Unit) { intro.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 140f)) }
     val t = loop(2600)
     Box(contentAlignment = Alignment.Center) {
-        // a little burst of ice sparks around the crystal
+        // a little burst of ice sparks around the mark
         (0 until 8).forEach { i ->
             val a = i / 8f * 2f * Math.PI.toFloat()
             val r = 70f + 18f * kotlin.math.sin((t * 2f * Math.PI + i).toFloat())
@@ -445,7 +447,6 @@ private fun DoneArt() {
             size = 96.dp,
             tile = Color.Transparent,
             ink = if (p.dark) Color.White else FrostBlue,
-            spin = t * 60f,
             modifier = Modifier.graphicsLayer { val s = 0.3f + 0.7f * intro.value; scaleX = s; scaleY = s },
         )
     }
@@ -956,9 +957,9 @@ private fun HidePractice(onDone: () -> Unit) {
                     .size(44.dp)
                     .shadow(10.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(surface()),
+                    .background(plusBrush(p, false)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp), tint = p.content) }
+            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp), tint = Color.White) }
         }
         Hint(!touching && step < 2) {
             val s = seg(t, 0.2f, 0.6f)

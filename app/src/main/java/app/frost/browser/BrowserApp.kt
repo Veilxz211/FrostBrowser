@@ -2,6 +2,8 @@ package app.frost.browser
 
 import android.app.Application
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.frost.browser.engine.TabManager
 import app.frost.browser.haptics.Haptics
 import app.frost.browser.sync.PasswordStorageDelegate
@@ -28,10 +30,15 @@ class BrowserApp : Application() {
     val favorites by lazy { app.frost.browser.util.Favorites(this) }
     val adBlock by lazy { app.frost.browser.engine.AdBlock(prefs) }
     val popupGuard by lazy { app.frost.browser.engine.PopupGuard(prefs, pages) }
-    val pages by lazy { app.frost.browser.engine.PageHelper() }
+    val pages by lazy {
+        app.frost.browser.engine.PageHelper().also { it.lookOf = { url -> app.frost.browser.engine.PageHelper.Look(prefs.isDark(app.frost.browser.engine.PopupGuard.siteOf(url)), prefs.refuseCookies) } }
+    }
     val media by lazy { app.frost.browser.engine.Media(this) }
     val icons by lazy { app.frost.browser.engine.SiteIcons(this) { runtime } }
     val siteNotifications by lazy { app.frost.browser.engine.SiteNotifications(this, icons) }
+
+    /** Private tabs wait for a fingerprint (see [Prefs.lockPrivate]). */
+    var privateLocked by androidx.compose.runtime.mutableStateOf(false)
 
     /** The screen on display, for things only an activity can start (security keys). */
     var activity: MainActivity? = null
@@ -65,6 +72,7 @@ class BrowserApp : Application() {
             popupGuard.install(it)
             adBlock.start(it)
             applyDns(it.settings)
+            applyLinkCleaning(it.settings)
             it.webNotificationDelegate = siteNotifications
             // a tapped web notification may open its page
             it.serviceWorkerDelegate = GeckoRuntime.ServiceWorkerDelegate { url -> org.mozilla.geckoview.GeckoResult.fromValue(tabs.openForWorker(url)) }
@@ -126,8 +134,18 @@ class BrowserApp : Application() {
         s.setJavaScriptEnabled(prefs.javaScript)
         s.setGlobalPrivacyControl(prefs.globalPrivacyControl)
         applyDns(s)
+        applyLinkCleaning(s)
         app.frost.browser.ai.Summarizer.replyLanguage = prefs.language.english
         app.frost.browser.util.I18n.language = prefs.language
+    }
+
+    /** Drops the parameters that only follow people around, before the page is even asked for. */
+    private fun applyLinkCleaning(s: GeckoRuntimeSettings) {
+        Urls.cleanShared = prefs.cleanLinks
+        s.contentBlocking
+            .setQueryParameterStrippingStripList(*Urls.trackingParams)
+            .setQueryParameterStrippingEnabled(prefs.cleanLinks)
+            .setQueryParameterStrippingPrivateBrowsingEnabled(prefs.cleanLinks)
     }
 
     /** Encrypted DNS, so the network (or its operator) can't list the sites visited. Falls back to the system's when it is down. */

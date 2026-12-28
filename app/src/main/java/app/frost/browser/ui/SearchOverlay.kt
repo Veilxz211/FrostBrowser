@@ -77,7 +77,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Calculate
+import app.frost.browser.util.Sums
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -116,8 +117,11 @@ fun SearchOverlay(
     private: Boolean = false,
     /** What the bar shows right now – the field starts and ends as this label. */
     barLabel: String = "",
+    /** The page that label belongs to, for its icon. */
+    barUrl: String? = null,
 ) {
     val p = palette()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = LocalHaptics.current
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
@@ -128,6 +132,7 @@ fun SearchOverlay(
     var visited by remember { mutableStateOf(emptyList<Pair<String, String?>>()) }
     var leaving by remember { mutableStateOf(false) }
     var privateSel by remember { mutableStateOf(private) }
+    var homeUrl by remember { mutableStateOf(barUrl) }
     var homeLabel by remember { mutableStateOf(barLabel.ifEmpty { tr("Szukaj lub wpisz adres") }) }
 
     // 0 = shaped exactly like the bar's capsule, 1 = the full search field
@@ -173,6 +178,7 @@ fun SearchOverlay(
         if (leaving) return
         haptics.confirm()
         onSubmit(text, privateSel)   // start loading right away; the field animates home meanwhile
+        homeUrl = Urls.fromInput(text)
         leave(labelAfter(text))
     }
 
@@ -278,7 +284,11 @@ fun SearchOverlay(
                 open.forEach { (id, title) ->
                     key("tab$id") { SuggestionRow(0, Icons.Rounded.Tab, tr("Karta: %s", title)) { haptics.confirm(); onOpenTab(id); leave(barLabel) } }
                 }
-                if (looksLikeUrl) {
+                val sum = remember(typed) { if (showActions) null else Sums.solve(typed) }
+                if (sum != null) key("sum") {
+                    SuggestionRow(0, Icons.Rounded.Calculate, "= $sum", accent = true) { haptics.confirm(); copyText(context, sum, tr("Skopiowano wynik")) }
+                }
+                if (looksLikeUrl && sum == null) {
                     key("typed-url") { SuggestionRow(0, Icons.Rounded.Public, typed, accent = true) { submit(typed) } }
                 }
                 Spacer(Modifier.height(4.dp))
@@ -290,7 +300,7 @@ fun SearchOverlay(
                     .padding(end = ((p.bar + BAR_GAP).value * (1f - m)).coerceAtLeast(0f).dp)
                     .fillMaxWidth()
                     // the capsule's height at rest, a comfortable field while typing
-                    .height(androidx.compose.ui.unit.lerp(p.bar, maxOf(p.bar, 50.dp), m.coerceIn(0f, 1f)))
+                    .height(androidx.compose.ui.unit.lerp(p.bar, maxOf(p.bar, 54.dp), m.coerceIn(0f, 1f)))
                     .floating(CircleShape, p)
                     .glass(haze, CircleShape, p)
                     .background(tint, CircleShape)
@@ -305,12 +315,9 @@ fun SearchOverlay(
                         .graphicsLayer { alpha = labelAlpha },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        if (privateSel) FrostIcons.Incognito else if (homeLabel == tr("Szukaj lub wpisz adres")) Icons.Rounded.Search else Icons.Rounded.Lock,
-                        null, Modifier.size(13.dp), tint = if (privateSel) Color(0xFFB79CFF) else p.secondary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(homeLabel, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BarSymbol(homeUrl, privateSel)
+                    Spacer(Modifier.width(9.dp))
+                    Text(homeLabel, color = p.content, fontSize = BAR_TEXT, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 // the real field

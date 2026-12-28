@@ -92,9 +92,9 @@ fun AboutCard(haze: HazeState, onShowTour: () -> Unit = {}) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(p.chip)
-            .padding(16.dp),
+            .clip(RoundedCornerShape(28.dp))
+            .background(p.card)
+            .padding(18.dp),
     ) {
         if (supportLink().isNotBlank()) {
             Text(tr("Wesprzyj Frosta"), color = p.content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

@@ -76,9 +76,11 @@ fun Aurora(
     }
 }
 
-/** Rainbow hues that rotate over time; used for the loading glow. */
-private fun hues(shift: Float, sat: Float = 0.75f, value: Float = 1f): List<Color> =
-    List(7) { i -> Color.hsv(((shift + i * 60f) % 360f + 360f) % 360f, sat, value) }
+/** The accent's two colours chasing each other around; [shift] in degrees. Used for the loading glow. */
+private fun tides(p: FrostPalette, shift: Float): List<Color> = List(7) { i ->
+    val t = (0.5 + 0.5 * cos(Math.toRadians((shift + i * 60f).toDouble()))).toFloat()
+    androidx.compose.ui.graphics.lerp(p.accent, p.accent2, t)
+}
 
 /**
  * Glow for the bar while a page loads: a soft halo behind it whose colours
@@ -99,7 +101,7 @@ fun LoadingGlow(
     val hue by anim.animateFloat(0f, 360f, infiniteRepeatable(tween(3_200, easing = LinearEasing)), label = "hue")
     val breathe by anim.animateFloat(0.55f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "breathe")
     val wave by anim.animateFloat(-0.4f, 1.4f, infiniteRepeatable(tween(1_400, easing = LinearEasing)), label = "wave")
-    val colors = hues(hue)
+    val colors = tides(p, hue)
 
     Box(modifier) {
     // halo behind the bar
@@ -112,7 +114,7 @@ fun LoadingGlow(
                 drawRoundRect(
                     brush = Brush.sweepGradient(colors, center = Offset(size.width * (0.2f + 0.6f * progress), size.height / 2)),
                     cornerRadius = CornerRadius(corner.toPx()),
-                    alpha = (0.85f * a).coerceIn(0f, 1f),
+                    alpha = (0.55f * a).coerceIn(0f, 1f),
                 )
             }
     )
@@ -124,12 +126,12 @@ fun LoadingGlow(
                 brush = Brush.linearGradient(colors, Offset.Zero, Offset(size.width, size.height)),
                 cornerRadius = r,
                 style = Stroke(width = 1.6.dp.toPx()),
-                alpha = 0.9f * on,
+                alpha = 0.75f * on,
             )
             val x = size.width * wave
             drawRoundRect(
                 brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.22f * on), Color.Transparent),
+                    listOf(Color.Transparent, Color.White.copy(alpha = 0.16f * on), Color.Transparent),
                     startX = x - size.width * 0.25f,
                     endX = x + size.width * 0.25f,
                 ),

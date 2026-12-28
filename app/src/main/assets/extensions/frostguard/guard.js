@@ -110,20 +110,90 @@
   };
 
   let port = null;
+  // ---- a dark look for pages that have none ----
+  const DARK = `html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}
+img,picture,video,canvas,iframe,embed,object,svg image,[style*="background-image"],[style*="url("]{filter:invert(1) hue-rotate(180deg) contrast(1.1)!important}
+picture img,[style*="background-image"] img,[style*="url("] img{filter:none!important}
+:fullscreen,:fullscreen *{filter:none!important}`;
+  let wantDark = false, darkStyle = null;
+  // what the reader sees behind the text: the first colour that is not see-through
+  const isLight = () => {
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+      if (!m || (m.length > 3 && +m[3] < 0.5)) continue;
+      return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) > 140;
+    }
+    // nothing painted: the browser's own canvas, white unless the page says it can be dark
+    return !/dark/.test(getComputedStyle(document.documentElement).colorScheme);
+  };
+  const applyDark = () => {
+    if (!document.documentElement) return;
+    if (darkStyle) { darkStyle.remove(); darkStyle = null; }
+    if (!wantDark || !isLight()) return;
+    darkStyle = document.createElement("style");
+    darkStyle.textContent = DARK;
+    document.documentElement.appendChild(darkStyle);
+  };
+
+  // ---- cookie notices: press their own "reject" button ----
+  const REJECT = [
+    "#onetrust-reject-all-handler", ".ot-pc-refuse-all-handler", "#CybotCookiebotDialogBodyButtonDecline",
+    "#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll", "#didomi-notice-disagree-button", ".didomi-continue-without-agreeing",
+    ".cky-btn-reject", ".cmplz-deny", ".iubenda-cs-reject-btn", ".osano-cm-denyAll", ".osano-cm-deny", "#truste-consent-required",
+    ".klaro .cn-decline", "#tarteaucitronAllDenied2", ".cmpboxbtnno", "#cookiescript_reject", ".cc-deny", ".cc_btn_reject_all",
+    ".moove-gdpr-infobar-reject-btn", "#wt-cli-reject-btn", ".cookie_action_close_header_reject", "[data-cky-tag=reject-button]",
+    "[data-testid=uc-deny-all-button]", "#ccc-notify-reject", "button.js-cookie-consent-reject", ".fc-cta-do-not-consent",
+    "[data-borlabs-cookie-unlock] .brlbs-btn-refuse", "#shopify-pc__banner__btn-decline", "button[data-cookiefirst-action=reject]",
+    ".t_declineAllCookies", "#axeptio_btn_dismiss", ".qc-cmp2-summary-buttons button[mode=secondary]:first-child:not(:last-child)[aria-label*=reject i]",
+  ].join(",");
+  let refuse = false, watching = null;
+  const pressReject = () => {
+    const roots = [document];
+    const uc = document.querySelector("#usercentrics-root,#usercentrics-cmp-ui");
+    if (uc && uc.shadowRoot) roots.push(uc.shadowRoot);
+    for (const r of roots) for (const b of r.querySelectorAll(REJECT)) {
+      const box = b.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1 || b.disabled) continue;
+      b.click();
+      return true;
+    }
+    return false;
+  };
+  const watchCookies = () => {
+    if (watching || !refuse) return;
+    // Notices come early, often long in the page and only made visible later: look a few times,
+    // then leave the page alone.
+    let left = 30;
+    const look = () => { if (!refuse || pressReject() || --left <= 0) clearInterval(watching); };
+    watching = setInterval(look, 400);
+    look();
+  };
+
   const connect = () => {
     if (port) return;
     try {
       port = browser.runtime.connectNative("frostPage");
       port.onDisconnect.addListener(() => { port = null; });
       port.onMessage.addListener((m) => {
+        if (m && m.cmd === "look") {
+          refuse = !!m.refuse;
+          if (wantDark !== !!m.dark || (m.dark && !darkStyle)) { wantDark = !!m.dark; applyDark(); }
+          if (document.readyState !== "loading") watchCookies();
+          return;
+        }
         if (m && m.cmd === "read" && port) port.postMessage(Object.assign({ k: "read", id: m.id }, read()));
       });
-      port.postMessage({ k: "icon", page: location.href, url: bestIcon() });
+      if (document.readyState !== "loading") tellIcon();
     } catch (e) { port = null; }
   };
+  const tellIcon = () => { if (port) port.postMessage({ k: "icon", page: location.href, url: bestIcon() }); };
   // an open port would keep the page out of the back/forward cache
   window.addEventListener("pagehide", () => { if (port) { port.disconnect(); port = null; } });
   window.addEventListener("pageshow", connect);
-  if (document.readyState !== "loading") connect();
-  else document.addEventListener("DOMContentLoaded", connect, { once: true });
+  // straight away, so a page is dark before it is painted; what needs the finished page waits for it
+  connect();
+  document.addEventListener("DOMContentLoaded", () => { tellIcon(); if (wantDark) applyDark(); watchCookies(); }, { once: true });
+  // styles that came late may have made the page dark by themselves
+  window.addEventListener("load", () => { if (wantDark) applyDark(); }, { once: true });
 })();

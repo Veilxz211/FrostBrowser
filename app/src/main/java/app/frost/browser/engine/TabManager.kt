@@ -688,7 +688,10 @@ class TabManager(
         s.mediaSessionDelegate = media?.delegate(tab)
 
         s.contentBlockingDelegate = object : org.mozilla.geckoview.ContentBlocking.Delegate {
-            override fun onContentBlocked(session: GeckoSession, event: org.mozilla.geckoview.ContentBlocking.BlockEvent) { tab.trackersBlocked++ }
+            override fun onContentBlocked(session: GeckoSession, event: org.mozilla.geckoview.ContentBlocking.BlockEvent) {
+                tab.trackersBlocked++
+                stoppedSinceSave++
+            }
         }
 
         s.translationsSessionDelegate = object : org.mozilla.geckoview.TranslationsController.SessionTranslation.Delegate {
@@ -833,7 +836,11 @@ class TabManager(
 
     // ---- persistence ------------------------------------------------------
 
+    /** Counted here and written with the tabs: a busy page stops hundreds. */
+    private var stoppedSinceSave = 0
+
     fun persist() {
+        if (stoppedSinceSave > 0) { prefs.trackersStopped += stoppedSinceSave; stoppedSinceSave = 0 }
         prefs.tabsJson = JSONArray().apply {
             tabs.filter { !it.private }.forEach {
                 put(

@@ -276,25 +276,29 @@ fun StartScreen(
     private: Boolean = false,
     favorites: List<app.frost.browser.util.Favorite> = emptyList(),
     showGreeting: Boolean = true,
+    /** Sites from history the user keeps coming back to. */
+    frequent: List<app.frost.browser.util.Favorite> = emptyList(),
+    backdrop: app.frost.browser.util.Backdrop = app.frost.browser.util.Backdrop.Aurora,
+    photo: androidx.compose.ui.graphics.ImageBitmap? = null,
     onOpenFavorite: (app.frost.browser.util.Favorite) -> Unit = {},
     onRemoveFavorite: (app.frost.browser.util.Favorite) -> Unit = {},
 ) {
     val p = palette()
     val drift = rememberInfiniteTransition(label = "start")
-    val t by drift.animateFloat(
-        0f, 360f,
-        infiniteRepeatable(tween(if (p.reduceMotion) 1_000_000 else 24_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "t",
-    )
     val pulse by drift.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "pulse")
-    val content = if (private) Color.White else p.content
+    val onPhoto = !private && backdrop == app.frost.browser.util.Backdrop.Photo && photo != null
+    val content = if (private || onPhoto) Color.White else p.content
     Box(
         modifier
             .fillMaxSize()
             .background(if (private) Color(0xFF0D0B1E) else p.base),
         contentAlignment = Alignment.Center,
     ) {
-        Aurora(auroraColors(p, private), intensity = if (private) 0.9f else if (p.dark) 0.6f else 0.7f)
+        if (onPhoto) {
+            androidx.compose.foundation.Image(photo!!, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            // enough shade for the clock and the words to read on any picture
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.36f)))))
+        } else if (private || backdrop != app.frost.browser.util.Backdrop.Plain) Aurora(auroraColors(p, private), intensity = if (private) 0.8f else if (p.dark) 0.42f else 0.5f)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (private) {
                 Icon(
@@ -308,13 +312,19 @@ fun StartScreen(
                 Text(tr("Prywatnie"), color = content, fontSize = 36.sp, fontWeight = FontWeight.Black)
                 Text(tr("Bez historii i ciasteczek"), color = content.copy(alpha = 0.65f), fontSize = 16.sp)
             } else {
-                if (showGreeting) Welcome(t)
-                else FrostMark(size = 84.dp, tile = Color.Transparent, ink = if (p.dark) Color.White else FrostBlue, spin = t)
+                if (showGreeting) Welcome(content, onPhoto)
+                else FrostMark(size = 84.dp, tile = Color.Transparent, ink = if (p.dark || onPhoto) Color.White else FrostBlue)
             }
             // favourites live on the start screen, always
             if (favorites.isNotEmpty()) {
                 Spacer(Modifier.height(40.dp))
                 FavoritesGrid(favorites, ink = content, onOpen = onOpenFavorite, onRemove = onRemoveFavorite)
+            }
+            if (!private && frequent.isNotEmpty()) {
+                Spacer(Modifier.height(if (favorites.isEmpty()) 40.dp else 26.dp))
+                Text(tr("Często odwiedzane"), color = content.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(12.dp))
+                FavoritesGrid(frequent, ink = content, onOpen = onOpenFavorite, onRemove = {})
             }
         }
     }
@@ -342,40 +352,33 @@ private fun nextGreeting(context: android.content.Context): String {
 }
 
 /**
- * The welcome: the bare ice crystal spins in (a quick whirl that settles into a slow turn),
+ * The welcome: the Frost mark freezes into being, branch by branch,
  * then the greeting rises underneath it.
  */
 @Composable
-private fun Welcome(slowSpin: Float) {
+private fun Welcome(textInk: Color, onPhoto: Boolean) {
     val p = palette()
     val context = androidx.compose.ui.platform.LocalContext.current
     val text = remember { nextGreeting(context) }
     val intro = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
     val words = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
     LaunchedEffect(Unit) {
-        launch { intro.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 160f)) }
-        kotlinx.coroutines.delay(280)
+        launch { intro.animateTo(1f, tween(800)) }
+        kotlinx.coroutines.delay(420)
         words.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 200f))
     }
-    val ink = if (p.dark) Color.White else FrostBlue
+    val ink = if (p.dark || onPhoto) Color.White else FrostBlue
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FrostMark(
             size = 84.dp,
             tile = Color.Transparent,
             ink = ink,
-            // one and a half extra turns on the way in, then the slow drift
-            spin = slowSpin + (1f - intro.value) * -540f,
-            modifier = Modifier.graphicsLayer {
-                val i = intro.value
-                alpha = i.coerceIn(0f, 1f)
-                val sc = 0.3f + 0.7f * i
-                scaleX = sc; scaleY = sc
-            },
+            grown = intro.value,
         )
         Spacer(Modifier.height(22.dp))
         Text(
             text,
-            color = p.content, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+            color = textInk, fontSize = 30.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.graphicsLayer {
                 val w = words.value
                 alpha = w.coerceIn(0f, 1f)

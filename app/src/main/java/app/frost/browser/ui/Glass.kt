@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -20,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -40,11 +40,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.glass.GlassOptics
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.OpticalSizeValue
-import dev.chrisbanes.haze.glass.RefractionProfile
-import dev.chrisbanes.haze.glass.hazeGlass
 
 /** Palette shared by all frosted surfaces. */
 class FrostPalette(
@@ -54,15 +49,25 @@ class FrostPalette(
     val reduceMotion: Boolean = false,
     val barSize: BarSize = BarSize.Compact,
 ) {
-    val content = if (dark) Color(0xFFF5F5F7) else Color(0xFF16161A)
-    val secondary = content.copy(alpha = 0.62f)
-    val base = if (dark) Color(0xFF0B0F17) else Color(0xFFF3F6FB)
-    val fallback = if (dark) Color(0xFF1C1C22).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.92f)
-    val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFF0B1B3A).copy(alpha = 0.06f)
-    /** Hairline that catches the light around cards and chips lying on glass. */
-    val hairline = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
+    val content = if (dark) Color(0xFFF2F4F8) else Color(0xFF12151C)
+    val secondary = if (dark) Color(0xFFA3ABBA) else Color(0xFF5D6575)
+    /** Behind everything: the start screen and whole-screen sheets. */
+    val base = if (dark) Color(0xFF0C0E13) else Color(0xFFF1F3F8)
+    /** Things lying on the base: bars, cards. */
+    val surface = if (dark) Color(0xFF1B1E26) else Color.White
+    val fallback = surface.copy(alpha = 0.96f)
+    /** Fill of buttons and fields that lie on a surface. */
+    val chip = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF10204A).copy(alpha = 0.055f)
+    /** Groups of rows on a sheet (settings, library). */
+    val card = if (dark) Color.White.copy(alpha = 0.065f) else Color.White.copy(alpha = 0.86f)
+    /** Thin line between rows. */
+    val divider = content.copy(alpha = if (dark) 0.08f else 0.07f)
+    /** Edge of blurred surfaces and tiles: even all the way round, never a highlight. */
+    val outline = if (dark) Color.White.copy(alpha = 0.09f) else Color(0xFF10204A).copy(alpha = 0.08f)
     val accent = Color(accentSet.a)
     val accent2 = Color(accentSet.b)
+    /** The accent for icons and words: lighter on dark, so it can be read. */
+    val accentInk = if (dark) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.42f) else accent
     val danger = Color(0xFFFF5A5F)
 
     /** Height of the bottom bar and of everything that lines up with it (the "+" bubble, the search field). */
@@ -73,27 +78,15 @@ class FrostPalette(
     /** Same settings, another theme (the private deck is always dark). */
     fun asDark() = FrostPalette(true, Accent.Frost, glassLevel, reduceMotion, barSize)
 
-    // The glass "recipes". Haze compares styles by identity, so they are built once per palette.
-    private val materials = HashMap<Int, GlassStyle>()
-    private val shaped = HashMap<Pair<Int, RoundedCornerShape>, GlassStyle>()
-    private val sheets = HashMap<Int, HazeBlurStyle>()
-
-    internal fun material(shape: RoundedCornerShape, blur: Int, strong: Boolean): GlassStyle {
-        val key = blur * 2 + if (strong) 1 else 0
-        // a morphing capsule asks for a new shape every frame: keep the cache small
-        if (shaped.size > 48) shaped.clear()
-        return shaped.getOrPut(key to shape) {
-            materials.getOrPut(key) { buildMaterial(this, blur, strong) }.then { shape(shape) }
-        }
-    }
-
-    internal fun sheet(blur: Int): HazeBlurStyle = sheets.getOrPut(blur) { buildSheet(this, blur) }
+    // The blur "recipes". Haze compares styles by identity, so they are built once per palette.
+    private val frosts = HashMap<Pair<Veil, Int>, HazeBlurStyle>()
+    internal fun frost(veil: Veil, blur: Int): HazeBlurStyle = frosts.getOrPut(veil to blur) { buildFrost(this, veil, blur) }
 }
 
 /** Side and bottom margins of the bar, and the gap between the capsule and the "+" bubble. */
-val BAR_SIDE = 14.dp
-val BAR_BOTTOM = 6.dp
-val BAR_GAP = 7.dp
+val BAR_SIDE = 12.dp
+val BAR_BOTTOM = 8.dp
+val BAR_GAP = 8.dp
 
 /** Violet wash over glass that belongs to a private tab. */
 val PrivateTint = Color(0xFF5B2BD6).copy(alpha = 0.30f)
@@ -139,15 +132,12 @@ object Motion {
 // ------------------------------------------------------------------ glass
 
 /**
- * Frosted glass. Panels, pills and bubbles are a real optical material: the page behind them is
- * blurred, its colours are pushed up (so the glass glows with what is underneath instead of going
- * grey), bent along the rounded edge like in a thick pane, and finished with a bright rim and a
- * soft light from above. Under a finger the glass lights up a little.
+ * Frost: whatever lies underneath, softly blurred. No lens, no shine and no bright rim, so it reads
+ * as a calm surface and not as a pane of glass. The blur goes wide, colours come through a touch
+ * warmer than plain blur would leave them, and a thin even line closes the shape.
  *
- * Whole-screen sheets (square corners) have no edge to bend, so they get a cheaper deep blur with
- * a fine grain.
- *
- * Android 13+ draws all of it, 12 the blur without the bending, older versions a solid tint.
+ * [strong] is for surfaces with a lot of text on them (menus, cards); square corners mean a sheet
+ * that covers the whole screen. Android 11 and older get a solid tint instead of the blur.
  */
 fun Modifier.glass(
     state: HazeState?,
@@ -156,67 +146,31 @@ fun Modifier.glass(
     blur: Int = 28,
     strong: Boolean = false,
 ): Modifier {
-    if (state == null || shape !is RoundedCornerShape) return clip(shape).background(p.fallback)
-    if (shape == SHEET) return clip(shape).hazeBlur(HazeInput.Sources(state), p.sheet(blur))
-    // glass first, clip second: the rim is drawn right on the edge and the clip would shave it off
-    return hazeGlass(HazeInput.Sources(state), p.material(shape, blur, strong)).clip(shape)
+    if (state == null) return clip(shape).background(p.fallback)
+    val sheet = shape == SHEET
+    val frosted = clip(shape).hazeBlur(HazeInput.Sources(state), p.frost(if (sheet) Veil.Sheet else if (strong) Veil.Panel else Veil.Bar, blur))
+    return if (sheet) frosted else frosted.border(0.6.dp, p.outline, shape)
 }
 
 /** The shape of a sheet that covers the whole screen. */
 private val SHEET = RoundedCornerShape(0.dp)
 
-private fun buildMaterial(p: FrostPalette, blur: Int, strong: Boolean): GlassStyle {
-    val dark = p.dark
-    val level = p.glassLevel
-    val radius = (blur * 0.62f * level.blurScale).dp
-    // how milky the pane is: enough for the text on it to read on any page, no more
-    val milk = ((if (strong) 0.58f else 0.36f) + level.tintBoost - if (dark) 0.06f else 0f).coerceIn(0.12f, 0.9f)
-    val pane = if (dark) Color(0xFF1B1F2B) else Color.White
-    return GlassStyle {
-        optics(
-            GlassOptics.regular.copy(
-                blurRadius = OpticalSizeValue.Fixed(radius),
-                depth = OpticalSizeValue.Fixed(1f),
-                refractionStrength = 0.8f,
-                refractionDisplacement = if (strong) 26.dp else 34.dp,
-                refractionProfile = RefractionProfile.Edge(if (strong) 14.dp else 16.dp),
-            )
-        )
-        backgroundColor(p.base)
-        tint(pane.copy(alpha = milk))
-        fallbackColor(p.fallback)
-        chromaMultiplier(if (dark) 1.7f else 1.8f)
-        contrast(if (dark) -0.04f else 0f)
-        whitePoint(if (dark) 0.02f else 0.22f)
-        chromaticAberrationStrength(if (strong) 0f else 0.10f)
-        lightPosition(Alignment.TopCenter)
-        specularIntensity(if (dark) 0.42f else 0.62f)
-        ambientResponse(if (dark) 0.10f else 0.18f)
-        edgeSoftness(1.dp)
-        edgeShadow(Color.Black.copy(alpha = if (dark) 0.30f else 0.08f))
-        edgeOutline(Color.Black.copy(alpha = if (dark) 0.45f else 0.10f), 0.6.dp, topAndBottomStrength = 0.6f)
-        rimHighlight(if (dark) 0.50f else 0.95f, 1.dp, 0.45f)
-        if (!p.reduceMotion) pressed {
-            animate(spring(1f, 1400f), spring(0.7f, 300f)) {
-                lightingIntensity(0.55f)
-                refractionMultiplier(1.35f)
-            }
-        }
-    }
+/** How much of the page a surface lets through: the bar most, whole-screen sheets least. */
+internal enum class Veil(val light: Float, val dark: Float, val radius: Float) {
+    Bar(0.62f, 0.58f, 1.1f), Panel(0.74f, 0.70f, 1.1f), Sheet(0.84f, 0.82f, 1.5f)
 }
 
-private fun buildSheet(p: FrostPalette, blur: Int): HazeBlurStyle {
-    val milk = ((if (p.dark) 0.66f else 0.60f) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.92f)
-    val pane = if (p.dark) Color(0xFF12141B) else Color(0xFFF7F9FD)
-    val vivid = ColorMatrix().apply { setToSaturation(if (p.dark) 1.7f else 1.9f) }
+private fun buildFrost(p: FrostPalette, veil: Veil, blur: Int): HazeBlurStyle {
+    val milk = ((if (p.dark) veil.dark else veil.light) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.95f)
+    val vivid = ColorMatrix().apply { setToSaturation(1.35f) }
     return HazeBlurStyle {
         backgroundColor(p.base)
-        blurRadius((blur * 1.2f * p.glassLevel.blurScale).dp)
-        noiseFactor(0.05f)
+        blurRadius((blur * veil.radius * p.glassLevel.blurScale).dp)
+        noiseFactor(0f)
         colorEffects(
             listOf(
                 HazeColorEffect.colorFilter(ColorFilter.colorMatrix(vivid)),
-                HazeColorEffect.tint(pane.copy(alpha = milk)),
+                HazeColorEffect.tint((if (veil == Veil.Sheet) p.base else p.surface).copy(alpha = milk)),
             )
         )
         fallbackColorEffect(HazeColorEffect.tint(p.fallback))
@@ -228,8 +182,8 @@ private fun buildSheet(p: FrostPalette, blur: Int): HazeBlurStyle {
  * page and a tight one that anchors it – so the bar stays visible on white pages too.
  */
 fun Modifier.floating(shape: Shape, p: FrostPalette, elevation: Dp = 16.dp): Modifier = this
-    .dropShadow(shape, Shadow(radius = elevation * 1.6f, color = ShadowInk, offset = DpOffset(0.dp, elevation * 0.45f), alpha = if (p.dark) 0.50f else 0.20f))
-    .dropShadow(shape, Shadow(radius = 3.dp, color = ShadowInk, offset = DpOffset(0.dp, 1.dp), alpha = if (p.dark) 0.40f else 0.12f))
+    .dropShadow(shape, Shadow(radius = elevation * 1.9f, color = ShadowInk, offset = DpOffset(0.dp, elevation * 0.45f), alpha = if (p.dark) 0.42f else 0.14f))
+    .dropShadow(shape, Shadow(radius = 3.dp, color = ShadowInk, offset = DpOffset(0.dp, 1.dp), alpha = if (p.dark) 0.30f else 0.07f))
 
 private val ShadowInk = Color(0xFF05122E)
 

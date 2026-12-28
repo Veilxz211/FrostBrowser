@@ -25,8 +25,11 @@ enum class Accent(val label: String, val a: Long, val b: Long) {
     Mono("Grafit", 0xFF5B5B66, 0xFF9A9AA6),
 }
 
+/** What the start screen lies on. */
+enum class Backdrop(val label: String) { Aurora("Zorza"), Plain("Gładkie"), Photo("Zdjęcie") }
+
 /** Height of the bottom bar (dp). */
-enum class BarSize(val label: String, val height: Int) { Small("Mały", 40), Compact("Normalny", 44), Large("Duży", 54) }
+enum class BarSize(val label: String, val height: Int) { Small("Mały", 48), Compact("Normalny", 58), Large("Duży", 66) }
 
 enum class HapticStrength(val label: String, val scale: Float) {
     Light("Słaba", 0.55f), Normal("Normalna", 1f), Strong("Mocna", 1.35f),
@@ -157,7 +160,21 @@ class Prefs(context: Context) {
     var readerSize by int("reader_size", 18)
     var openLinksInApps by bool("open_links_in_apps", true)
 
+    /** Pages without a dark look of their own get one made for them. */
+    var darkPages by bool("dark_pages", false)
+    /** Sites that go against [darkPages], whichever way it is set. */
+    private var darkFlipsRaw by string("dark_flips", "")
+    fun isDark(site: String?): Boolean = darkPages != (site != null && site in darkFlipsRaw.split('\n'))
+    fun flipDark(site: String) {
+        val all = darkFlipsRaw.split('\n').filter { it.isNotBlank() }.toSet()
+        darkFlipsRaw = (if (site in all) all - site else all + site).joinToString("\n")
+    }
+
     // ---- blocking ----
+    var refuseCookies by bool("refuse_cookies", true)
+    var cleanLinks by bool("clean_links", true)
+    /** Trackers stopped since Frost was installed. */
+    var trackersStopped by int("trackers_stopped", 0)
     var blockAds by bool("block_ads", true)
     var blockPopups by bool("block_popups", true)
     var adBlockChecked by Pref({ sp.getLong("adblock_checked", 0L) }, { putLong("adblock_checked", it) })
@@ -171,6 +188,10 @@ class Prefs(context: Context) {
     // ---- start screen & downloads ----
     var showFavorites by bool("show_favorites", true)
     var showGreeting by bool("show_greeting", true)
+    var showFrequent by bool("show_frequent", true)
+    var backdrop by enum("backdrop", Backdrop.Aurora)
+    /** Grows with every new photo, so the start screen knows to load it again. */
+    var backdropPhoto by int("backdrop_photo", 0)
     var openAfterDownload by bool("open_after_download", false)
     var tourDone by bool("tour_done", false)
 
@@ -178,6 +199,7 @@ class Prefs(context: Context) {
     var tracking by enum("tracking", Tracking.Strict)
     var secureDns by enum("secure_dns", SecureDns.Off)
     var globalPrivacyControl by bool("gpc", true)
+    var lockPrivate by bool("lock_private", false)
     var hidePrivate by bool("hide_private", true)
     /** Old versions refused every permission for good; those refusals are cleared once. */
     var permissionsReset by bool("permissions_reset_14", false)

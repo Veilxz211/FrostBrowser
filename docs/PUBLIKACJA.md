@@ -92,7 +92,7 @@ Przed każdą aktualizacją podnieś w `app/build.gradle.kts` wartość `version
 1. **Konto dewelopera:** play.google.com/console, jednorazowo 25 USD, weryfikacja tożsamości (dowód osobisty).
 2. **Utwórz aplikację:** nazwa „Frost”, aplikacja (nie gra), bezpłatna.
 3. **Opis w sklepie:**
-   - ikona 512×512 (z `res/drawable/ic_launcher_*`, kryształ na niebieskim tle),
+   - ikona 512×512 (z `res/drawable/ic_launcher_*`, gałązka szronu w kształcie F na niebieskim tle),
    - grafika 1024×500,
    - co najmniej 2 zrzuty ekranu z telefonu,
    - krótki opis (do 80 znaków) i pełny opis. Nie używaj nazw „Firefox” ani „Arc” jako własnych. Można napisać rzeczowo, że Frost działa na silniku Gecko.

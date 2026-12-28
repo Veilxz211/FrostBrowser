@@ -273,12 +273,12 @@ fun TabSwitcher(
                     .graphicsLayer { translationY = drop.value }
                     .size(base.bar)
                     .floating(CircleShape, base, elevation = 14.dp)
-                    .glass(haze, CircleShape, base, blur = 30)
-                    .background(Color(0xFF5B2BD6).copy(alpha = 0.30f * deck.value.coerceIn(0f, 1f)), CircleShape)
+                    .background(plusBrush(base, false), CircleShape)
+                    .background(plusBrush(base, true), CircleShape, alpha = deck.value.coerceIn(0f, 1f))
                     .bouncyClick(0.8f) { haptics.newTab(); onNew(inPrivate) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(23.dp), tint = base.content)
+                Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(28.dp), tint = Color.White)
             }
 
             // the link bar: the pulled-up bar lands here, scrolls with the cards, and on opening a
@@ -321,7 +321,7 @@ fun TabSwitcher(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, null, Modifier.size(18.dp).padding(start = 3.dp), tint = base.content)
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, null, Modifier.size(19.dp).padding(start = 4.dp), tint = base.content)
                         }
                     }
                 } else {
@@ -441,14 +441,11 @@ private fun LinkLabel(t: Tab, p: FrostPalette, modifier: Modifier) {
         horizontalArrangement = Arrangement.Center,
     ) {
         val q = Urls.searchQuery(t.url)
-        Icon(
-            when { t.private -> FrostIcons.Incognito; q != null || t.url == Urls.HOME -> Icons.Rounded.Search; else -> Icons.Rounded.Lock },
-            null, Modifier.size(13.dp), tint = if (t.private) Color(0xFFB79CFF) else p.secondary,
-        )
-        Spacer(Modifier.width(6.dp))
+        BarSymbol(t)
+        Spacer(Modifier.width(9.dp))
         Text(
             (q ?: Urls.displayHost(t.url)).ifEmpty { tr("Nowa karta") },
-            color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            color = p.content, fontSize = BAR_TEXT, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

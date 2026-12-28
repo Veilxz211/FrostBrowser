@@ -50,7 +50,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
@@ -97,8 +98,34 @@ fun barLabel(tab: Tab?): String {
     return (q ?: Urls.displayHost(tab?.url)).ifEmpty { tr("Szukaj lub wpisz adres") }
 }
 
+val BAR_TEXT = 16.sp
+
+/** Fill of the "+" bubble: the accent, or violet when it belongs to a private tab. */
+fun plusBrush(p: FrostPalette, private: Boolean): Brush =
+    Brush.linearGradient(if (private) listOf(Color(0xFF8B6CF6), Color(0xFF5B2BD6)) else listOf(p.accent2, p.accent))
+
+/** What stands before the address: the site's icon, or a sign that says more (private, not encrypted, a search). */
+@Composable
+fun BarSymbol(tab: Tab?) = BarSymbol(tab?.url, tab?.private == true, tab?.secure != false)
+
+@Composable
+fun BarSymbol(url: String?, private: Boolean, secure: Boolean = true) {
+    val p = palette()
+    val icon = when {
+        private -> FrostIcons.Incognito
+        Urls.displayHost(url).isEmpty() || Urls.searchQuery(url) != null -> Icons.Rounded.Search
+        !secure -> Icons.Rounded.Warning
+        else -> null
+    }
+    if (icon != null) Icon(
+        icon, null, Modifier.size(19.dp),
+        tint = when { private -> Color(0xFFB79CFF); icon == Icons.Rounded.Warning -> p.danger; else -> p.secondary },
+    )
+    else Favicon(url, 22.dp)
+}
+
 /**
- * The Frost bar: a blurred capsule  ‹ · domain  and a detached "+" bubble.
+ * The Frost bar: a blurred capsule  ‹ · domain · ↻  and a detached "+" bubble in the accent colour.
  *
  *  - tap the domain        -> address sheet (search + page actions)
  *  - long-press the domain -> copy link
@@ -147,6 +174,8 @@ fun BottomBar(
     onDownloads: () -> Unit = {},
     /** Back arrow dragged to the right: tuck the capsule into the "+" bubble. */
     onHide: () -> Unit = {},
+    /** The button at the right end of the capsule: reload, or stop while loading. */
+    onReload: () -> Unit = {},
 ) {
     val p = palette()
     val haptics = LocalHaptics.current
@@ -208,6 +237,9 @@ fun BottomBar(
     val host = query ?: Urls.displayHost(tab?.url)
     val label = barLabel(tab)
     val private = tab?.private == true
+    val onPage = tab != null && host.isNotEmpty()
+    val loading = tab?.loading == true && tab.progress < 100
+    val reloadShown by animateFloatAsState(if (onPage) 1f else 0f, Motion.bouncy(p), label = "reload")
     val backShown by animateFloatAsState(if (canBack) 1f else 0f, Motion.bouncy(p), label = "back")
 
     BoxWithConstraints(
@@ -384,14 +416,8 @@ fun BottomBar(
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val icon = when {
-                        private -> FrostIcons.Incognito
-                        host.isEmpty() || query != null -> Icons.Rounded.Search
-                        tab?.secure == false -> Icons.Rounded.Warning
-                        else -> Icons.Rounded.Lock
-                    }
-                    Icon(icon, null, Modifier.size(13.dp), tint = if (private) Color(0xFFB79CFF) else p.secondary)
-                    Spacer(Modifier.width(6.dp))
+                    BarSymbol(tab)
+                    Spacer(Modifier.width(9.dp))
                     AnimatedContent(
                         targetState = label,
                         transitionSpec = { fadeIn(Motion.snappy(p)) togetherWith fadeOut(Motion.snappy(p)) },
@@ -400,11 +426,36 @@ fun BottomBar(
                         Text(
                             l,
                             color = if (host.isEmpty()) p.secondary else p.content,
-                            fontSize = 15.sp,
+                            fontSize = BAR_TEXT,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+            }
+
+            // reload / stop (right)
+            if (sides > 0.01f && reloadShown > 0.01f) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(p.bar)
+                        .graphicsLayer {
+                            alpha = sides * reloadShown
+                            val s = 0.6f + 0.4f * reloadShown
+                            scaleX = s; scaleY = s
+                        }
+                        .clip(CircleShape)
+                        .bouncyClick(0.78f, enabled = !collapsed && reloadShown > 0.5f) { haptics.tap(); onReload() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        loading,
+                        transitionSpec = { (scaleIn(Motion.bouncy(p), 0.5f) + fadeIn(Motion.snappy(p))) togetherWith (scaleOut(Motion.snappy(p), 0.5f) + fadeOut(Motion.snappy(p))) },
+                        label = "reloadIcon",
+                    ) { busy ->
+                        Icon(if (busy) Icons.Rounded.Close else Icons.Rounded.Refresh, if (busy) tr("Zatrzymaj") else tr("Odśwież"), Modifier.size(22.dp), tint = p.secondary)
                     }
                 }
             }
@@ -424,7 +475,7 @@ fun BottomBar(
                         .bouncyClick(0.78f, enabled = !collapsed && backShown > 0.5f) { haptics.tap(); onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, tr("Wstecz"), Modifier.size(17.dp).padding(start = 3.dp), tint = p.content)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, tr("Wstecz"), Modifier.size(19.dp).padding(start = 4.dp), tint = p.content)
                 }
             }
         }
@@ -480,8 +531,7 @@ fun BottomBar(
                     translationY = lift
                 }
                 .floating(CircleShape, p, elevation = 14.dp)
-                .glass(haze, CircleShape, p, blur = 30)
-                .then(if (private) Modifier.background(PrivateTint, CircleShape) else Modifier)
+                .background(plusBrush(p, private), CircleShape)
                 // finished download: the bubble turns green for a moment
                 .then(if (doneTint > 0.01f) Modifier.background(Brush.linearGradient(listOf(DoneA, DoneB)), CircleShape, alpha = doneTint) else Modifier)
                 // tap = new tab (or expand / close the menu / open downloads);
@@ -571,10 +621,10 @@ fun BottomBar(
                         // a gentle bob while it loads
                         val bob = rememberInfiniteTransition(label = "bob")
                         val y by bob.animateFloat(-2f, 2f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "bobY")
-                        Icon(Icons.Rounded.Download, tr("Pobrane"), Modifier.size(21.dp).graphicsLayer { translationY = y.dp.toPx() }, tint = p.content)
+                        Icon(Icons.Rounded.Download, tr("Pobrane"), Modifier.size(24.dp).graphicsLayer { translationY = y.dp.toPx() }, tint = Color.White)
                     }
                     2 -> Icon(Icons.Rounded.DownloadDone, tr("Pobrane"), Modifier.size(22.dp), tint = Color.White)
-                    else -> Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(23.dp).graphicsLayer { rotationZ = spin }, tint = p.content)
+                    else -> Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(28.dp).graphicsLayer { rotationZ = spin }, tint = Color.White)
                 }
             }
         }

@@ -25,6 +25,19 @@ class PageHelper {
     /** page address, icon address, private tab? */
     var onIcon: (GeckoSession, page: String, icon: String) -> Unit = { _, _, _ -> }
 
+    /** How a page (by its address) should look and behave: dark made for it, cookies refused. */
+    var lookOf: (url: String) -> Look = { Look(false, false) }
+
+    data class Look(val dark: Boolean, val refuseCookies: Boolean)
+
+    /** Tells the open pages again, after a setting or a site's own choice has changed. */
+    fun refreshLooks() = ports.values.toList().forEach { sendLook(it) }
+
+    private fun sendLook(port: WebExtension.Port) {
+        val look = lookOf(port.sender.url)
+        port.postMessage(JSONObject().put("cmd", "look").put("dark", look.dark).put("refuse", look.refuseCookies))
+    }
+
     private val ports = WeakHashMap<GeckoSession, WebExtension.Port>()
     private val waiting = HashMap<Int, CompletableDeferred<Article?>>()
     private var nextId = 1
@@ -47,6 +60,7 @@ class PageHelper {
                     if (ports[session] === port) ports.remove(session)
                 }
             })
+            sendLook(port)
         }
     }
 

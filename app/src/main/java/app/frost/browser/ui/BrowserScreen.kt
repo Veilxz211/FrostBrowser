@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Tune
 import app.frost.browser.util.tr
 
@@ -79,7 +80,17 @@ import app.frost.browser.engine.Tab
 import app.frost.browser.engine.FilePicks
 import app.frost.browser.engine.DownloadState
 import app.frost.browser.engine.TabEvents
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import app.frost.browser.util.Urls
+import app.frost.browser.engine.PopupGuard
+import app.frost.browser.util.BackdropPhoto
+import app.frost.browser.util.Backdrop
+import app.frost.browser.util.Favorite
 import app.frost.browser.sync.AccountState
 import app.frost.browser.sync.SyncService
 import dev.chrisbanes.haze.HazeState
@@ -129,6 +140,7 @@ fun BrowserScreen(
 
     val pageHaze = remember { HazeState() }
     var pageTopColor by remember { mutableStateOf<Color?>(null) }
+    var pageFootDark by remember { mutableStateOf<Boolean?>(null) }   // is the page dark at its bottom edge
     val container = remember { GeckoContainer(context) }
     val selected = tabs.selected
 
@@ -214,12 +226,12 @@ fun BrowserScreen(
             val w = 420
             val h = (vh * (w / vw.toFloat())).toInt().coerceAtLeast(1)
             val bmp = container.snapshot(w, h) ?: return
-            if (tab == tabs.selected) setTop(topColorOf(bmp))
+            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
             tab.thumbnail = bmp.asImageBitmap()
         } else {
             // just the colour at the top of the page (tints the status bar, like Safari): a tiny copy
             val bmp = container.snapshot(24, (24f * vh / vw).toInt().coerceAtLeast(8)) ?: return
-            if (tab == tabs.selected) setTop(topColorOf(bmp))
+            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
             bmp.recycle()
         }
     }
@@ -689,11 +701,18 @@ fun BrowserScreen(
         }
     }
 
+    val isPrivate = selected?.private == true
+    /** A private tab is in front and waits for its owner. */
+    val locked = isPrivate && app.privateLocked
+    fun unlock() { app.activity?.confirmOwner(tr("Karty prywatne")) { ok -> if (ok) { haptics.confirm(); app.privateLocked = false } } }
+    fun leavePrivate() { tabs.tabs.filter { !it.private }.maxByOrNull { it.lastActive }?.let { tabs.select(it) } ?: tabs.open(Urls.HOME) }
+
     // ---- back ----
     val canBack = tabs.hasBack(selected)
-    BackHandler(enabled = immersive || pressed != null || fileAsk != null || tabs.askOf(selected) != null || pageMenu || siteInfo || sendTab || reader != null || find != null || showTour || plusMenu || showDownloads || showSettings || showLibrary || showArchive || summary != null || search != null || showSwitcher || canBack) {
+    BackHandler(enabled = locked || immersive || pressed != null || fileAsk != null || tabs.askOf(selected) != null || pageMenu || siteInfo || sendTab || reader != null || find != null || showTour || plusMenu || showDownloads || showSettings || showLibrary || showArchive || summary != null || search != null || showSwitcher || canBack) {
         haptics.fall()
         when {
+            locked && !showSwitcher && !showSettings -> leavePrivate()
             selected?.fullscreen == true -> selected.session?.exitFullScreen()
             pressed != null -> pressed = null
             fileAsk != null -> { fileAsk = null; fileAnswer?.invoke(null); fileAnswer = null }
@@ -717,14 +736,27 @@ fun BrowserScreen(
         }
     }
 
-    val isPrivate = selected?.private == true
     LaunchedEffect(isPrivate) { app.setPrivateLook(isPrivate) }
     // a window a page opened empty (to fill it in itself) is a page, not the start screen
     val onStart = selected == null || (selected.url == Urls.HOME && selected.parentId == null)
 
+    // ---- the start screen's own things ----
+    var frequent by remember { mutableStateOf<List<Favorite>>(emptyList()) }
+    LaunchedEffect(onStart, isPrivate, prefs.showFrequent, app.favorites.items.size) {
+        if (!onStart || isPrivate || !prefs.showFrequent) return@LaunchedEffect
+        val liked = if (prefs.showFavorites) app.favorites.items.map { Urls.displayHost(it.url) }.toSet() else emptySet()
+        // two full rows at most, less when favourites need the room
+        frequent = app.sync.frequentSites(16).filter { Urls.displayHost(it.first) !in liked }.take(if (liked.size > 4) 4 else 8)
+            .map { (url, title) -> Favorite(url, title?.ifBlank { null } ?: Urls.displayHost(url)) }
+    }
+    var photo by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(prefs.backdrop, prefs.backdropPhoto) {
+        photo = if (prefs.backdrop == Backdrop.Photo) BackdropPhoto.load(context)?.asImageBitmap() else null
+    }
+
     // new tab -> forget the old page's colour until we sample the new one
     LaunchedEffect(selected?.id) {
-        pageTopColor = null
+        pageTopColor = null; pageFootDark = null
         // the second look is for pages slow to paint: the first may still see the previous one
         delay(600); capture(tabs.selected, thumbnail = false)
         delay(1800); capture(tabs.selected, thumbnail = false)
@@ -745,10 +777,14 @@ fun BrowserScreen(
     // dark or light system icons, to match what is behind them
     val view = LocalView.current
     // (the start screen and the tab switcher have their own backdrop, not the page's colour)
-    val darkSurface = if (onStart || showSwitcher) isPrivate || p.dark else statusColor.luminance() < 0.45f
+    val photoStart = onStart && prefs.backdrop == Backdrop.Photo && prefs.backdropPhoto > 0
+    val darkSurface = if (onStart || showSwitcher) isPrivate || p.dark || (photoStart && !showSwitcher) else statusColor.luminance() < 0.45f
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkSurface
+        // the three buttons (or the gesture line) lie on the page's bottom edge, not on its header
+        val darkFoot = if (onStart || showSwitcher) darkSurface else pageFootDark ?: (isPrivate || p.dark)
+        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkFoot
         // private tabs stay out of screenshots and the recents preview
         val secure = isPrivate && prefs.hidePrivate
         if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -848,6 +884,9 @@ fun BrowserScreen(
                     private = isPrivate,
                     favorites = if (prefs.showFavorites) app.favorites.items else emptyList(),
                     showGreeting = prefs.showGreeting,
+                    frequent = if (prefs.showFrequent) frequent else emptyList(),
+                    backdrop = prefs.backdrop,
+                    photo = photo,
                     onOpenFavorite = { fav ->
                         val t = tabs.selected
                         if (t != null) tabs.load(t, fav.url, typedByUser = true) else tabs.open(fav.url, typedByUser = true)
@@ -866,6 +905,8 @@ fun BrowserScreen(
                     .windowInsetsTopHeight(WindowInsets.statusBars)
                     .graphicsLayer { alpha = 1f - pe }
                     .background(statusColor)
+                    // a tap by the clock takes the page back to its top
+                    .combinedClickableNoRipple { selected?.session?.panZoomController?.scrollToTop(); haptics.tick() }
             )
         }
 
@@ -883,7 +924,10 @@ fun BrowserScreen(
             )
         }
 
-        if (immersive) return@Box
+        if (immersive) {
+            if (locked && !inPip) PrivateLock(onUnlock = { unlock() }, onLeave = { leavePrivate() })
+            return@Box
+        }
 
         PullToReloadIndicator(pull, pageHaze, Modifier.align(Alignment.TopCenter))
         PinchIndicator(pinch, pageHaze, Modifier.align(Alignment.Center))
@@ -919,6 +963,7 @@ fun BrowserScreen(
             onPullEnd = { onPullEnd() },
             onExpand = { setCollapsed(false) },
             onHide = { setCollapsed(true) },
+            onReload = { selected?.let { if (it.loading && it.progress < 100) it.session?.stop() else tabs.reload(it) } },
             pullUp = if (showSwitcher) 0f else pullLift(pullP.value),
             pullShrink = if (showSwitcher) 0f else ramp(pullP.value, 0f, 0.7f),
             // the search field stands in for the capsule while searching
@@ -1021,7 +1066,7 @@ fun BrowserScreen(
 
         // what the pop-up guard just stopped, with a way to let it through
         val blockedNow = app.popupGuard.blocked?.takeIf { it.tabId == selected?.id && !showSwitcher && search == null }
-        var shownBlocked by remember { mutableStateOf<app.frost.browser.engine.PopupGuard.Blocked?>(null) }
+        var shownBlocked by remember { mutableStateOf<PopupGuard.Blocked?>(null) }
         if (blockedNow != null) shownBlocked = blockedNow
         LaunchedEffect(blockedNow) {
             if (blockedNow != null) { kotlinx.coroutines.delay(7000); if (app.popupGuard.blocked === blockedNow) app.popupGuard.dismiss() }
@@ -1100,9 +1145,10 @@ fun BrowserScreen(
         Risen(current.takeIf { pageMenu }) { t ->
             fun go(block: () -> Unit): () -> Unit = { pageMenu = false; block() }
             PageMenuCard(
-                t, pageHaze, bookmarked, canSend = app.sync.account is AccountState.SignedIn && !t.private,
+                t, pageHaze, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = app.sync.account is AccountState.SignedIn && !t.private,
                 actions = PageMenuActions(
-                    reload = go { tabs.reload(t) }, forward = go { tabs.goForward(t) },
+                    dark = { PopupGuard.siteOf(t.url)?.let { site -> prefs.flipDark(site); app.pages.refreshLooks(); haptics.confirm() } },
+                    forward = go { tabs.goForward(t) },
                     share = go { shareText(context, t.url, t.title) },
                     find = go { find = "" }, reader = go { openReader(false) }, listen = go { openReader(true) },
                     summarize = go { summarize() }, translate = go { tabs.translate(t) },
@@ -1174,6 +1220,8 @@ fun BrowserScreen(
             }
         }
 
+        if (locked) PrivateLock(onUnlock = { unlock() }, onLeave = { leavePrivate() })
+
         AnimatedVisibility(
             visible = showSwitcher,
             // after a pull the preview already looks like the switcher, so it just takes over
@@ -1182,7 +1230,7 @@ fun BrowserScreen(
             exit = fadeOut(Motion.snappy(p)),
         ) {
             TabSwitcher(
-                allTabs = tabs.tabs,
+                allTabs = if (app.privateLocked) tabs.tabs.filter { !it.private } else tabs.tabs,
                 selected = selected,
                 archiveCount = tabs.archive.size,
                 onSelect = { tabs.select(it); showSwitcher = false },
@@ -1196,6 +1244,13 @@ fun BrowserScreen(
                 dropFromPx = if (switcherFromBar) switcherDrop else 0f,
             )
         }
+
+        AnimatedVisibility(
+            visible = showSwitcher && app.privateLocked && tabs.tabs.any { it.private },
+            enter = fadeIn(Motion.snappy(p)) + slideInVertically(Motion.bouncy(p)) { it / 2 },
+            exit = fadeOut(Motion.snappy(p)),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = p.aboveBar),
+        ) { ActionChip(pageHaze, tr("Karty prywatne są zablokowane"), tr("Odblokuj"), Icons.Rounded.LockOpen) { unlock() } }
 
         // over the switcher too: that is where most tabs are closed
         AnimatedVisibility(
@@ -1250,7 +1305,7 @@ fun BrowserScreen(
                 webSuggestions = prefs.searchSuggestions,
                 historySuggestions = { q -> if (prefs.historySuggestions) app.sync.historySuggestions(q) else emptyList() },
                 openTabs = { q, priv ->
-                    tabs.tabs.filter { it.private == priv && it != tab && it.url.startsWith("http") && (it.title.contains(q, true) || it.url.contains(q, true)) }
+                    tabs.tabs.filter { it.private == priv && !(priv && app.privateLocked) && it != tab && it.url.startsWith("http") && (it.title.contains(q, true) || it.url.contains(q, true)) }
                         .take(2).map { it.id to it.title.ifBlank { hostOrUrl(it.url) } }
                 },
                 onOpenTab = { id -> tabs.tabs.firstOrNull { it.id == id }?.let { pageEnter = PageEnter.Pop; tabs.select(it); showSwitcher = false } },
@@ -1259,6 +1314,7 @@ fun BrowserScreen(
                 actions = actions,
                 private = target.value.private || (!target.value.newTab && tab?.private == true),
                 barLabel = if (target.value.newTab) "" else barLabel(tab),
+                barUrl = if (target.value.newTab) null else tab?.url,
             )
         }
 
@@ -1314,6 +1370,13 @@ fun BrowserScreen(
     }
 }
 
+/** Is the page dark along its bottom edge (behind the system's buttons)? */
+private fun footDark(bmp: Bitmap): Boolean {
+    val y = (bmp.height - 2).coerceAtLeast(0)
+    val dark = (1..5).count { i -> Color(bmp.getPixel((bmp.width * i / 6).coerceIn(0, bmp.width - 1), y)).luminance() < 0.45f }
+    return dark >= 3
+}
+
 /** Average colour of the page's top rows – what the status bar should blend with. */
 private fun topColorOf(bmp: Bitmap): Color {
     var r = 0L; var g = 0L; var b = 0L; var n = 0
@@ -1329,4 +1392,23 @@ private fun topColorOf(bmp: Bitmap): Color {
     }
     if (n == 0) return Color.White
     return Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+}
+
+/** Stands in front of private tabs until the owner shows up. */
+@Composable
+private fun PrivateLock(onUnlock: () -> Unit, onLeave: () -> Unit) {
+    val p = palette().asDark()
+    LaunchedEffect(Unit) { onUnlock() }
+    Box(Modifier.fillMaxSize().background(Color(0xFF0D0B1E)).combinedClickableNoRipple { }, contentAlignment = Alignment.Center) {
+        Aurora(auroraColors(p, true), intensity = 0.8f)
+        Column(Modifier.padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(FrostIcons.Incognito, null, Modifier.size(48.dp), tint = Color.White)
+            Text(tr("Karty prywatne są zablokowane"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides p) {
+                PrimaryButton(tr("Odblokuj"), onUnlock)
+                Text(tr("Wróć do zwykłych kart"), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, modifier = Modifier.bouncyClick(onClick = onLeave).padding(12.dp))
+            }
+        }
+    }
 }

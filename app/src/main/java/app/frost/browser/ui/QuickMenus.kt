@@ -247,8 +247,8 @@ private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onCancel: () -> Uni
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(p.chip)
+            .clip(RoundedCornerShape(24.dp))
+            .background(p.card)
             .bouncyClick(0.97f, onLongClick = onRemove, onClick = onOpen)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -301,7 +301,7 @@ private fun RowButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 // ------------------------------------------------------------------ favourites on the start screen
 
-/** Round site icons in rows of four; tap opens, hold removes. */
+/** Rounded site icons in rows of four; tap opens, hold removes. */
 @Composable
 fun FavoritesGrid(items: List<Favorite>, ink: Color, onOpen: (Favorite) -> Unit, onRemove: (Favorite) -> Unit) {
     val p = palette()
@@ -320,13 +320,13 @@ fun FavoritesGrid(items: List<Favorite>, ink: Color, onOpen: (Favorite) -> Unit,
                     ) {
                         Box(
                             Modifier
-                                .size(52.dp)
-                                .floating(CircleShape, p, elevation = 6.dp)
-                                .clip(CircleShape)
+                                .size(56.dp)
+                                .floating(RoundedCornerShape(19.dp), p, elevation = 6.dp)
+                                .clip(RoundedCornerShape(19.dp))
                                 .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
                             contentAlignment = Alignment.Center,
                         ) {
-                            SiteIcon(f.url, 22f)
+                            SiteIcon(f.url, 23f)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(

@@ -1,16 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Frost mark: an ice crystal – hexagon ring with an icy, see-through face and a
-     dot at its heart. Sits well inside the 66dp adaptive-icon safe zone. -->
+<!-- Frost mark: a twig of rime shaped like an F, its layers see-through where they overlap, and a snowflake next to it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- icy face -->
-    <path android:fillColor="#38FFFFFF"
-        android:pathData="M54,35 L70.45,44.5 L70.45,63.5 L54,73 L37.55,63.5 L37.55,44.5 Z" />
-    <!-- ring -->
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineJoin="round"
-        android:pathData="M54,35 L70.45,44.5 L70.45,63.5 L54,73 L37.55,63.5 L37.55,44.5 Z" />
-    <!-- heart -->
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M54,49 A5,5 0 1 1 54,59 A5,5 0 1 1 54,49 Z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">
+        <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.45" android:strokeWidth="14" android:strokeLineCap="round" android:pathData="M43.5,45 V75" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.95" android:strokeWidth="14" android:strokeLineCap="round" android:pathData="M43.5,45 L65.5,32.3" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.7" android:strokeWidth="14" android:strokeLineCap="round" android:pathData="M43.5,64 L58.5,55.3" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M66,64.9 a6.6,6.6 0 1 1 0,13.2 a6.6,6.6 0 1 1 0,-13.2 Z" />
+    </group>
 </vector>

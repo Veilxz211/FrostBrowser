@@ -39,7 +39,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
@@ -85,13 +85,13 @@ import org.mozilla.geckoview.StorageController
 // ------------------------------------------------------------------ small helpers
 
 fun copyText(context: Context, text: String, done: String = tr("Skopiowano link")) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("link", text))
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("link", Urls.shared(text)))
     // Android 13+ shows its own clipboard confirmation
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, done, Toast.LENGTH_SHORT).show()
 }
 
 fun shareText(context: Context, text: String, subject: String = "") {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Urls.shared(text))
     if (subject.isNotBlank()) send.putExtra(Intent.EXTRA_SUBJECT, subject)
     runCatching { context.startActivity(Intent.createChooser(send, null)) }
 }
@@ -117,13 +117,13 @@ fun pinToHomeScreen(context: Context, app: BrowserApp, tab: Tab): Boolean {
 // ------------------------------------------------------------------ tools for the open page
 
 class PageMenuActions(
-    val reload: () -> Unit, val forward: () -> Unit, val share: () -> Unit, val find: () -> Unit,
+    val forward: () -> Unit, val share: () -> Unit, val find: () -> Unit,
     val reader: () -> Unit, val listen: () -> Unit, val summarize: () -> Unit, val translate: () -> Unit, val bookmark: () -> Unit,
-    val desktop: () -> Unit, val print: () -> Unit, val homeScreen: () -> Unit, val send: () -> Unit, val site: () -> Unit,
+    val dark: () -> Unit, val desktop: () -> Unit, val print: () -> Unit, val homeScreen: () -> Unit, val send: () -> Unit, val site: () -> Unit,
 )
 
 @Composable
-fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, canSend: Boolean, actions: PageMenuActions, onDismiss: () -> Unit) {
+fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, dark: Boolean, canSend: Boolean, actions: PageMenuActions, onDismiss: () -> Unit) {
     FloatingCard(haze, onDismiss) {
         SiteHeader(tab.url, tab.title.ifBlank { hostOrUrl(tab.url) }, hostOrUrl(tab.url)) {
             RoundGlassButton(haze, if (tab.secure) Icons.Rounded.Lock else Icons.Rounded.Warning, size = 40.dp) { actions.site() }
@@ -137,9 +137,9 @@ fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, canSend: Boolea
                 QuickAction(Icons.Rounded.AutoAwesome, tr("Streść"), highlight = true, onClick = actions.summarize),
                 QuickAction(if (bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, tr("Zakładka"), active = bookmarked, onClick = actions.bookmark),
                 QuickAction(Icons.Rounded.Translate, if (tab.translated) tr("Oryginał") else tr("Przetłumacz"), active = tab.translated, enabled = tab.translated || tab.translateFrom != null, onClick = actions.translate),
-                QuickAction(Icons.AutoMirrored.Rounded.VolumeUp, tr("Na głos"), onClick = actions.listen),
+                QuickAction(Icons.AutoMirrored.Rounded.VolumeUp, tr("Na głos"), onClick = actions.listen).takeIf { !canSend }, // three full rows; the reader has its own play button
+                QuickAction(Icons.Rounded.DarkMode, tr("Ciemna strona"), active = dark, onClick = actions.dark),
                 QuickAction(Icons.Rounded.Computer, tr("Na komputer"), active = tab.desktop, onClick = actions.desktop),
-                QuickAction(Icons.Rounded.Refresh, tr("Odśwież"), onClick = actions.reload).takeIf { !canSend }, // three full rows; pulling the page down reloads too
                 QuickAction(Icons.AutoMirrored.Rounded.ArrowForward, tr("Dalej"), enabled = tab.canGoForward, onClick = actions.forward),
                 QuickAction(Icons.Rounded.Print, tr("Drukuj, PDF"), onClick = actions.print),
                 QuickAction(Icons.AutoMirrored.Rounded.AddToHomeScreen, tr("Na pulpit"), enabled = !tab.private, onClick = actions.homeScreen),

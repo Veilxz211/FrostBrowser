@@ -70,7 +70,50 @@ object Urls {
     }
 
     /** Turns whatever the user typed into a URL to load. */
-    fun fromInput(input: String): String = if (input.isBlank()) HOME else addressOf(input) ?: searchUrl(input.trim())
+    fun fromInput(input: String): String =
+        if (input.isBlank()) HOME else shortcutOf(input.trim()) ?: addressOf(input) ?: searchUrl(input.trim())
+
+    /** "!yt cats" searches YouTube straight away. */
+    val shortcuts = linkedMapOf(
+        "yt" to ("YouTube" to "https://www.youtube.com/results?search_query="),
+        "w" to ("Wikipedia" to "https://%s.wikipedia.org/w/index.php?search="),
+        "m" to ("Google Maps" to "https://www.google.com/maps/search/"),
+        "i" to ("Google Images" to "https://www.google.com/search?udm=2&q="),
+        "t" to ("Google Translate" to "https://translate.google.com/?sl=auto&op=translate&tl=%s&text="),
+        "gh" to ("GitHub" to "https://github.com/search?q="),
+        "r" to ("Reddit" to "https://www.reddit.com/search/?q="),
+        "a" to ("Allegro" to "https://allegro.pl/listing?string="),
+        "s" to ("Spotify" to "https://open.spotify.com/search/"),
+    )
+
+    private fun shortcutOf(text: String): String? {
+        val m = Regex("^!(\\w{1,2})\\s+(.+)$").find(text) ?: return null
+        val base = shortcuts[m.groupValues[1].lowercase()]?.second ?: return null
+        // "+" means a space only after "?"
+        return base.replace("%s", I18n.language.code) + URLEncoder.encode(m.groupValues[2], "UTF-8").replace("+", "%20")
+    }
+
+    /** Parameters added only to follow people from site to site. */
+    val trackingParams = arrayOf(
+        "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "twclid", "ttclid", "yclid", "igshid", "igsh", "mc_eid", "mc_cid",
+        "oly_enc_id", "oly_anon_id", "_openstat", "vero_id", "wickedid", "__s", "_hsenc", "_hsmi", "__hssc", "__hstc", "__hsfp", "hsCtaTracking", "mkt_tok",
+        "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "srsltid",
+    )
+
+    /** Set from settings: whether links leave Frost without their tracking tails. */
+    @Volatile var cleanShared = true
+    fun shared(text: String) = if (cleanShared) clean(text) else text
+
+    /** The address without [trackingParams]; everything else stays exactly as it was. */
+    fun clean(url: String): String {
+        val q = url.indexOf('?')
+        if (q < 0 || !url.startsWith("http")) return url
+        val end = url.indexOf('#', q).let { if (it < 0) url.length else it }
+        val parts = url.substring(q + 1, end).split('&')
+        val kept = parts.filter { it.substringBefore('=') !in trackingParams }
+        if (kept.size == parts.size) return url
+        return url.substring(0, q) + (if (kept.isEmpty()) "" else "?" + kept.joinToString("&")) + url.substring(end)
+    }
 
     fun searchUrl(q: String) = engine.url(q)
 

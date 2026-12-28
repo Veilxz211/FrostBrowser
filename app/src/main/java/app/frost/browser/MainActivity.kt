@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (app.prefs.lockPrivate && !pip.value && !isChangingConfigurations && app.tabs.tabs.any { it.private }) app.privateLocked = true
         // the floating window was closed: that means stop, not "play on in secret"
         if (pip.value && !isChangingConfigurations) app.media.pause()
     }
@@ -106,6 +107,45 @@ class MainActivity : ComponentActivity() {
         pip.value = isInPictureInPictureMode
         // left while already stopped: the window was closed, not opened back up
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) app.media.pause()
+    }
+
+    // ---- is it really the owner? ----
+
+    private var ownerAnswer: ((Boolean) -> Unit)? = null
+    private val ownerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val a = ownerAnswer
+        ownerAnswer = null
+        a?.invoke(res.resultCode == RESULT_OK)
+    }
+
+    /** Asks for a fingerprint, a face or the phone's own code. */
+    fun confirmOwner(title: String, answer: (Boolean) -> Unit) {
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        if (keyguard?.isDeviceSecure != true) {
+            android.widget.Toast.makeText(this, tr("Najpierw ustaw blokadę ekranu w telefonie"), android.widget.Toast.LENGTH_LONG).show()
+            // no lock on the phone any more: nothing to check against, so don't shut the owner out
+            answer(app.prefs.lockPrivate)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.hardware.biometrics.BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setAllowedAuthenticators(
+                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                )
+                .build()
+                .authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) = answer(true)
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) = answer(false)
+                })
+        } else {
+            @Suppress("DEPRECATION")
+            val ask = keyguard.createConfirmDeviceCredentialIntent(title, null)
+            if (ask == null) { answer(true); return }
+            ownerAnswer = answer
+            ownerLauncher.launch(ask)
+        }
     }
 
     // ---- dialogs the engine starts itself (security keys, passkeys) ----

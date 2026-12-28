@@ -11,7 +11,7 @@
   <a href="https://github.com/sponsors/Veilxz211"><img alt="Sponsor" src="https://img.shields.io/badge/%E2%9D%A4-leave%20a%20tip-DB61A2"></a>
 </p>
 
-**Frost** is a free Android browser built around one bar at the bottom of the screen and a handful of gestures. The bar, the tabs and the menus are made of frosted glass, and almost every action has its own haptic feedback.
+**Frost** is a free Android browser built around one bar at the bottom of the screen and a handful of gestures. The bar, the tabs and the menus lie softly blurred over the page, and almost every action has its own haptic feedback.
 
 Frost is its own app, not a version of Firefox. Under the hood it renders pages with **Gecko**, Mozilla's open-source engine, so you get strict tracking protection and an alternative to Chromium. You don't need a Firefox account or any other account.
 
@@ -55,7 +55,14 @@ It's still young and not fully polished. Some things will be rough around the ed
 
 **And also**
 - Hold a link or an image to open it in a new, background or private tab, copy, share or save it
-- Three bar sizes and three strengths of glass
+- Dark pages: sites without a dark look get one, with a switch per site
+- Presses "reject" in common cookie pop-ups for you
+- Strips trackers' tails (fbclid, utm…) from links, also when you copy or share them
+- Private tabs behind your fingerprint, if you want
+- Search shortcuts (`!yt`, `!w`, `!m`…) and sums straight in the bar
+- Start screen with favourites, the sites you visit most and your own photo
+- Reload and stop in the bar; tap by the clock to go back to the top of the page
+- Settings with their own search, three bar sizes and three strengths of blur
 - Strict Enhanced Tracking Protection (Gecko)
 - Top bar that takes its colour from the page
 - Favourites on the start screen, history and saved passwords (all on the device)
@@ -130,7 +137,7 @@ Frost is an independent project. It is not made by or affiliated with Mozilla or
 <details>
 <summary><b>Po polsku</b></summary>
 
-**Frost** to darmowa przeglądarka na Androida z jednym paskiem na dole ekranu i gestami zamiast przycisków. Ma „mrożone szkło” i dużo haptyki. To osobna aplikacja, a nie odmiana Firefoksa. Strony wyświetla otwarty silnik **Gecko** od Mozilli, dzięki czemu ma ścisłą ochronę przed śledzeniem. Nie potrzebuje konta Firefox ani żadnego innego. Bez reklam, wszystko zostaje w telefonie.
+**Frost** to darmowa przeglądarka na Androida z jednym paskiem na dole ekranu i gestami zamiast przycisków. Ma miękkie rozmycie i dużo haptyki. To osobna aplikacja, a nie odmiana Firefoksa. Strony wyświetla otwarty silnik **Gecko** od Mozilli, dzięki czemu ma ścisłą ochronę przed śledzeniem. Nie potrzebuje konta Firefox ani żadnego innego. Bez reklam, wszystko zostaje w telefonie.
 
 **Dlaczego Frost?** Uwielbiałem Arc Search. Kiedy ogłoszono, że znika, nie chciałem rezygnować z tego, jak się go używało: jeden pasek, szybkie gesty, nic nie przeszkadza. Postanowiłem więc zrobić własną przeglądarkę i tak powstał Frost. Nie jest jeszcze w pełni dopracowany, ale z pomocą społeczności chcę go dalej rozwijać, wydanie po wydaniu. Jeśli podoba Ci się ten kierunek, [napiwek na GitHub Sponsors](https://github.com/sponsors/Veilxz211) ❤ pozwoli mi poświęcić mu więcej czasu. Tak samo pomagają [zgłoszenia błędów i pomysły](https://github.com/Veilxz211/FrostBrowser/issues/new/choose).
 
@@ -140,6 +147,8 @@ Frost is an independent project. It is not made by or affiliated with Mozilla or
 - Ściśnij stronę: streszczenie przez AI (własny klucz: Claude, Groq, OpenRouter, Gemini lub dowolne API zgodne z OpenAI).
 - Karty prywatne w drugiej talii (przeciągnij w dół w przełączniku).
 - Pobieranie w przycisku „+” z pierścieniem postępu.
+- Ciemne strony, odrzucanie ciasteczek, linki bez śledzenia, karty prywatne na odcisk palca.
+- Skróty wyszukiwania (`!yt`, `!w`, `!m`…) i kalkulator w pasku.
 - Interfejs w 9 językach, interaktywny samouczek.
 
 Frosta zrobiłem z pomocą [Claude Code](https://claude.com/claude-code), asystenta programowania AI od Anthropic. Pomysł, wygląd i gesty są moje, każdą wersję testowałem na telefonie, a kod napisał Claude Code.

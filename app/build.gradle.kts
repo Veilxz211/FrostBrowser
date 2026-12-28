@@ -17,8 +17,8 @@ android {
         applicationId = "app.frost.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.14.0"
+        versionCode = 16
+        versionName = "0.15.0"
         // -Pfrost.idSuffix=.preview builds a copy that installs next to the real Frost (own tabs and settings)
         providers.gradleProperty("frost.idSuffix").orNull.let { suffix ->
             if (suffix != null) applicationIdSuffix = suffix
@@ -127,7 +127,6 @@ dependencies {
     // Frosted glass: backdrop blur (Android 12+), refraction and light on the edges (13+)
     implementation("dev.chrisbanes.haze:haze-android:2.3.0")
     implementation("dev.chrisbanes.haze:haze-blur-android:2.3.0")
-    implementation("dev.chrisbanes.haze:haze-glass-android:2.3.0")
 
     // Firefox Account + Sync (history, bookmarks, tabs) – shared with Zen/Firefox on the PC.
     // Versions match GeckoView 161.

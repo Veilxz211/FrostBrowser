@@ -137,7 +137,7 @@ fun ActionTiles(actions: List<QuickAction>) {
                                     else -> SolidColor(p.chip)
                                 }
                             )
-                            .border(0.7.dp, p.hairline, RoundedCornerShape(20.dp))
+                            .border(0.7.dp, p.outline, RoundedCornerShape(20.dp))
                             .bouncyClick(0.88f) { if (a.enabled) { haptics.tap(); a.onClick() } else haptics.error() }
                             .padding(horizontal = 4.dp),
                         verticalArrangement = Arrangement.Center,
@@ -226,14 +226,14 @@ fun FindBar(
     val haptics = LocalHaptics.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val shape = RoundedCornerShape(25.dp)
+    val shape = CircleShape
     Row(
         modifier
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding()
             .padding(start = BAR_SIDE, end = BAR_SIDE, bottom = BAR_BOTTOM)
-            .height(50.dp)
+            .height(maxOf(p.bar, 50.dp))
             .floating(shape, p)
             .glass(haze, shape, p, strong = true)
             .combinedClickableNoRipple { }

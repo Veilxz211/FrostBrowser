@@ -296,6 +296,16 @@ class SyncService(private val context: Context) {
         runCatching { history.getSuggestions(query, limit).map { it.url to it.title } }.getOrDefault(emptyList())
     }
 
+    /** The pages visited most, one per site; search results are not a place people return to. */
+    suspend fun frequentSites(limit: Int = 8): List<Pair<String, String?>> = withContext(Dispatchers.IO) {
+        runCatching {
+            history.getTopFrecentSites(40, mozilla.components.concept.storage.FrecencyThresholdOption.SKIP_ONE_TIME_PAGES)
+                .filter { it.url.startsWith("http") && app.frost.browser.util.Urls.searchQuery(it.url) == null }
+                .distinctBy { app.frost.browser.util.Urls.displayHost(it.url) }
+                .take(limit).map { it.url to it.title }
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun clearHistory() = withContext(Dispatchers.IO) { runCatching { history.deleteEverything() } }
 
     // ---- bookmarks ----

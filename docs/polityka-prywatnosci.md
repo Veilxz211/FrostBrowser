@@ -12,6 +12,7 @@ Te dane zostają w pamięci Twojego telefonu i nie są nigdzie wysyłane przez F
 - polubione strony i lista pobranych plików,
 - hasła, które zgodzisz się zapisać; są szyfrowane kluczem z systemowego magazynu kluczy Androida,
 - ustawienia, w tym klucze API do streszczeń AI, jeśli je wpiszesz,
+- zdjęcie na tło ekranu głównego, jeśli je wybierzesz (Frost trzyma pomniejszoną kopię),
 - ciasteczka i dane stron, tak jak w każdej przeglądarce.
 
 Wszystkie te dane możesz usunąć w Ustawieniach (Prywatność i bezpieczeństwo) albo odinstalowując aplikację. Karty prywatne nie zapisują historii ani ciasteczek po zamknięciu.
@@ -35,6 +36,7 @@ Wszystkie te dane możesz usunąć w Ustawieniach (Prywatność i bezpieczeństw
 - **Aparat, mikrofon, lokalizacja** – tylko gdy strona o to poprosi (np. rozmowa wideo, mapa), a Ty pozwolisz tej stronie. Obraz, dźwięk i położenie dostaje strona, nie Frost. Zgodę cofniesz w narzędziach strony.
 - **Powiadomienia** – pobieranie, odtwarzanie w tle i strony, którym pozwolisz je wysyłać.
 - **Praca w tle** – żeby muzyka i pobieranie nie przerywały się po wyjściu z aplikacji.
+- **Odcisk palca lub blokada ekranu** – tylko gdy włączysz blokadę kart prywatnych. Sprawdza je Android; Frost dostaje jedynie odpowiedź „tak” lub „nie”.
 - Frost nie ma dostępu do kontaktów.
 
 ## Dzieci
