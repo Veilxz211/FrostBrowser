@@ -1,0 +1,4 @@
+<resources>
+    <!-- behind the icon while the app starts, and until its first frame -->
+    <color name="window">#FFFFFF</color>
+</resources>
