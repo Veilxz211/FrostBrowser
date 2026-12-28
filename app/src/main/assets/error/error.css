@@ -4,11 +4,13 @@
 body {
   margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
   color: var(--ink); font: 16px/1.5 system-ui, sans-serif; text-align: center;
-  background: radial-gradient(60% 40% at 20% 15%, #7dd3fc55, transparent), radial-gradient(70% 45% at 85% 80%, #2f6bff44, transparent), var(--bg);
+  background: radial-gradient(60% 40% at 20% 15%, #7dd3fc55, transparent), radial-gradient(70% 34% at 85% 62%, #2f6bff44, transparent), var(--bg);
 }
 main { max-width: 26rem; }
-svg { width: 84px; fill: #2f6bff26; stroke: var(--blue); stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; }
-.crack { fill: none; stroke-width: 3.5; }
+svg { width: 92px; fill: none; stroke: var(--blue); stroke-width: 14; stroke-linecap: round; }
+svg circle { fill: var(--blue); stroke: none; }
+.stem { stroke-opacity: .45; }
+.low { stroke-opacity: .7; }
 h1 { font-size: 1.6rem; line-height: 1.2; margin: 20px 0 8px; }
 p { margin: 0 0 8px; color: var(--soft); }
 #host { font-size: .85rem; overflow-wrap: anywhere; }

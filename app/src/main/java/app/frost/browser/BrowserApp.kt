@@ -168,7 +168,7 @@ class BrowserApp : Application() {
     private fun etpLevel(t: Tracking) =
         if (t == Tracking.Strict) ContentBlocking.EtpLevel.STRICT else ContentBlocking.EtpLevel.DEFAULT
 
-    private fun colorScheme(t: ThemeMode) = when (t) {
+    private fun colorScheme(t: ThemeMode) = if (prefs.darkPages) GeckoRuntimeSettings.COLOR_SCHEME_DARK else when (t) {
         ThemeMode.System -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
         ThemeMode.Light -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
         ThemeMode.Dark -> GeckoRuntimeSettings.COLOR_SCHEME_DARK

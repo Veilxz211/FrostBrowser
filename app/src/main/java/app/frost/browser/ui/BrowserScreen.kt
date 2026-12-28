@@ -226,6 +226,7 @@ fun BrowserScreen(
             val w = 420
             val h = (vh * (w / vw.toFloat())).toInt().coerceAtLeast(1)
             val bmp = container.snapshot(w, h) ?: return
+            if (blank(bmp)) { bmp.recycle(); return }
             if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
             tab.thumbnail = bmp.asImageBitmap()
         } else {
@@ -1375,9 +1376,9 @@ fun BrowserScreen(
 
 /** Not a single painted pixel. */
 private fun blank(bmp: Bitmap): Boolean {
-    val px = IntArray(bmp.width * bmp.height)
-    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-    return px.all { it and 0xFFFFFF == 0 }
+    val stepX = maxOf(1, bmp.width / 24); val stepY = maxOf(1, bmp.height / 60)
+    for (y in 0 until bmp.height step stepY) for (x in 0 until bmp.width step stepX) if (bmp.getPixel(x, y) and 0xFFFFFF != 0) return false
+    return true
 }
 
 /** Is the page dark along its bottom edge (behind the system's buttons)? */

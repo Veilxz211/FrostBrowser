@@ -110,32 +110,6 @@
   };
 
   let port = null;
-  // ---- a dark look for pages that have none ----
-  const DARK = `html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}
-img,picture,video,canvas,iframe,embed,object,svg image,[style*="background-image"],[style*="url("]{filter:invert(1) hue-rotate(180deg) contrast(1.1)!important}
-picture img,[style*="background-image"] img,[style*="url("] img{filter:none!important}
-:fullscreen,:fullscreen *{filter:none!important}`;
-  let wantDark = false, darkStyle = null;
-  // what the reader sees behind the text: the first colour that is not see-through
-  const isLight = () => {
-    for (const el of [document.body, document.documentElement]) {
-      if (!el) continue;
-      const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
-      if (!m || (m.length > 3 && +m[3] < 0.5)) continue;
-      return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) > 140;
-    }
-    // nothing painted: the browser's own canvas, white unless the page says it can be dark
-    return !/dark/.test(getComputedStyle(document.documentElement).colorScheme);
-  };
-  const applyDark = () => {
-    if (!document.documentElement) return;
-    if (darkStyle) { darkStyle.remove(); darkStyle = null; }
-    if (!wantDark || !isLight()) return;
-    darkStyle = document.createElement("style");
-    darkStyle.textContent = DARK;
-    document.documentElement.appendChild(darkStyle);
-  };
-
   // ---- cookie notices: press their own "reject" button ----
   const REJECT = [
     "#onetrust-reject-all-handler", ".ot-pc-refuse-all-handler", "#CybotCookiebotDialogBodyButtonDecline",
@@ -178,7 +152,7 @@ picture img,[style*="background-image"] img,[style*="url("] img{filter:none!impo
       port.onMessage.addListener((m) => {
         if (m && m.cmd === "look") {
           refuse = !!m.refuse;
-          if (wantDark !== !!m.dark || (m.dark && !darkStyle)) { wantDark = !!m.dark; applyDark(); }
+          frostDark.set(!!m.dark);
           if (document.readyState !== "loading") watchCookies();
           return;
         }
@@ -193,7 +167,5 @@ picture img,[style*="background-image"] img,[style*="url("] img{filter:none!impo
   window.addEventListener("pageshow", connect);
   // straight away, so a page is dark before it is painted; what needs the finished page waits for it
   connect();
-  document.addEventListener("DOMContentLoaded", () => { tellIcon(); if (wantDark) applyDark(); watchCookies(); }, { once: true });
-  // styles that came late may have made the page dark by themselves
-  window.addEventListener("load", () => { if (wantDark) applyDark(); }, { once: true });
+  document.addEventListener("DOMContentLoaded", () => { tellIcon(); watchCookies(); }, { once: true });
 })();

@@ -43,6 +43,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -166,8 +173,9 @@ fun SettingsSheet(haze: HazeState, app: BrowserApp, onSignIn: () -> Unit, onDism
             Column(
                 Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .fadeUnderClock()
                     .verticalScroll(rememberScrollState())
+                    .statusBarsPadding()
                     .imePadding()
                     .navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
@@ -253,7 +261,7 @@ private fun Hall(app: BrowserApp, query: String, onQuery: (String) -> Unit, onOp
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QuickSwitch(Icons.Rounded.GppGood, tr("Blokuj reklamy"), prefs.blockAds, Modifier.weight(1f)) { prefs.blockAds = it; app.adBlock.apply() }
-            QuickSwitch(Icons.Rounded.DarkMode, tr("Ciemne strony"), prefs.darkPages, Modifier.weight(1f)) { prefs.darkPages = it; app.pages.refreshLooks() }
+            QuickSwitch(Icons.Rounded.DarkMode, tr("Ciemne strony"), prefs.darkPages, Modifier.weight(1f)) { prefs.darkPages = it; app.applyEngineSettings(); app.pages.refreshLooks() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QuickSwitch(Icons.Rounded.Cookie, tr("Odrzucaj ciasteczka"), prefs.refuseCookies, Modifier.weight(1f)) { prefs.refuseCookies = it; app.pages.refreshLooks() }
@@ -379,7 +387,7 @@ private fun LookRoom(app: BrowserApp) {
         Label(tr("Motyw"))
         Segmented(ThemeMode.entries, prefs.theme, { tr(it.label) }) { prefs.theme = it; haptics.tick(); app.applyEngineSettings() }
         Gap()
-        Toggle(tr("Ciemne strony"), tr("Jasne strony też będą ciemne. Pojedynczą stronę przełączysz w narzędziach strony."), prefs.darkPages) { prefs.darkPages = it; app.pages.refreshLooks() }
+        Toggle(tr("Ciemne strony"), tr("Jasne strony też będą ciemne. Pojedynczą stronę przełączysz w narzędziach strony."), prefs.darkPages) { prefs.darkPages = it; app.applyEngineSettings(); app.pages.refreshLooks() }
     }
     Card {
         Label(tr("Kolor"))
@@ -991,6 +999,21 @@ private fun ConfirmButton(text: String, onConfirm: () -> Unit) {
         Text(
             when { done -> tr("Gotowe ✓"); armed -> tr("Stuknij jeszcze raz, aby potwierdzić"); else -> text },
             color = if (armed) Color.White else p.danger, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** Rows scroll up behind the clock and melt away there instead of being cut off. */
+@Composable
+private fun Modifier.fadeUnderClock(): Modifier {
+    val top = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    if (top <= 0f) return this
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black, endY = top),
+            size = Size(size.width, top),
+            blendMode = BlendMode.DstIn,
         )
     }
 }
