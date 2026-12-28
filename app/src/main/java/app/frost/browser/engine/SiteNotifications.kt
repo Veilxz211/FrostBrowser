@@ -18,7 +18,13 @@ class SiteNotifications(private val context: Context, private val icons: SiteIco
 
     private fun key(n: WebNotification) = (n.source ?: "") + "|" + n.tag
 
-    override fun onShowNotification(notification: WebNotification) {
+    // service workers call from their own thread
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    override fun onShowNotification(notification: WebNotification) { main.post { show(notification) } }
+
+    @androidx.annotation.UiThread
+    private fun show(notification: WebNotification) {
         Channels.create(context)
         val key = key(notification)
         shown[key] = notification
@@ -41,9 +47,11 @@ class SiteNotifications(private val context: Context, private val icons: SiteIco
     }
 
     override fun onCloseNotification(notification: WebNotification) {
-        val key = key(notification)
-        shown.remove(key)
-        nm.cancel(key, SITE_ID)
+        main.post {
+            val key = key(notification)
+            shown.remove(key)
+            nm.cancel(key, SITE_ID)
+        }
     }
 
     /** Tapped: the page decides what to do (usually focuses or opens its tab). False = no longer known. */

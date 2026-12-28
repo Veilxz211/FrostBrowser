@@ -64,7 +64,10 @@ class PageHelper {
         val blocks = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
             arr.optJSONObject(i)?.let { Block(it.optString("t"), it.optString("x")) }
         }
-        return Article(m.optString("title"), m.optString("byline"), m.optString("lang"), blocks, m.optString("text"))
+        // "Headline – Portal" and then the headline again: keep just the headline, once
+        val title = m.optString("title")
+        val head = blocks.firstOrNull()?.takeIf { it.tag == "h1" && title.contains(it.text, ignoreCase = true) }
+        return Article(head?.text ?: title, m.optString("byline"), m.optString("lang"), if (head != null) blocks.drop(1) else blocks, m.optString("text"))
     }
 
     companion object { const val NATIVE_APP = "frostPage" }

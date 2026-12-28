@@ -17,7 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
@@ -39,7 +39,7 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VideoCall
@@ -141,9 +141,9 @@ fun PageMenuCard(tab: Tab, haze: HazeState, bookmarked: Boolean, canSend: Boolea
                 QuickAction(Icons.Rounded.Refresh, tr("Odśwież"), onClick = actions.reload),
                 QuickAction(Icons.AutoMirrored.Rounded.ArrowForward, tr("Dalej"), enabled = tab.canGoForward, onClick = actions.forward),
                 QuickAction(Icons.Rounded.Print, tr("Drukuj, PDF"), onClick = actions.print),
-                QuickAction(Icons.Rounded.AddToHomeScreen, tr("Na pulpit"), enabled = !tab.private, onClick = actions.homeScreen),
+                QuickAction(Icons.AutoMirrored.Rounded.AddToHomeScreen, tr("Na pulpit"), enabled = !tab.private, onClick = actions.homeScreen),
                 QuickAction(Icons.Rounded.ContentCopy, tr("Kopiuj link"), onClick = actions.copy),
-                QuickAction(Icons.Rounded.Send, tr("Wyślij do Zen"), onClick = actions.send).takeIf { canSend },
+                QuickAction(Icons.AutoMirrored.Rounded.Send, tr("Wyślij do Zen"), onClick = actions.send).takeIf { canSend },
             )
         )
     }
