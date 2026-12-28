@@ -4,10 +4,12 @@ Frost ma dwie wersje budowane z tego samego kodu:
 
 | Wersja | Polecenie | Do czego |
 |---|---|---|
-| **personal** | `.\gradlew.bat assemblePersonalDebug` | Tylko dla Ciebie. Synchronizacja z Zen przez konto Firefox (używa identyfikatora Firefoksa na Androida, **nigdy jej nie publikuj**). |
+| **personal** | `.\gradlew.bat assemblePersonalRelease` | Tylko dla Ciebie. Synchronizacja z Zen przez konto Firefox (używa identyfikatora Firefoksa na Androida, **nigdy jej nie publikuj**). |
 | **play** | `.\gradlew.bat bundlePlayRelease` | Do Google Play / F-Droid. Bez konta Firefox; zakładki, historia i hasła są zapisywane tylko w telefonie. |
 
 Obie mają ten sam identyfikator aplikacji (`app.frost.browser`), więc na jednym telefonie może być naraz tylko jedna z nich.
+
+Chcesz wypróbować nową wersję obok obecnej? Dodaj `-Pfrost.idSuffix=.preview`: powstanie osobna aplikacja „Frost β” z własnymi kartami i ustawieniami, a dotychczasowy Frost zostanie nietknięty.
 
 Przed każdym poleceniem ustaw Javę:
 

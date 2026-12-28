@@ -77,8 +77,7 @@ class Downloads(private val context: Context, private val runtime: () -> org.moz
         val request = runCatching {
             org.mozilla.geckoview.WebRequest.Builder(url).apply { if (referrer != null) referrer(referrer) }.build()
         }.getOrNull() ?: run { toast(tr("Tego nie da się pobrać")); return }
-        val flags = org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE or
-            if (private) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else 0
+        val flags = if (private) org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_PRIVATE else org.mozilla.geckoview.GeckoWebExecutor.FETCH_FLAGS_NONE
         org.mozilla.geckoview.GeckoWebExecutor(runtime()).fetch(request, flags).accept(
             { r -> if (r != null && r.statusCode in 200..299) start(r, private) else toast(tr("Nie udało się pobrać: %s", URLUtil.guessFileName(url, null, null))) },
             { toast(tr("Nie udało się pobrać: %s", URLUtil.guessFileName(url, null, null))) },

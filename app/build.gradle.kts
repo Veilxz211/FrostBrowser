@@ -20,7 +20,10 @@ android {
         versionCode = 15
         versionName = "0.14.0"
         // -Pfrost.idSuffix=.preview builds a copy that installs next to the real Frost (own tabs and settings)
-        providers.gradleProperty("frost.idSuffix").orNull?.let { applicationIdSuffix = it }
+        providers.gradleProperty("frost.idSuffix").orNull.let { suffix ->
+            if (suffix != null) applicationIdSuffix = suffix
+            manifestPlaceholders["label"] = if (suffix != null) "Frost β" else "Frost"
+        }
         ndk { abiFilters += listOf("arm64-v8a") }
 
         // Links shown in Settings -> "O Froście". Set them in gradle.properties
