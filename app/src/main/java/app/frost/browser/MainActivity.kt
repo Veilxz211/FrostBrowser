@@ -101,9 +101,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        // while it closes the activity is already stopped; onStop above needs to know it came from the window
-        if (isInPictureInPictureMode || lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) pip.value = isInPictureInPictureMode
-        else window.decorView.post { pip.value = false }
+        pip.value = isInPictureInPictureMode
+        // left while already stopped: the window was closed, not opened back up
+        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) app.media.pause()
     }
 
     // ---- dialogs the engine starts itself (security keys, passkeys) ----

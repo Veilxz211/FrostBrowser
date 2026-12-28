@@ -689,12 +689,13 @@ fun BrowserScreen(
 
     // ---- back ----
     val canBack = tabs.hasBack(selected)
-    BackHandler(enabled = immersive || pressed != null || fileAsk != null || pageMenu || siteInfo || sendTab || reader != null || find != null || showTour || plusMenu || showDownloads || showSettings || showLibrary || showArchive || summary != null || search != null || showSwitcher || canBack) {
+    BackHandler(enabled = immersive || pressed != null || fileAsk != null || tabs.askOf(selected) != null || pageMenu || siteInfo || sendTab || reader != null || find != null || showTour || plusMenu || showDownloads || showSettings || showLibrary || showArchive || summary != null || search != null || showSwitcher || canBack) {
         haptics.fall()
         when {
             selected?.fullscreen == true -> selected.session?.exitFullScreen()
             pressed != null -> pressed = null
             fileAsk != null -> { fileAsk = null; fileAnswer?.invoke(null); fileAnswer = null }
+            tabs.askOf(selected) != null -> tabs.askOf(selected)?.let { tabs.answerAsk(it, false) }
             sendTab -> sendTab = false
             siteInfo -> siteInfo = false
             pageMenu -> pageMenu = false
@@ -776,7 +777,7 @@ fun BrowserScreen(
     val imeHeight = WindowInsets.imeAnimationTarget.getBottom(density)
     val ownKeyboard = search != null || showSettings || showSwitcher || tabs.promptOf(selected) != null
     val pageIme = if (ownKeyboard || immersive) 0 else imeHeight
-    val barRoom = if (immersive || imeHeight > 0) 0
+    val barRoom = if (immersive || pageIme > 0) 0
     else with(density) { (p.bar + BAR_BOTTOM).roundToPx() } + WindowInsets.navigationBars.getBottom(density)
     val barGone = animateFloatAsState(if (collapsed) 1f else 0f, spring(dampingRatio = 1f, stiffness = 240f), label = "barRoom")
     LaunchedEffect(barRoom) {
@@ -1301,7 +1302,8 @@ fun BrowserScreen(
                 onLanguage = { prefs.language = it; app.applyEngineSettings() },
                 onDone = { prefs.tourDone = true; showTour = false },
             )
-        }    }
+        }
+    }
 }
 
 /** Average colour of the page's top rows – what the status bar should blend with. */
