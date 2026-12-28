@@ -231,7 +231,8 @@ fun BrowserScreen(
         } else {
             // just the colour at the top of the page (tints the status bar, like Safari): a tiny copy
             val bmp = container.snapshot(24, (24f * vh / vw).toInt().coerceAtLeast(8)) ?: return
-            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
+            // nothing painted yet: an all-black (or see-through) picture says nothing about the page
+            if (tab == tabs.selected && !blank(bmp)) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp) }
             bmp.recycle()
         }
     }
@@ -647,6 +648,8 @@ fun BrowserScreen(
             }
 
             override fun onShowBar(tab: Tab) { if (tab == tabs.selected) setCollapsed(false) }
+
+            override fun onPagePainted(tab: Tab) { if (tab == tabs.selected) sampleTopLive() }
 
             override fun onPageLoaded(tab: Tab) {
                 if (tab != tabs.selected) return
@@ -1368,6 +1371,13 @@ fun BrowserScreen(
             )
         }
     }
+}
+
+/** Not a single painted pixel. */
+private fun blank(bmp: Bitmap): Boolean {
+    val px = IntArray(bmp.width * bmp.height)
+    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+    return px.all { it and 0xFFFFFF == 0 }
 }
 
 /** Is the page dark along its bottom edge (behind the system's buttons)? */

@@ -110,6 +110,8 @@ interface TabEvents {
     fun onScroll(tab: Tab, dy: Int, y: Int) {}
     fun onPageStart(tab: Tab) {}
     fun onPageLoaded(tab: Tab) {}
+    /** The page has drawn something for the first time. */
+    fun onPagePainted(tab: Tab) {}
     /** The page scrolled somewhere the bar should be visible again. */
     fun onShowBar(tab: Tab) {}
 }
@@ -574,6 +576,8 @@ class TabManager(
                 tab.title = title ?: ""
                 if (!title.isNullOrBlank() && !tab.private) onTitle(tab.url, title)
             }
+
+            override fun onFirstContentfulPaint(session: GeckoSession) { events?.onPagePainted(tab) }
 
             override fun onCloseRequest(session: GeckoSession) {
                 close(tab, undo = false)
