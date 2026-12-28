@@ -244,6 +244,9 @@ fun BrowserScreen(
         }
     }
 
+    // what the engine shows until a page has painted for the first time
+    fun coverOf(tab: Tab?): Int = (if (tab?.private == true || p.dark) 0xFF0B0F17 else 0xFFFFFFFF).toInt()
+
     fun capture(tab: Tab?, thumbnail: Boolean = true, sharp: Boolean = false) {
         if (tab == null || container.geckoView.session == null) return
         // nothing but an empty page behind the start screen: the card draws its own picture
@@ -257,7 +260,7 @@ fun BrowserScreen(
             val w = if (sharp) minOf(vw, 1080) * 4 / 5 else 420
             val h = (vh * (w / vw.toFloat())).toInt().coerceAtLeast(1)
             val bmp = container.snapshot(w, h) ?: return
-            if (blank(bmp)) { bmp.recycle(); return }
+            if (blank(bmp, coverOf(tab))) { bmp.recycle(); return }
             if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
             bmp.prepareToDraw()   // on its way to the GPU before the card needs it
             tabs.picture(tab, bmp.asImageBitmap())
@@ -265,8 +268,8 @@ fun BrowserScreen(
         } else {
             // just the colour at the top of the page (tints the status bar, like Safari): a tiny copy
             val bmp = container.snapshot(24, (24f * vh / vw).toInt().coerceAtLeast(8)) ?: return
-            // nothing painted yet: an all-black (or see-through) picture says nothing about the page
-            if (tab == tabs.selected && !blank(bmp)) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
+            // nothing painted yet: an all-black (or see-through) picture, or the cover, says nothing about the page
+            if (tab == tabs.selected && !blank(bmp, coverOf(tab))) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
             bmp.recycle()
             container.repaint()
         }
@@ -279,7 +282,7 @@ fun BrowserScreen(
         sampleJob = scope.launch {
             delay(180); capture(tabs.selected, thumbnail = false)
             // still nothing painted: look again, or the page would keep the colours of an empty one
-            repeat(5) { if (tabs.selected?.topColor == null) { delay(800); capture(tabs.selected, thumbnail = false) } }
+            repeat(8) { if (tabs.selected?.topColor == null) { delay(500L + 300L * it); capture(tabs.selected, thumbnail = false) } }
         }
     }
 
@@ -608,7 +611,7 @@ fun BrowserScreen(
             drawn = null
             if (gv.session != null) gv.releaseSession()
             // the new page's own colour until it paints, not a white flash
-            gv.coverUntilFirstPaint((if (selected?.private == true || p.dark) 0xFF0B0F17 else 0xFFFFFFFF).toInt())
+            gv.coverUntilFirstPaint(coverOf(selected))
             if (s != null) { gv.setSession(s); s.setFocused(true); s.setActive(true) }
         }
         collapsed = false
@@ -1504,10 +1507,17 @@ fun BrowserScreen(
     } }
 }
 
-/** Not a single painted pixel. */
-private fun blank(bmp: Bitmap): Boolean {
+/** Not a single painted pixel: all black, or still the engine's [cover]. */
+private fun blank(bmp: Bitmap, cover: Int): Boolean {
     val stepX = maxOf(1, bmp.width / 24); val stepY = maxOf(1, bmp.height / 60)
-    for (y in 0 until bmp.height step stepY) for (x in 0 until bmp.width step stepX) if (bmp.getPixel(x, y) and 0xFFFFFF != 0) return false
+    var black = true; var covered = true
+    for (y in 0 until bmp.height step stepY) for (x in 0 until bmp.width step stepX) {
+        val c = bmp.getPixel(x, y)
+        if (c and 0xFFFFFF != 0) black = false
+        // (a pixel may come back a shade off)
+        if ((0..16 step 8).any { abs(((c shr it) and 0xFF) - ((cover shr it) and 0xFF)) > 2 }) covered = false
+        if (!black && !covered) return false
+    }
     return true
 }
 
