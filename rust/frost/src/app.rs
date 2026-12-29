@@ -903,3 +903,44 @@ impl Frost {
     pub fn card_place(&self, i: usize) -> Option<Rect> { self.deck(self.private()).get(i).map(|id| self.card_rect(*id)) }
     pub fn tab_count(&self) -> usize { self.tabs.len() }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many pictures are drawn in the ten seconds after a page has come to rest.
+    fn at_rest(form: Form) -> usize {
+        let dir = std::env::temp_dir().join(format!("frost-rest-{form:?}-{}", std::process::id()));
+        let ctx = Context::default();
+        let mut f = Frost::new(&ctx, Config { dir: dir.clone(), form, version: "0".into(), system_polish: false, fonts: vec![] });
+        f.can_clear = true;
+        f.open("https://example.com", false, false);
+        let id = f.tabs[0].id;
+        let (mut now, mut n) = (0.0, 0);
+        let mut told = false;
+        while now < 30.0 {
+            if now > 1.0 && !told {
+                told = true;
+                f.event(&ctx, Event::Started { id });
+                f.event(&ctx, Event::Url { id, url: "https://example.com/".into() });
+                f.event(&ctx, Event::Painted { id });
+                f.event(&ctx, Event::Title { id, title: "Example".into() });
+                f.event(&ctx, Event::Ground { id, rgb: [13, 17, 23] });
+                f.event(&ctx, Event::TopColor { id, rgb: [13, 17, 23] });
+                f.event(&ctx, Event::Finished { id, error: None });
+            }
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))), time: Some(now), ..Default::default() };
+            let out = ctx.run_ui(input, |ui| { f.frame(ui); });
+            if now > 20.0 { n += 1; }
+            let next = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay.as_secs_f64();
+            now += if told { next.clamp(1.0 / 60.0, 5.0) } else { 1.0 / 60.0 };
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        n
+    }
+
+    #[test]
+    fn a_page_at_rest_costs_nothing() {
+        for form in [Form::Desktop, Form::Phone] { let n = at_rest(form); assert!(n < 6, "{form:?} drew {n} pictures"); }
+    }
+}
