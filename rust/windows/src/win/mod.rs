@@ -423,7 +423,7 @@ impl App {
             WM_SETTINGCHANGE => { let d = sys::dark(); let mut f = self.sh.frost.borrow_mut(); f.system_dark = d; f.can_clear = sys::clear(self.hwnd); drop(f); self.poke(); None }
             WM_TIMECHANGE => { frost::app::CLOCK.store(sys::clock(), std::sync::atomic::Ordering::Relaxed); None }
             WM_SETFOCUS => { if self.focus.is_some() { self.sh.refocus.set(true); } self.poke(); DONE }
-            WM_ACTIVATE => { if wp.0 & 0xFFFF != 0 { self.sh.refocus.set(true); self.poke(); } else { self.events.push(egui::Event::PointerGone); } None }
+            WM_ACTIVATE => { if wp.0 & 0xFFFF != 0 { let c = sys::clear(self.hwnd); if let Ok(mut f) = self.sh.frost.try_borrow_mut() { f.can_clear = c; } self.sh.refocus.set(true); self.poke(); } else { self.events.push(egui::Event::PointerGone); } None }
             WM_COPYDATA => {
                 let c = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
                 if c.dwData == 1 && c.cbData > 0 && c.cbData < 1 << 16 { let t = unsafe { std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize) }; self.sh.open(String::from_utf8_lossy(t).into_owned(), false); }

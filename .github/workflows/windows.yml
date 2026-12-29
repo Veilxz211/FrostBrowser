@@ -55,6 +55,11 @@ jobs:
         run: |
           Set-DisplayResolution -Width 1600 -Height 900 -Force
           python -m pip install --quiet pyautogui pillow
+          # the lists of ads leave bare addresses alone, so the test site needs a name
+          Add-Content $env:SystemRoot\System32\drivers\etc\hosts "`n127.0.0.1 frost.example"
+          Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1 -Type DWord
+          (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber), (Get-CimInstance Win32_VideoController | Select-Object Name) | Format-List
+          (New-Object -ComObject Shell.Application).MinimizeAll()
           python windows/drive/drive.py target/release/frost.exe pictures
 
       - uses: actions/upload-artifact@v4

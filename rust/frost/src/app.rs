@@ -418,7 +418,7 @@ impl Frost {
                 let Some(t) = self.tab_mut(id) else { return };
                 t.loading = false;
                 t.error = error;
-                if error.is_some() { t.top = None; }
+                if error.is_some() { t.top = None; } else { t.painted = true; }
                 t.snap_due = Some(time + 0.9);
                 let (url, title, private) = (t.url.clone(), t.title.clone(), t.private);
                 if error.is_none() && !private { self.store.visit(&url, &title); }
@@ -725,6 +725,8 @@ impl Frost {
         }
         self.leaving = stay;
         out.retain(|l| l.rect.intersects(self.screen));
+        // a page with nothing on it yet would flash white
+        if self.form == Form::Phone { for l in &mut out { if self.tab(l.id).is_some_and(|t| !t.painted) { l.alpha = 0.0; } } }
         out
     }
 

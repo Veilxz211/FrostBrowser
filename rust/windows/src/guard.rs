@@ -183,6 +183,9 @@ mod tests {
         assert!(y.script.len() > 1000 && y.css.contains("ytd-"));
         fs::write(std::env::temp_dir().join("frost-youtube.js"), &y.script).unwrap();
         assert!(g.named(&["ad-banner-container".into(), "ad-banner-2".into(), "article".into()], &[], &HashSet::new()).contains("display:none"));
+        let h = g.look("http://frost.example:8765/ads.html");
+        println!("own: generic {} exceptions {} css {}", h.generic, h.exceptions.len(), h.css.len());
+        assert!(h.generic && g.named(&["ad-banner-container".into()], &[], &h.exceptions).contains("display:none"));
         let _ = fs::remove_dir_all(dir);
     }
 }

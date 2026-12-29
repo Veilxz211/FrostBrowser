@@ -8,7 +8,7 @@ ctypes.windll.shcore.SetProcessDpiAwareness(2)
 import pyautogui as p
 from PIL import ImageGrab
 
-p.FAILSAFE = False; p.PAUSE = 0.02
+sys.stdout.reconfigure(encoding="utf-8"); p.FAILSAFE = False; p.PAUSE = 0.02
 exe, out, only = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]
 os.makedirs(out, exist_ok=True)
 site = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
@@ -24,7 +24,7 @@ user.FindWindowW.restype = wintypes.HWND
 class Frost:
     def __init__(self, name, *args):
         self.data = os.path.join(os.environ["TEMP"], "frost-" + name)
-        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1", FROST_CLEAR="1")
+        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1")
         self.args = args
         self.proc = subprocess.Popen([exe, *args], env=self.env, stderr=open(os.path.join(out, name + ".txt"), "a"))
         self.hwnd = None
@@ -125,9 +125,10 @@ def web():
 
 def ads():
     f = Frost("ads").size(1280, 820); time.sleep(25)                   # the lists come in the background
-    p.hotkey("ctrl", "l"); time.sleep(.6); type_("127.0.0.1:8765/ads.html"); p.press("enter"); time.sleep(5); f.shot("ads")
+    p.hotkey("ctrl", "l"); time.sleep(.6); type_("http://frost.example:8765/ads.html"); p.press("enter"); time.sleep(5); f.shot("ads")
     f.close()
     print("ads:", [x.strip() for x in open(os.path.join(out, "ads.txt"), encoding="utf8") if "Title" in x][-1:], flush=True)
+    assert "ukryta" in open(os.path.join(out, "ads.txt"), encoding="utf8").read()
 
 def install():
     home = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Frost", "Frost.exe")

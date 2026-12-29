@@ -68,7 +68,9 @@ pub fn dark() -> bool { read(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Cur
 pub fn clear(hwnd: HWND) -> bool {
     let on = windows::core::BOOL(1);
     let can = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4) }.is_ok();
-    can && (std::env::var_os("FROST_CLEAR").is_some() || windows::UI::ViewManagement::UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(false))
+    let on = windows::UI::ViewManagement::UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(false);
+    if std::env::var_os("FROST_TRACE").is_some() { eprintln!("see-through: possible {can}, wanted {on}"); }
+    can && on
 }
 
 fn write(path: &str, name: Option<&str>, value: &str) -> Result<()> {
