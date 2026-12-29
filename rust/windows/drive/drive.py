@@ -127,6 +127,7 @@ def ads():
     f = Frost("ads").size(1280, 820); time.sleep(25)                   # the lists come in the background
     p.hotkey("ctrl", "l"); time.sleep(.6); type_("127.0.0.1:8765/ads.html"); p.press("enter"); time.sleep(5); f.shot("ads")
     f.close()
+    print("ads:", [x.strip() for x in open(os.path.join(out, "ads.txt"), encoding="utf8") if "Title" in x][-1:], flush=True)
 
 def install():
     home = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Frost", "Frost.exe")
