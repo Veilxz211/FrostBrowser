@@ -630,6 +630,8 @@ class TabManager(
 
             override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
                 onDownload(response, tab.private)
+                // the tab was opened for the file alone: nothing will ever show in it
+                if (tab.parentId != null && tab.committedUrl == null) scope.launch { close(tab, undo = false) }
             }
         }
 

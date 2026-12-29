@@ -196,6 +196,8 @@ class Pages(val host: MainActivity) {
                 val how = r.headers.entries.firstOrNull { it.key.equals("content-disposition", true) }?.value
                 val size = r.headers.entries.firstOrNull { it.key.equals("content-length", true) }?.value?.toLongOrNull() ?: 0
                 save(body, android.webkit.URLUtil.guessFileName(r.uri, how, type), type, r.uri, size, private)
+                // the tab was there for the file alone
+                if (p.url.isEmpty()) tell("Closed", id)
             }
         }
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -205,7 +207,8 @@ class Pages(val host: MainActivity) {
             override fun onCanGoForward(session: GeckoSession, can: Boolean) { forward = can; tell("History", id, "back" to back, "forward" to forward) }
             override fun onLoadRequest(session: GeckoSession, r: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny> {
                 val scheme = r.uri.toUri().scheme?.lowercase()
-                if (scheme in OWN) return GeckoResult.allow()
+                // a link that downloads comes without an address
+                if (scheme == null || scheme in OWN) return GeckoResult.allow()
                 outside(id, p, r.uri)
                 return GeckoResult.deny()
             }

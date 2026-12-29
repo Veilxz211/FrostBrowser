@@ -23,7 +23,8 @@ object AppLinks {
     /** Schemes the engine shows itself; everything else belongs to some app. */
     private val webSchemes = setOf("http", "https", "about", "data", "blob", "file", "resource", "moz-extension", "view-source", "javascript", "chrome")
 
-    fun isWebScheme(url: String) = url.substringBefore(':', "").lowercase() in webSchemes
+    /** A link that downloads (`<a download>`) is announced by Gecko without an address: that is no other app either. */
+    fun isWebScheme(url: String) = url.isEmpty() || url.substringBefore(':', "").lowercase() in webSchemes
 
     /** An http(s) link: open it in its app if one (that is not a browser) handles it. */
     fun openWebLinkInApp(context: Context, url: String): Boolean {
