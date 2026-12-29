@@ -192,7 +192,7 @@ impl Frost {
             draw::label(&painter, pos2(r2.left() + 31.0, ty), Align2::LEFT_CENTER, &name, draw::semi(13.0), a(p.content, ta), r2.width() - if audio { 66.0 } else { 40.0 });
             if audio { draw::glyph(&painter, pos2(r2.right() - 14.0, ty), icon::SPEAKER_HIGH, 15.0, a(p.ink, ta)); }
             // the cross: always there under a finger, under a mouse when it comes near
-            let x_in = if self.form == Form::Phone { 1.0 } else { hov };
+            let x_in = if cur && !landed { 0.0 } else if self.form == Form::Phone { if cur { ramp(o, 0.98, 1.0) } else { 1.0 } } else { hov };
             let x = Rect::from_center_size(pos2(r2.right() - 20.0, r2.top() + 20.0), Vec2::splat(28.0));
             let xr = ui.interact(x, resp.id.with("x"), Sense::click());
             if x_in > 0.02 {

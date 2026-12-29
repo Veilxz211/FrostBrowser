@@ -42,6 +42,7 @@ class Pages(val host: MainActivity) {
     var area = intArrayOf(0, 0, 1, 1)
     private val all = HashMap<Int, Page>()
     private var chosen: Int? = null
+    private var ground = -1
     private val waiting = HashMap<Long, (Any?) -> Unit>()
     private var token = 1L
     private val main = Handler(Looper.getMainLooper())
@@ -78,6 +79,7 @@ class Pages(val host: MainActivity) {
         val seen = o.getJSONArray("pages").let { p -> (0 until p.length()).map { p.getInt(it) }.toSet() }
         for ((id, p) in all) show(id, p, id in seen)
         if (!was.contentEquals(area)) for (p in all.values) p.display?.screenOriginChanged(area[0], area[1])
+        ground = o.getInt("base") or (255 shl 24)
         host.bars(o.getBoolean("dark"), o.getInt("base"))
     }
 
@@ -171,6 +173,8 @@ class Pages(val host: MainActivity) {
         val s = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(private).useTrackingProtection(true).build())
         val p = Page(s, private)
         all[id] = p
+        // until the page has painted, its place has the colour of what is around it, not white
+        s.compositorController.setClearColor(ground)
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) = tell("Title", id, "title" to (title ?: ""))
             override fun onFirstComposite(session: GeckoSession) { if (!p.failed) tell("Painted", id) }

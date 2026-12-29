@@ -131,7 +131,7 @@ impl Frost {
                 let d = at - from;
                 if b.drag == Drag::Undecided && d.length() > 5.0 {
                     let side = d.x.abs() > d.y.abs();
-                    b.drag = if side && d.x > 0.0 && from.x < g.cap.left() + 104.0 && !empty && !self.over.is_open() { Drag::Hide }
+                    b.drag = if side && d.x > 0.0 && (from.x < g.cap.left() + 104.0 || self.neighbour(-1, false).is_none()) && !empty && !self.over.is_open() { Drag::Hide }
                         else if side && !self.over.is_open() && !empty { Drag::Turn }
                         else if !side && d.y < 0.0 && !empty { Drag::Lift } else { Drag::No };
                     if b.drag == Drag::Hide { b.grip.set(t); b.held = true; self.cmds.push(Cmd::Tick(0.35)); }
@@ -193,7 +193,7 @@ impl Frost {
         b.plus_hover = ease(b.plus_hover, if bubble.hovered() { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
         if bubble.is_pointer_button_down_on() && b.drag == Drag::No {
             let from = *b.pressed_at.get_or_insert(self.time);
-            if self.time - from > 0.34 && !self.crank.is_open() && ui.input(|i| i.pointer.primary_down()) { self.crank.open(); b.drag = Drag::Menu; self.cmds.push(Cmd::Tick(0.8)); }
+            if self.time - from > 0.34 && !self.crank.is_open() && !self.search.is_open() && ui.input(|i| i.pointer.primary_down()) { self.crank.open(); b.drag = Drag::Menu; self.cmds.push(Cmd::Tick(0.8)); }
             self.moving = true;
         } else { b.pressed_at = None; }
         if bubble.dragged() && let (Some(at), Some(from)) = (pointer, origin) {

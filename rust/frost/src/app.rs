@@ -421,7 +421,7 @@ impl Frost {
                 if self.selected == Some(id) { self.bar.arrived(); }
             }
             // what went wrong stays in sight until there is something better to show: engines try again by themselves
-            Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; t.error = None; },
+            Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; t.error = None; t.snap_due = Some(time + 0.9); },
             Event::Scrolled { id, by, y } => {
                 if let Some(t) = self.tab_mut(id) { t.snap_due = Some(time + 0.8); }
                 if self.selected == Some(id) && self.store.prefs.hide_on_scroll { self.bar.scrolled(by, y); }

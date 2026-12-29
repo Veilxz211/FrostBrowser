@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><title>Reklamy</title>
+<style>body{font:20px sans-serif;padding:80px 40px}.ad-banner-container{background:#e53935;color:#fff;padding:30px}</style>
+<h1>Czy reklamy znikają?</h1>
+<div class="ad-banner-container">To jest reklama i nie powinno jej być widać</div>
+<ul id=l></ul>
+<script>
+const say = (n, t) => { const x = document.createElement("li"); x.textContent = n + ": " + t; l.append(x); };
+const load = (u) => new Promise((r) => { const s = document.createElement("script"); s.src = u; s.onload = () => r("wczytane"); s.onerror = () => r("zablokowane"); document.head.append(s); });
+(async () => {
+  say("google ads", await load("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"));
+  say("doubleclick", await load("https://securepubads.g.doubleclick.net/tag/js/gpt.js"));
+  say("jquery (ma się wczytać)", await load("https://code.jquery.com/jquery-3.7.1.min.js"));
+  say("ramka z reklamą", getComputedStyle(document.querySelector(".ad-banner-container")).display === "none" ? "ukryta" : "widać");
+})();
+</script>

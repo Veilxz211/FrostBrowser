@@ -123,8 +123,24 @@ def web():
     p.hotkey("ctrl", "l"); time.sleep(.6); type_("nie-ma-takiej-strony.example"); p.press("enter"); time.sleep(4); f.shot("web-missing")
     f.close()
 
+def ads():
+    f = Frost("ads").size(1280, 820); time.sleep(25)                   # the lists come in the background
+    p.hotkey("ctrl", "l"); time.sleep(.6); type_("127.0.0.1:8765/ads.html"); p.press("enter"); time.sleep(5); f.shot("ads")
+    f.close()
+
+def install():
+    home = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Frost", "Frost.exe")
+    links = [os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs\Frost.lnk")]
+    print("install", subprocess.run([exe, "--install", "--quiet"], timeout=60).returncode, os.path.exists(home), [os.path.exists(x) for x in links], flush=True)
+    assert os.path.exists(home) and all(map(os.path.exists, links))
+    listed = lambda: subprocess.run(["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Frost", "/v", "UninstallString"], capture_output=True, text=True)
+    print(listed().stdout.strip(), flush=True)
+    print("uninstall", subprocess.run([home, "--uninstall", "--quiet"], timeout=60).returncode, flush=True); time.sleep(6)
+    print("left", os.path.exists(home), [os.path.exists(x) for x in links], listed().returncode == 0, flush=True)
+    assert not os.path.exists(home) and not any(map(os.path.exists, links)) and listed().returncode
+
 failed = 0
-for s in [start, page, more, big, web, dark]:
+for s in [start, page, more, big, web, ads, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:

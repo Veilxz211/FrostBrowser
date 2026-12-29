@@ -6,7 +6,8 @@ use jni::{JNIEnv, objects::{JByteArray, JClass, JFloatArray, JObjectArray, JStri
 use std::{sync::{Arc, Mutex, MutexGuard}, time::Instant};
 
 struct Brain { ctx: egui::Context, frost: Frost, events: Vec<egui::Event>, scale: f32, start: Instant, area: Rect, typing: bool }
-struct Hand { painter: Painter, pages: Pages }
+/// `fresh` is a page whose picture changed since its top was last looked at, `looked` when that was and what was there.
+struct Hand { painter: Painter, pages: Pages, fresh: Option<u32>, looked: (f64, u32, [u8; 3]) }
 // Brain is only touched with its lock held, Hand only on the drawing thread
 struct Own<T>(T);
 unsafe impl<T> Send for Own<T> {}
@@ -47,7 +48,7 @@ extern "system" fn Java_app_frost_phone_Native_surface(_: JNIEnv, _: JClass) -> 
     let mut hand = hold(&HAND);
     if hand.is_some() { return 0; }
     let gl = Arc::new(unsafe { glow::Context::from_loader_function_cstr(|n| eglGetProcAddress(n.as_ptr()) as *const _) });
-    let made = Painter::new(gl.clone(), "", None, true).map_err(|e| e.to_string()).and_then(|painter| Ok(Hand { painter, pages: Pages::new(gl)? }));
+    let made = Painter::new(gl.clone(), "", None, true).map_err(|e| e.to_string()).and_then(|painter| Ok(Hand { painter, pages: Pages::new(gl)?, fresh: None, looked: (0.0, 0, [0; 3]) }));
     match made { Ok(h) => { *hand = Some(Own(h)); 1 } Err(e) => { log(&e); 0 } }
 }
 
@@ -55,7 +56,7 @@ extern "system" fn Java_app_frost_phone_Native_surface(_: JNIEnv, _: JClass) -> 
 extern "system" fn Java_app_frost_phone_Native_page(env: JNIEnv, _: JClass, id: jint, tex: jint, turn: JFloatArray) {
     let mut m = [0f32; 16];
     let _ = env.get_float_array_region(&turn, 0, &mut m);
-    if let Some(h) = hold(&HAND).as_mut() { if tex == 0 { h.0.pages.all.remove(&(id as u32)); } else { h.0.pages.all.insert(id as u32, Page { tex: tex as u32, turn: m }); } }
+    if let Some(h) = hold(&HAND).as_mut() { if tex == 0 { h.0.pages.all.remove(&(id as u32)); } else { h.0.pages.all.insert(id as u32, Page { tex: tex as u32, turn: m }); h.0.fresh = Some(id as u32); } }
 }
 
 /// Draws one picture. Answers with what Kotlin has to do: `{cmds, pages, typing, dark, base, next, area}`.
@@ -85,14 +86,26 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     let prims = ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
     // pictures of pages are taken here, where the pages are
     let (snaps, cmds): (Vec<Cmd>, Vec<Cmd>) = frame.cmds.iter().cloned().partition(|c| matches!(c, Cmd::Snap { .. }));
+    let now = b.start.elapsed().as_secs_f64();
     drop(held);
 
     let mut news = vec![];
     for c in snaps { if let Cmd::Snap { id } = c && let Some((w, h, rgba)) = hand.pages.snap(id, frame.area, 540) {
-        let c = top_colour(w, &rgba);
-        news.push(Event::TopColor { id, rgb: [c.r(), c.g(), c.b()] });
         news.push(Event::Snapshot { id, w, h, rgba });
     } }
+    // the strip above the page follows the colour of its top
+    let mut soon = f64::MAX;
+    if let Some(id) = hand.fresh && frame.pages.iter().any(|p| p.id == id) {
+        if now - hand.looked.0 > 0.4 {
+            hand.fresh = None;
+            hand.looked.0 = now;
+            if let Some((w, _, rgba)) = hand.pages.snap(id, frame.area, 48) {
+                let c = top_colour(w, &rgba[..w * 4]);
+                let rgb = [c.r(), c.g(), c.b()];
+                if (hand.looked.1, hand.looked.2) != (id, rgb) { hand.looked = (now, id, rgb); news.push(Event::TopColor { id, rgb }); }
+            }
+        } else { soon = 0.41 - (now - hand.looked.0); }
+    }
     let again = !news.is_empty();
     if again { brain(|b| for e in news { b.frost.event(&b.ctx, e); }); }
     hand.pages.draw(&frame, w, h, scale);
@@ -103,7 +116,7 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     let v = serde_json::json!({
         "cmds": cmds, "copied": copied, "pages": frame.pages.iter().map(|p| p.id).collect::<Vec<_>>(), "typing": typing, "dark": frame.dark,
         "base": u32::from_be_bytes([255, frame.base.r(), frame.base.g(), frame.base.b()]) as i32,
-        "next": if again { 0.0 } else if next < 3600.0 { next } else { -1.0 },
+        "next": if again { 0.0 } else if next.min(soon) < 3600.0 { next.min(soon) } else { -1.0 },
         "area": [(a.left() * scale).round() as i32, (a.top() * scale).round() as i32, (a.width() * scale).round() as i32, (a.height() * scale).round() as i32],
     });
     env.new_string(v.to_string()).map_or(std::ptr::null_mut(), |s| s.into_raw())
