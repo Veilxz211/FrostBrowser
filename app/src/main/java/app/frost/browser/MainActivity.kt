@@ -38,8 +38,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // whether a window can be see-through is settled when it is made; what shows through it may change later
-        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         // with the three navigation buttons Android would wash out everything behind them
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         app.activity = this

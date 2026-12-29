@@ -1,5 +1,5 @@
 //! What Kotlin calls. Pictures are drawn on one thread, everything else comes from the main one.
-use crate::gl::{Page, Pages, ground, top_colour};
+use crate::gl::{Page, Pages, top_colour};
 use egui_glow::{Painter, glow};
 use frost::{Cmd, Config, Event, Form, Frost, egui::{self, ImeEvent, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2}};
 use jni::{JNIEnv, objects::{JByteArray, JClass, JFloatArray, JObjectArray, JString}, sys::{jboolean, jfloat, jint, jstring}};
@@ -7,7 +7,7 @@ use std::{sync::{Arc, Mutex, MutexGuard}, time::Instant};
 
 struct Brain { ctx: egui::Context, frost: Frost, events: Vec<egui::Event>, scale: f32, start: Instant, area: Rect, typing: bool }
 /// `fresh` is a page whose picture changed since its top was last looked at, `looked` when that was and what was there.
-struct Hand { painter: Painter, pages: Pages, fresh: Option<u32>, looked: (f64, u32, [u8; 3]), ground: (u32, Option<[u8; 3]>) }
+struct Hand { painter: Painter, pages: Pages, fresh: Option<u32>, looked: (f64, u32, [u8; 3]) }
 // Brain is only touched with its lock held, Hand only on the drawing thread
 struct Own<T>(T);
 unsafe impl<T> Send for Own<T> {}
@@ -38,8 +38,7 @@ extern "system" fn Java_app_frost_phone_Native_start(mut env: JNIEnv, _: JClass,
     // a finger is less steady than a mouse
     ctx.options_mut(|o| { o.max_passes = std::num::NonZeroUsize::MIN; o.input_options.max_click_dist = 10.0; });
     let cfg = Config { dir: text(&mut env, &dir).into(), form: Form::Phone, version: text(&mut env, &version), system_polish: polish != 0, fonts: files };
-    let mut frost = Frost::new(&ctx, cfg);
-    frost.can_clear = true;
+    let frost = Frost::new(&ctx, cfg);
     *have = Some(Own(Brain { ctx, frost, events: vec![], scale: 3.0, start: Instant::now(), area: Rect::ZERO, typing: false }));
 }
 
@@ -49,7 +48,7 @@ extern "system" fn Java_app_frost_phone_Native_surface(_: JNIEnv, _: JClass) -> 
     let mut hand = hold(&HAND);
     if hand.is_some() { return 0; }
     let gl = Arc::new(unsafe { glow::Context::from_loader_function_cstr(|n| eglGetProcAddress(n.as_ptr()) as *const _) });
-    let made = Painter::new(gl.clone(), "", None, true).map_err(|e| e.to_string()).and_then(|painter| Ok(Hand { painter, pages: Pages::new(gl)?, fresh: None, looked: (0.0, 0, [0; 3]), ground: (0, None) }));
+    let made = Painter::new(gl.clone(), "", None, true).map_err(|e| e.to_string()).and_then(|painter| Ok(Hand { painter, pages: Pages::new(gl)?, fresh: None, looked: (0.0, 0, [0; 3]) }));
     match made { Ok(h) => { *hand = Some(Own(h)); 1 } Err(e) => { log(&e); 0 } }
 }
 
@@ -60,7 +59,7 @@ extern "system" fn Java_app_frost_phone_Native_page(env: JNIEnv, _: JClass, id: 
     if let Some(h) = hold(&HAND).as_mut() { if tex == 0 { h.0.pages.all.remove(&(id as u32)); } else { h.0.pages.all.insert(id as u32, Page { tex: tex as u32, turn: m }); h.0.fresh = Some(id as u32); } }
 }
 
-/// Draws one picture. Answers with what Kotlin has to do: `{cmds, pages, typing, dark, clear, blur, foot, base, next, area}`.
+/// Draws one picture. Answers with what Kotlin has to do: `{cmds, pages, typing, dark, base, next, area}`.
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: jint, h: jint, scale: jfloat, top: jfloat, bottom: jfloat, dark: jboolean) -> jstring {
     let mut hand = hold(&HAND);
@@ -105,9 +104,6 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
                 let c = top_colour(w, &rgba[..w * 4]);
                 let rgb = [c.r(), c.g(), c.b()];
                 if (hand.looked.1, hand.looked.2) != (id, rgb) { hand.looked = (now, id, rgb); news.push(Event::TopColor { id, rgb }); }
-                let was = hand.ground;
-                hand.ground = (id, ground(&rgba, was.1.filter(|_| was.0 == id)));
-                if hand.ground != was && let Some(rgb) = hand.ground.1 { news.push(Event::Ground { id, rgb }); }
             }
         } else { soon = 0.41 - (now - hand.looked.0); }
     }
@@ -119,9 +115,8 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     let copied: Vec<&String> = out.platform_output.commands.iter().filter_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t) } else { None }).collect();
     let a = frame.area;
     let v = serde_json::json!({
-        "cmds": cmds, "copied": copied, "pages": frame.pages.iter().map(|p| p.id).collect::<Vec<_>>(), "typing": typing, "dark": frame.dark, "clear": frame.clear, "blur": (frame.blur * scale) as i32,
-        "foot": 0.299 * frame.base.r() as f32 + 0.587 * frame.base.g() as f32 + 0.114 * frame.base.b() as f32 > 150.0,
-        "base": u32::from_be_bytes([255, frame.brow.r(), frame.brow.g(), frame.brow.b()]) as i32,
+        "cmds": cmds, "copied": copied, "pages": frame.pages.iter().map(|p| p.id).collect::<Vec<_>>(), "typing": typing, "dark": frame.dark,
+        "base": u32::from_be_bytes([255, frame.base.r(), frame.base.g(), frame.base.b()]) as i32,
         "next": if again { 0.0 } else if next.min(soon) < 3600.0 { next.min(soon) } else { -1.0 },
         "area": [(a.left() * scale).round() as i32, (a.top() * scale).round() as i32, (a.width() * scale).round() as i32, (a.height() * scale).round() as i32],
     });

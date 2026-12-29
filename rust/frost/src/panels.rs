@@ -293,7 +293,6 @@ impl Frost {
                         self.slide(&mut l, tr("Rozmycie tego, co za oknem", "Blur behind the window"), &mut pr.blur, 0.0, 60.0, 1.0, "px");
                     }
                     self.slide(&mut l, tr("Przezroczystość stron", "See-through pages"), &mut pr.page_glass, 0.0, 80.0, 1.0, "%");
-                    if phone && pr.page_glass >= 1.0 { self.slide(&mut l, tr("Rozmycie tapety", "Wallpaper blur"), &mut pr.blur, 0.0, 60.0, 1.0, "px"); }
                 } else if !phone { self.note(&mut l, tr("Okno może być przezroczyste, gdy w Windows są włączone „Efekty przezroczystości” (Personalizacja, Kolory).", "The window can be see-through once “Transparency effects” are on in Windows (Personalisation, Colours).")); }
                 if phone {
                     self.pick(&mut l, tr("Wielkość paska", "Size of the bar"), &mut pr.bar, &[(BarSize::Small, tr("Mały", "Small")), (BarSize::Normal, tr("Normalny", "Normal")), (BarSize::Large, tr("Duży", "Large"))]);

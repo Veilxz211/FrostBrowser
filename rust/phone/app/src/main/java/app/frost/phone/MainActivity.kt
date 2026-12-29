@@ -65,29 +65,14 @@ class MainActivity : Activity() {
     override fun onStop() { super.onStop(); pages.pause(true) }
     override fun onStart() { super.onStart(); pages.pause(false) }
 
-    private var behind = -1
-    /** Lets the wallpaper show under see-through pages, softened by [blur] pixels; below 0 not at all. */
-    fun wallpaper(blur: Int) {
-        if (blur == behind) return
-        behind = blur
-        val show = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
-        if (blur >= 0) { window.setFormat(android.graphics.PixelFormat.TRANSLUCENT); window.addFlags(show) } else window.clearFlags(show)
-        if (Build.VERSION.SDK_INT < 31) return
-        val soft = android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        if (blur > 0) window.addFlags(soft) else window.clearFlags(soft)
-        window.attributes = window.attributes.apply { blurBehindRadius = blur.coerceAtLeast(0) }
-    }
     private var ground = 0
-    private var floor = 1
-    private var lightFoot = false
     /** The signs of the system stay readable over what is under them. */
-    fun bars(dark: Boolean, base: Int, foot: Boolean) {
-        val under = if (behind >= 0) 0 else base
-        if (base == ground && under == floor && foot == lightFoot) return
-        ground = base; floor = under; lightFoot = foot
-        window.setBackgroundDrawable(ColorDrawable(under))
+    fun bars(dark: Boolean, base: Int) {
+        if (base == ground) return
+        ground = base
+        window.setBackgroundDrawable(ColorDrawable(base))
         val light = (0.299 * (base shr 16 and 255) + 0.587 * (base shr 8 and 255) + 0.114 * (base and 255)) > 150
-        WindowInsetsControllerCompat(window, screen).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = !dark && foot }
+        WindowInsetsControllerCompat(window, screen).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = !dark && light }
     }
     fun fullscreen(on: Boolean) = WindowInsetsControllerCompat(window, screen).run {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

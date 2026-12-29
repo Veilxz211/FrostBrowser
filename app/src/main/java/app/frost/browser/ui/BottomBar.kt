@@ -139,8 +139,8 @@ fun BarSymbol(url: String?, private: Boolean, secure: Boolean = true) {
  *  - swipe the capsule ←/→ -> previous/next tab
  *  - pull it up and let go -> tab switcher (the screen drives that transition via [pullUp])
  *
- * Scrolling down puts it away: the capsule gets shorter until all of it is behind the + bubble;
- * tapping the bubble brings it back. While a page loads, a thin line fills along its lower edge.
+ * Scrolling down collapses it: the capsule flows over the gap into the + bubble, which swallows it;
+ * tapping the bubble brings it back. While a page loads, a colourful halo breathes behind it.
  *
  * Everything that moves is read while laying out or drawing, never while composing.
  */
@@ -178,8 +178,6 @@ fun BottomBar(
     onPlusCrankEnd: (open: Boolean) -> Unit = {},
     /** How far the menu is out (0..1): turns the "+" into a "×". */
     plusReveal: () -> Float = { 0f },
-    /** Pulled far enough: letting go opens the tabs. */
-    pullArmed: Boolean = false,
     /** 0 = plain "+", 1 = a download is running, 2 = it just finished. */
     downloadMode: Int = 0,
     /** 0..1, or below 0 when the size is unknown. */
@@ -197,7 +195,7 @@ fun BottomBar(
 
     val tAnim = animateFloatAsState(
         targetValue = if (collapsed) 1f else 0f,
-        animationSpec = if (p.reduceMotion) spring(1f, 10_000f) else spring(dampingRatio = 1f, stiffness = 240f),
+        animationSpec = if (p.reduceMotion) spring(1f, 10_000f) else spring(dampingRatio = 0.86f, stiffness = 240f),
         label = "collapse",
     )
     // a finger has hold of the bar's end: it goes where the finger goes, into the bubble or out of it
@@ -209,23 +207,23 @@ fun BottomBar(
     LaunchedEffect(held, dragging, collapsed) {
         if (!held || dragging) return@LaunchedEffect
         val rest = if (collapsed) 1f else 0f
-        if (p.reduceMotion) grip.snapTo(rest) else grip.animateTo(rest, spring(dampingRatio = 1f, stiffness = 280f))
+        if (p.reduceMotion) grip.snapTo(rest) else grip.animateTo(rest, spring(dampingRatio = 0.9f, stiffness = 300f))
         kotlinx.coroutines.withTimeoutOrNull(2000) { snapshotFlow { tAnim.value }.first { it == rest } }
         held = false
     }
     /** The end of the bar is now at [at] (0..1). */
     fun follow(at: Float) { scope.launch { grip.snapTo(at.coerceIn(0f, 1f)) } }
     fun take() { val from = t(); scope.launch { grip.snapTo(from); held = true }; dragging = true }
-    // jelly: a short squash-and-wobble when a download lands in the bubble
+    // jelly: a short squash-and-wobble when the capsule lands in the bubble / pops out of it
     val bubbleJelly = remember { Animatable(0f) }
+    val capJelly = remember { Animatable(0f) }
     fun wobble(a: Animatable<Float, *>, kick: Float) {
         if (p.reduceMotion) return
         scope.launch { a.snapTo(0f); a.animateTo(0f, spring(0.32f, 320f), initialVelocity = kick) }
     }
 
-    val spinTap = remember { Animatable(0f) }
-    val reloadTurn = remember { Animatable(0f) }
-    val backNudge = remember { Animatable(0f) }
+    // the bubble opens up a little for a capsule that a finger pushes towards it
+    val hungry by animateFloatAsState(if (dragging && !collapsed) 1f else 0f, spring(0.8f, 400f), label = "hungry")
 
     // the "+" bubble's press, and its download moments
     var plusPressed by remember { mutableStateOf(false) }
@@ -251,7 +249,10 @@ fun BottomBar(
             }
         }
     }
-    // how far the words and buttons on it are gone, before it starts to run
+    // its right end flows over the gap into the bubble, then the whole capsule drains into it
+    fun close() = ramp(t(), 0f, 0.35f)
+    fun squeeze() = ramp(t(), 0.04f, 1f)
+    // how far its contents have faded out
     fun shrink() = ramp(t(), 0f, 0.4f)
     fun pull() = pullShrink().coerceIn(0f, 1f)
     // the side controls fade away when collapsed or while the bar is being pulled
@@ -297,35 +298,55 @@ fun BottomBar(
         // it keeps its distance at first and slips right under the finger on the way
         val near = with(density) { 120.dp.toPx() }
         fun under(finger: Float, from: Float, rest: Float) = finger - (from - rest) * (1f - ramp(abs(finger - from), 0f, near))
-        // put away, the left end runs to the bubble and the right one slips under it
         val travel = fullPx - barPx
-        fun left() = t() * travel
-        fun right() = lerp(capFullPx, fullPx, t())
+        fun right(t: Float) = capFullPx + (gapPx + barPx) * ramp(t, 0f, 0.35f)
+        fun left(t: Float) = (right(t) - barPx) * ramp(t, 0.04f, 1f)
+        /** How far along the capsule is when its left end lies at [x]: that end is what a finger holds. */
+        fun along(x: Float): Float {
+            var a = 0f; var b = 1f
+            repeat(14) { val m = (a + b) / 2f; if (left(m) < x) a = m else b = m }
+            return if (x <= 0f) 0f else if (x >= travel) 1f else (a + b) / 2f
+        }
+        fun left() = left(t())
+        fun right() = right(t())
         fun capW() = lerp((right() - left()).coerceAtLeast(barPx), linkPx, pull())
+        // thinner while it stretches, plump again as it lands
+        fun capH() = barPx - with(density) { 7.dp.toPx() } * sin(PI.toFloat() * squeeze())
         fun capX() = lerp(left(), (fullPx - linkPx) / 2f, pull())
         fun lift() = -pullUp()
         val morph = Modifier.layout { m, _ ->
-            val w = capW().roundToInt().coerceAtLeast(1); val h = barPx.roundToInt()
+            val w = capW().roundToInt().coerceAtLeast(1); val h = capH().roundToInt()
             val placed = m.measure(Constraints.fixed(w, h))
-            layout(w, h) { placed.place(capX().roundToInt(), 0) }
+            layout(w, barPx.roundToInt()) { placed.place(capX().roundToInt(), ((barPx - h) / 2f).roundToInt()) }
         }
-        // the last of it goes behind the bubble
-        fun solid() = 1f - ramp(t(), 0.9f, 0.985f)
+        fun solid() = 1f - ramp(t(), 0.75f, 0.985f)
 
         // left end of the capsule (the back arrow and around it): dragging from there to the right
         // tucks the capsule into the "+" bubble instead of swiping tabs
         val hideZone = with(density) { 104.dp.toPx() }
         val capXPx = rememberUpdatedState({ capX() })
 
-        // ---- the capsule (goes behind the "+" bubble when scrolling down) ----
+        // ---- loading halo, follows the capsule's shape ----
+        if (!capsuleHidden && capsuleOut) LoadingGlow(
+            active = loading,
+            progress = (tab?.progress ?: 0) / 100f,
+            corner = p.bar / 2,
+            modifier = morph.graphicsLayer { translationY = lift(); alpha = solid(); compositingStrategy = CompositingStrategy.ModulateAlpha },
+        )
+
+        // ---- the capsule (drains into the "+" bubble when scrolling down) ----
         if (!capsuleHidden && capsuleOut) Box(
             morph
                 .graphicsLayer {
                     translationY = lift(); alpha = solid()
                     // fades with its shadow: a layer of its own would cut that off at the edges
                     compositingStrategy = CompositingStrategy.ModulateAlpha
+                    // stretches sideways and flattens as it pops out, then settles
+                    val j = capJelly.value
+                    scaleX = 1f + 0.05f * j; scaleY = 1f - 0.08f * j
+                    transformOrigin = TransformOrigin(1f, 0.5f)
                 }
-                .floating(CircleShape, p, elevation = 12.dp)
+                .floating(CircleShape, p, elevation = 14.dp)
                 .glass(haze, CircleShape, p, blur = 30)
                 .then(if (private) Modifier.background(PrivateTint) else Modifier)
                 .pointerInput(collapsed) {
@@ -361,6 +382,11 @@ fun BottomBar(
                                     haptics.confirm()
                                     onHide()
                                     dragging = false
+                                    // the bubble swallows it with a jiggle
+                                    scope.launch {
+                                        kotlinx.coroutines.withTimeoutOrNull(1500) { snapshotFlow { t() }.first { it > 0.93f } } ?: return@launch
+                                        haptics.softTick(); wobble(bubbleJelly, 7f)
+                                    }
                                 }
                                 axis == 3 -> {
                                     haptics.tick(0.4f)
@@ -398,8 +424,9 @@ fun BottomBar(
                             if (axis == 3) {
                                 // measured on screen: the capsule itself moves under the finger
                                 val finger = change.position.x + capXPx.value()
-                                val v = (under(finger, startAbs, barPx / 2f) - barPx / 2f) / travel
-                                follow(v)
+                                val x = under(finger, startAbs, barPx / 2f) - barPx / 2f
+                                val v = x / travel
+                                follow(along(x))
                                 val nowArmed = v > 0.3f
                                 if (nowArmed != armed) { armed = nowArmed; if (armed) haptics.threshold() else haptics.tick() }
                             } else if (axis == 1) {
@@ -442,9 +469,9 @@ fun BottomBar(
                         .graphicsLayer {
                             // drifts towards the bubble as it drains, slides back out as it returns
                             val gone = shrink()
-                            translationX = labelX.value + gone * 44.dp.toPx()
+                            translationX = labelX.value + gone * 28.dp.toPx()
                             alpha = 1f - gone
-                            val s = lerp(1f, 0.8f, gone)
+                            val s = lerp(1f, 0.84f, gone)
                             scaleX = s; scaleY = s
                         },
                     verticalAlignment = Alignment.CenterVertically,
@@ -468,8 +495,6 @@ fun BottomBar(
                 }
             }
 
-            LoadingLine(loading, (tab?.progress ?: 0) / 100f, Modifier.align(Alignment.BottomCenter).padding(horizontal = p.bar / 2).fillMaxWidth().graphicsLayer { alpha = 1f - shrink() })
-
             // reload / stop (right)
             if (sidesOut && reloadShown > 0.01f) {
                 Box(
@@ -483,9 +508,7 @@ fun BottomBar(
                         }
                         .clip(CircleShape)
                         .bouncyClick(0.78f, enabled = !collapsed && reloadShown > 0.5f) {
-                            haptics.tap()
-                            if (!loading && !p.reduceMotion) scope.launch { reloadTurn.snapTo(0f); reloadTurn.animateTo(360f, spring(0.62f, 130f)); reloadTurn.snapTo(0f) }
-                            onReload()
+                            haptics.tap(); onReload()
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -494,7 +517,7 @@ fun BottomBar(
                         transitionSpec = { (scaleIn(Motion.bouncy(p), 0.5f) + fadeIn(Motion.snappy(p))) togetherWith (scaleOut(Motion.snappy(p), 0.5f) + fadeOut(Motion.snappy(p))) },
                         label = "reloadIcon",
                     ) { busy ->
-                        Icon(if (busy) Icons.Rounded.Close else Icons.Rounded.Refresh, if (busy) tr("Zatrzymaj") else tr("Odśwież"), Modifier.size(22.dp).graphicsLayer { rotationZ = reloadTurn.value }, tint = p.secondary)
+                        Icon(if (busy) Icons.Rounded.Close else Icons.Rounded.Refresh, if (busy) tr("Zatrzymaj") else tr("Odśwież"), Modifier.size(22.dp), tint = p.secondary)
                     }
                 }
             }
@@ -511,10 +534,10 @@ fun BottomBar(
                             scaleX = s; scaleY = s
                         }
                         .clip(CircleShape)
-                        .bouncyClick(0.78f, enabled = !collapsed && backShown > 0.5f) { haptics.tap(); wobble(backNudge, -11f); onBack() },
+                        .bouncyClick(0.78f, enabled = !collapsed && backShown > 0.5f) { haptics.tap(); onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, tr("Wstecz"), Modifier.graphicsLayer { translationX = backNudge.value * 16.dp.toPx() }.size(19.dp).padding(start = 4.dp), tint = p.content)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, tr("Wstecz"), Modifier.size(19.dp).padding(start = 4.dp), tint = p.content)
                 }
             }
         }
@@ -535,6 +558,7 @@ fun BottomBar(
                         onDragEnd = {
                             if (armed) {
                                 haptics.confirm()
+                                wobble(capJelly, 6f)
                                 onExpand()
                             } else {
                                 haptics.tick(0.4f)
@@ -545,8 +569,9 @@ fun BottomBar(
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             // the end of the bar sticks to the finger
-                            val v = (barPx / 2f - under(change.position.x, startX, barPx / 2f)) / travel
-                            follow(1f - v)
+                            val out = barPx / 2f - under(change.position.x, startX, barPx / 2f)
+                            val v = out / travel
+                            follow(along(travel - out))
                             val nowArmed = v > 0.3f
                             if (nowArmed != armed) { armed = nowArmed; if (armed) haptics.threshold() else haptics.tick() }
                         },
@@ -554,8 +579,9 @@ fun BottomBar(
                 }
                 .graphicsLayer {
                     val j = bubbleJelly.value
-                    scaleX = (1f + 0.12f * j) * plusPress
-                    scaleY = (1f - 0.12f * j) * plusPress
+                    val gulp = 0.12f * sin(PI.toFloat() * ramp(t(), 0.55f, 1f)) + 0.08f * hungry * ramp(t(), 0f, 0.7f)
+                    scaleX = (1f + gulp + 0.12f * j) * plusPress
+                    scaleY = (1f + gulp - 0.12f * j) * plusPress
                     translationY = lift()
                 }
                 .floating(CircleShape, p, elevation = 14.dp)
@@ -590,12 +616,7 @@ fun BottomBar(
                                     plusOpen -> { haptics.fall(); onPlusLongPress() }
                                     downloadMode != 0 -> { haptics.rise(); onDownloads() }
                                     collapsed -> { haptics.tap(); onExpand() }
-                                    else -> {
-                                        haptics.newTab()
-                                        // (a quarter turn looks like none, so it can start over unseen)
-                                        if (!p.reduceMotion) scope.launch { spinTap.snapTo(0f); spinTap.animateTo(180f, spring(0.6f, 260f)); spinTap.snapTo(0f) }
-                                        onNewTab()
-                                    }
+                                    else -> { haptics.newTab(); onNewTab() }
                                 }
                             }
                             1 -> plusPressed = false
@@ -625,7 +646,7 @@ fun BottomBar(
                                     if (nowArmed && !armed) haptics.threshold()
                                     armed = nowArmed
                                 }
-                                if (armed) { haptics.confirm(); wobble(bubbleJelly, 5f) } else haptics.fall()
+                                if (armed) haptics.confirm() else haptics.fall()
                                 onPlusCrankEnd(armed)
                             }
                         }
@@ -656,7 +677,7 @@ fun BottomBar(
                         Icon(Icons.Rounded.Download, tr("Pobrane"), Modifier.size(24.dp).graphicsLayer { translationY = y.dp.toPx() }, tint = Color.White)
                     }
                     2 -> Icon(Icons.Rounded.DownloadDone, tr("Pobrane"), Modifier.size(22.dp), tint = Color.White)
-                    else -> Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(28.dp).graphicsLayer { rotationZ = plusReveal() * 405f + spinTap.value }, tint = Color.White)
+                    else -> Icon(Icons.Rounded.Add, tr("Nowa karta"), Modifier.size(28.dp).graphicsLayer { rotationZ = plusReveal() * 405f }, tint = Color.White)
                 }
             }
         }

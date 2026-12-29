@@ -92,7 +92,6 @@ import app.frost.browser.util.Urls
 import app.frost.browser.engine.PopupGuard
 import app.frost.browser.util.BackdropPhoto
 import app.frost.browser.util.Backdrop
-import app.frost.browser.util.Behind
 import app.frost.browser.util.Favorite
 import app.frost.browser.sync.AccountState
 import app.frost.browser.sync.SyncService
@@ -143,7 +142,6 @@ fun BrowserScreen(
 
     val pageHaze = remember { HazeState() }
     var pageTopColor by remember { mutableStateOf<Color?>(null) }
-    var pageGround by remember { mutableStateOf<Color?>(null) }       // what the page is painted on
     var pageFootDark by remember { mutableStateOf<Boolean?>(null) }   // is the page dark at its bottom edge
     val container = remember { GeckoContainer(context) }
     val selected = tabs.selected
@@ -264,7 +262,7 @@ fun BrowserScreen(
             val h = (vh * (w / vw.toFloat())).toInt().coerceAtLeast(1)
             val bmp = container.snapshot(w, h) ?: return
             if (blank(bmp, coverOf(tab))) { bmp.recycle(); return }
-            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); pageGround = ClearPage.groundOf(bmp.sample(), pageGround); tab.topColor = pageTopColor; tab.footDark = pageFootDark; tab.ground = pageGround }
+            if (tab == tabs.selected) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
             bmp.prepareToDraw()   // on its way to the GPU before the card needs it
             tabs.picture(tab, bmp.asImageBitmap())
             if (sharp) trimThumbnails()
@@ -272,7 +270,7 @@ fun BrowserScreen(
             // just the colour at the top of the page (tints the status bar, like Safari): a tiny copy
             val bmp = container.snapshot(24, (24f * vh / vw).toInt().coerceAtLeast(8)) ?: return
             // nothing painted yet: an all-black (or see-through) picture, or the cover, says nothing about the page
-            if (tab == tabs.selected && !blank(bmp, coverOf(tab))) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); pageGround = ClearPage.groundOf(bmp, pageGround); tab.topColor = pageTopColor; tab.footDark = pageFootDark; tab.ground = pageGround }
+            if (tab == tabs.selected && !blank(bmp, coverOf(tab))) { setTop(topColorOf(bmp)); pageFootDark = footDark(bmp); tab.topColor = pageTopColor; tab.footDark = pageFootDark }
             bmp.recycle()
             container.repaint()
         }
@@ -881,7 +879,7 @@ fun BrowserScreen(
     // new tab -> forget the old page's colour until we sample the new one
     LaunchedEffect(selected?.id) {
         // (or start from what this one looked like last time)
-        pageTopColor = selected?.topColor; pageFootDark = selected?.footDark; pageGround = selected?.ground
+        pageTopColor = selected?.topColor; pageFootDark = selected?.footDark
         delay(120); container.repaint()
         // the second look is for pages slow to paint: the first may still see the previous one
         // (a tab the engine held on to does not always say that it is back on screen)
@@ -890,13 +888,16 @@ fun BrowserScreen(
         delay(1800); capture(tabs.selected, thumbnail = false)
     }
 
+    // the phone turned dark or light: pages that follow it repaint themselves, so look at them again
+    LaunchedEffect(p.dark) { delay(450); capture(tabs.selected, thumbnail = false); delay(1600); capture(tabs.selected, thumbnail = false) }
+
     // the strip behind the clock / wifi / battery icons takes the page's own top colour
     val pageDark = !onStart && !isPrivate && prefs.isDark(remember(selected?.url) { PopupGuard.siteOf(selected?.url ?: "") })
     // (the switcher keeps the look it was opened with until a card has covered it)
     SideEffect { if (!showSwitcher) app.overDarkPage = pageDark || isPrivate }
     val fallbackTop = when {
         isPrivate -> Color(0xFF15122B)
-        p.dark -> Color(coverOf(selected))
+        p.dark -> p.base
         pageDark -> Color(0xFF131417)
         else -> Color.White
     }
@@ -925,25 +926,6 @@ fun BrowserScreen(
         if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
-
-    // ---- see-through pages: the wallpaper (or the start screen's backdrop) shows where the page is bare ----
-    val clearOn = ClearPage.supported && prefs.pageGlass > 0 && !immersive
-    val onWallpaper = clearOn && prefs.behindPages == Behind.Wallpaper
-    val behindBlur = with(density) { prefs.behindBlur.dp.roundToPx() }
-    SideEffect { (view.context as? android.app.Activity)?.window?.let { ClearPage.window(it, onWallpaper, behindBlur) } }
-    // a page that gets another ground is solid for a moment and clears up again
-    val clearing = remember { Animatable(0f) }
-    // until the page has been looked at, the engine's own plain cover is its ground
-    val ground = pageGround ?: if (pageTopColor == null) Color(coverOf(selected)) else null
-    LaunchedEffect(ground, clearOn, onStart, showSwitcher) {
-        // it comes out of its card solid
-        if (showSwitcher) { clearing.snapTo(0f); return@LaunchedEffect }
-        if (p.reduceMotion) { clearing.snapTo(1f); return@LaunchedEffect }
-        if (ground == null) clearing.snapTo(0f)
-        else { if (clearing.value > 0.5f) clearing.snapTo(0f); clearing.animateTo(1f, tween(320)) }
-    }
-    val lens = remember { ClearPage.Lens() }
-    val leavingLens = remember { ClearPage.Lens() }
 
     // ---- fullscreen video and games: no system bars, turned to fit, the screen stays on ----
     val wide = selected?.fullscreenWide
@@ -1016,8 +998,6 @@ fun BrowserScreen(
         }
         scaleX = sx
         scaleY = sy
-        // (on its way to a card the page turns solid, as the cards are)
-        renderEffect = if (clearOn && !onStart) lens.of(ground, prefs.pageGlass / 100f * clearing.value * (1f - ramp(pe, 0f, 0.35f)), 6.dp.toPx()) else null
     }
 
     val homeFace = HomeFace(rootW.toInt(), rootH.toInt(), statusH.toInt()) { priv ->
@@ -1033,12 +1013,11 @@ fun BrowserScreen(
         Modifier
             .fillMaxSize()
             .onSizeChanged { rootW = it.width.toFloat(); rootH = it.height.toFloat() }
-            .then(if (clearOn) Modifier else Modifier.background(statusColor))
+            .background(statusColor)
     ) {
-        if (clearOn && !onWallpaper) StartBackdrop(isPrivate, prefs.backdrop, photo)
         // the switcher's dusk background: there from the start of a pull, the shrinking page uncovers it
         if (pulling) {
-            Box(Modifier.fillMaxSize().hazeSource(pageHaze, zIndex = -1f).graphicsLayer { alpha = if (clearOn) ramp(pullShare(), 0f, 0.3f) else 1f }) { DuskBackground(selected, isPrivate) }
+            Box(Modifier.fillMaxSize().hazeSource(pageHaze, zIndex = -1f)) { DuskBackground(selected, isPrivate) }
         }
 
         leaving?.let { old ->
@@ -1047,7 +1026,6 @@ fun BrowserScreen(
                     val x = when (pageEnter) { PageEnter.FromRight -> size.width; PageEnter.FromLeft -> -size.width; else -> pageX.value }
                     translationX = if (x > 0f) x - size.width else x + size.width
                     alpha = if (x == 0f) 0f else 1f
-                    renderEffect = if (clearOn && !old.atHome) leavingLens.of(old.ground, prefs.pageGlass / 100f, 6.dp.toPx()) else null
                 }.background(leavingColor).statusBarsPadding()
             ) { CardFace(old, plain = leavingColor) { 1f } }
         }
@@ -1204,7 +1182,6 @@ fun BrowserScreen(
                     scope.launch { plusReveal.animateTo(if (open) 1f else 0f, if (open) spring(0.55f, 260f) else spring(0.85f, 420f)) }
                 },
                 plusReveal = { plusReveal.value.coerceAtLeast(0f) },
-                pullArmed = pullArmed,
                 downloadMode = when {
                     runningDownloads.isNotEmpty() -> 1
                     downloadJustDone -> 2
@@ -1576,9 +1553,6 @@ private fun blank(bmp: Bitmap, cover: Int): Boolean {
     }
     return true
 }
-
-/** A handful of a picture's pixels, enough to tell its colours. */
-private fun Bitmap.sample(): Bitmap = if (width <= 32) this else Bitmap.createScaledBitmap(this, 24, (24f * height / width).toInt().coerceAtLeast(8), false)
 
 /** Is the page dark along its bottom edge (behind the system's buttons)? */
 private fun footDark(bmp: Bitmap): Boolean {

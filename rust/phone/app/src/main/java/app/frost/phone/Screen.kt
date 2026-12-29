@@ -39,8 +39,6 @@ class Screen(context: Context, private val pages: Pages) : GLSurfaceView(context
     init {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(8, 8, 8, 8, 0, 0)
-        // see-through pages show the wallpaper
-        holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         preserveEGLContextOnPause = true
         setRenderer(this)
         renderMode = RENDERMODE_WHEN_DIRTY

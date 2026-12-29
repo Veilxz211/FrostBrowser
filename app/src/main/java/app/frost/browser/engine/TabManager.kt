@@ -38,8 +38,6 @@ class Tab(val id: String, url: String, title: String, lastActive: Long, val priv
     /** Colour along the page's top edge and whether its bottom is dark, as last seen: known before the page is back on screen. */
     var topColor: androidx.compose.ui.graphics.Color? = null
     var footDark: Boolean? = null
-    /** The colour most of the page is painted on; see-through pages let it go. */
-    var ground: androidx.compose.ui.graphics.Color? = null
     /** Nothing but the start screen. */
     val atHome get() = url == Urls.HOME && parentId == null
     /** The engine holds the page, so it shows at once (otherwise it is loaded again). */

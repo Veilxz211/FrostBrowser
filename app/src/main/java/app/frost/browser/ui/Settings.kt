@@ -19,7 +19,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import app.frost.browser.util.Backdrop
-import app.frost.browser.util.Behind
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import app.frost.browser.util.BackdropPhoto
@@ -139,7 +138,7 @@ private enum class Room(val title: String, val icon: ImageVector) {
 
 /** What the settings' own search looks through: the name of each switch and where it is. */
 private val index: List<Pair<String, Room>> = listOf(
-    Room.Look to listOf("Motyw", "Ciemne strony", "Przezroczyste strony", "Rozmycie", "Kolor", "Ogranicz animacje"),
+    Room.Look to listOf("Motyw", "Ciemne strony", "Rozmycie", "Kolor", "Ogranicz animacje"),
     Room.Start to listOf("Tło", "Powitanie", "Polubione na ekranie głównym", "Często odwiedzane"),
     Room.Bar to listOf("Rozmiar paska", "Krycie paska", "Chowaj pasek przy przewijaniu", "Przesuń pasek, aby zmienić kartę", "Pociągnij w dół, aby odświeżyć", "Ściśnij, aby streścić", "Wibracje"),
     Room.Search to listOf("Wyszukiwarka", "Podpowiedzi wyszukiwania", "Podpowiedzi z historii", "Skróty wyszukiwania"),
@@ -394,18 +393,6 @@ private fun LookRoom(app: BrowserApp) {
         Gap()
         Toggle(tr("Ciemne strony"), tr("Jasne strony też będą ciemne. Pojedynczą stronę przełączysz w narzędziach strony."), prefs.darkPages) { prefs.darkPages = it; app.applyEngineSettings(); app.pages.refreshLooks() }
     }
-    if (ClearPage.supported) Card {
-        Label(tr("Przezroczyste strony"))
-        Slide(tr("Przezroczystość"), prefs.pageGlass, 0..80, 5, { if (it == 0) tr("Wyłączone") else "$it%" }) { prefs.pageGlass = it }
-        if (prefs.pageGlass > 0) {
-            Gap()
-            Segmented(Behind.entries, prefs.behindPages, { tr(it.label) }) { prefs.behindPages = it; haptics.tick() }
-            if (prefs.behindPages == Behind.Wallpaper) {
-                Gap()
-                Slide(tr("Rozmycie tapety"), prefs.behindBlur, 0..40, 4, { if (it == 0) tr("Wyłączone") else "$it" }) { prefs.behindBlur = it }
-            }
-        }
-    }
     Card {
         Label(tr("Kolor"))
         AccentPicker(prefs.accent) { prefs.accent = it; haptics.confirm() }
@@ -463,7 +450,7 @@ private fun BarRoom(app: BrowserApp) {
         Slide(tr("Krycie paska"), prefs.barFill, 10..100, 5, { "$it%" }) { prefs.barFill = it }
     }
     Card {
-        Toggle(tr("Chowaj pasek przy przewijaniu"), tr("Pasek wsuwa się w przycisk +"), prefs.collapseBarOnScroll) { prefs.collapseBarOnScroll = it }
+        Toggle(tr("Chowaj pasek przy przewijaniu"), tr("Pasek wpływa w przycisk +"), prefs.collapseBarOnScroll) { prefs.collapseBarOnScroll = it }
         Line()
         Toggle(tr("Przesuń pasek, aby zmienić kartę"), tr("W bok: poprzednia/następna, w górę: karty"), prefs.swipeBarForTabs) { prefs.swipeBarForTabs = it }
         Line()

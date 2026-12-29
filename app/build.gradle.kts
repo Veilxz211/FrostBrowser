@@ -17,8 +17,8 @@ android {
         applicationId = "app.frost.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "0.18.0"
+        versionCode = 25
+        versionName = "0.18.1"
         // -Pfrost.idSuffix=.preview builds a copy that installs next to the real Frost (own tabs and settings)
         providers.gradleProperty("frost.idSuffix").orNull.let { suffix ->
             if (suffix != null) applicationIdSuffix = suffix

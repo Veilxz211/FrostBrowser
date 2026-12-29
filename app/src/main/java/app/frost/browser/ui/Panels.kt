@@ -257,20 +257,6 @@ fun PinchIndicator(fraction: Float, haze: HazeState, modifier: Modifier = Modifi
 
 // ---------------------------------------------------------------- start screen
 
-/** What lies behind the start screen: the accent's soft lights, a photo or just the plain colour. */
-@Composable
-fun StartBackdrop(private: Boolean, backdrop: app.frost.browser.util.Backdrop, photo: androidx.compose.ui.graphics.ImageBitmap?) {
-    val p = palette()
-    val onPhoto = !private && backdrop == app.frost.browser.util.Backdrop.Photo && photo != null
-    Box(Modifier.fillMaxSize().background(if (private) Color(0xFF0D0B1E) else p.base)) {
-        if (onPhoto) {
-            androidx.compose.foundation.Image(photo!!, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            // enough shade for the clock and the words to read on any picture
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.36f)))))
-        } else if (private || backdrop != app.frost.browser.util.Backdrop.Plain) Aurora(auroraColors(p, private), intensity = if (private) 0.8f else if (p.dark) 0.42f else 0.5f)
-    }
-}
-
 /** Blurred colour blobs drifting slowly behind the logo; violet and quiet when private. */
 @Composable
 fun StartScreen(
@@ -298,7 +284,11 @@ fun StartScreen(
             .background(if (private) Color(0xFF0D0B1E) else p.base),
         contentAlignment = Alignment.Center,
     ) {
-        StartBackdrop(private, backdrop, photo)
+        if (onPhoto) {
+            androidx.compose.foundation.Image(photo!!, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            // enough shade for the clock and the words to read on any picture
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.36f)))))
+        } else if (private || backdrop != app.frost.browser.util.Backdrop.Plain) Aurora(auroraColors(p, private), intensity = if (private) 0.8f else if (p.dark) 0.42f else 0.5f)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (private) {
                 Icon(
@@ -319,19 +309,19 @@ fun StartScreen(
             val sites = remember { Animatable(if (p.reduceMotion || settled) 1f else 0f) }
             LaunchedEffect(Unit) { if (sites.value < 1f) { kotlinx.coroutines.delay(260); sites.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 170f)) } }
             Column(
-                Modifier.graphicsLayer { alpha = sites.value.coerceIn(0f, 1f) },
+                Modifier.graphicsLayer { alpha = sites.value.coerceIn(0f, 1f); translationY = (1f - sites.value) * 36.dp.toPx() },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             // favourites live on the start screen, always
             if (favorites.isNotEmpty()) {
                 Spacer(Modifier.height(40.dp))
-                FavoritesGrid(favorites, ink = content, onOpen = onOpenFavorite, onRemove = onRemoveFavorite, arrive = !settled)
+                FavoritesGrid(favorites, ink = content, onOpen = onOpenFavorite, onRemove = onRemoveFavorite)
             }
             if (!private && frequent.isNotEmpty()) {
                 Spacer(Modifier.height(if (favorites.isEmpty()) 40.dp else 26.dp))
                 Text(tr("Często odwiedzane"), color = content.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
-                FavoritesGrid(frequent, ink = content, onOpen = onOpenFavorite, onRemove = {}, arrive = !settled, after = favorites.size.coerceAtMost(12))
+                FavoritesGrid(frequent, ink = content, onOpen = onOpenFavorite, onRemove = {})
             }
             }
         }
