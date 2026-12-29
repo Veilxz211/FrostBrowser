@@ -24,7 +24,7 @@ user.FindWindowW.restype = wintypes.HWND
 class Frost:
     def __init__(self, name, *args):
         self.data = os.path.join(os.environ["TEMP"], "frost-" + name)
-        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1")
+        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1", FROST_CLEAR="1")
         self.args = args
         self.proc = subprocess.Popen([exe, *args], env=self.env, stderr=open(os.path.join(out, name + ".txt"), "a"))
         self.hwnd = None

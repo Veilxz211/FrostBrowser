@@ -573,7 +573,7 @@ impl Web {
             }
         }
         let mut looks: HashMap<u32, &mut PageVisual> = self.pages.iter_mut().map(|(id, p)| (*id, &mut p.look)).collect();
-        scene.arrange(f.base, &f.pages, (f.area.width(), f.area.height()), &f.frosts, s, &mut looks)
+        scene.arrange(f.base, f.veil, &f.pages, (f.area.width(), f.area.height()), &f.frosts, s, &mut looks)
     }
     pub fn rescale(&mut self, s: f32) { self.scale = s; for p in self.pages.values_mut() { p.bounds = RECT::default(); if let Ok(c) = p.ctl.cast::<ICoreWebView2Controller3>() { let _ = unsafe { c.SetRasterizationScale(s as f64) }; } } }
     pub fn moved(&self) { for p in self.pages.values() { let _ = unsafe { p.ctl.NotifyParentWindowPositionChanged() }; } }

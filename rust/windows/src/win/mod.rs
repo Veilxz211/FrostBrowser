@@ -181,6 +181,7 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     let fonts = ["segoeui.ttf", "seguisym.ttf"].iter().filter_map(|f| std::fs::read(std::path::Path::new(r"C:\Windows\Fonts").join(f)).ok()).collect();
     let mut frost = Frost::new(&ctx, Config { dir: dir.clone(), form: Form::Desktop, version: VERSION.into(), system_polish: sys::polish(), fonts });
     frost.system_dark = sys::dark();
+    frost.can_clear = sys::clear(hwnd);
     if let Some(u) = url { frost.open(&u, false, false); }
     let gpu = Gpu::new(size.0, size.1)?;
     let (tx, rx) = mpsc::channel();
@@ -419,7 +420,7 @@ impl App {
                 self.poke();
                 DONE
             }
-            WM_SETTINGCHANGE => { let d = sys::dark(); let mut f = self.sh.frost.borrow_mut(); if f.system_dark != d { f.system_dark = d; } drop(f); self.poke(); None }
+            WM_SETTINGCHANGE => { let d = sys::dark(); let mut f = self.sh.frost.borrow_mut(); f.system_dark = d; f.can_clear = sys::clear(self.hwnd); drop(f); self.poke(); None }
             WM_TIMECHANGE => { frost::app::CLOCK.store(sys::clock(), std::sync::atomic::Ordering::Relaxed); None }
             WM_SETFOCUS => { if self.focus.is_some() { self.sh.refocus.set(true); } self.poke(); DONE }
             WM_ACTIVATE => { if wp.0 & 0xFFFF != 0 { self.sh.refocus.set(true); self.poke(); } else { self.events.push(egui::Event::PointerGone); } None }

@@ -6,12 +6,17 @@ use std::{collections::HashMap, fs, path::{Path, PathBuf}, time::{SystemTime, UN
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Language { #[default] System, Polish, English }
 
+/// How much of the desktop shows through the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Clear { Off, #[default] Soft, Strong }
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub theme: ThemeMode,
     pub accent: Accent,
     pub bar: BarSize,
+    pub clear: Clear,
     pub reduce_motion: bool,
     pub hide_on_scroll: bool,
     pub language: Language,
@@ -32,7 +37,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
-            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, reduce_motion: false, hide_on_scroll: true,
+            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, clear: Clear::Soft, reduce_motion: false, hide_on_scroll: true,
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
             refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, restore: true, ask_where: false, greeting: true, tour: 0,
         }

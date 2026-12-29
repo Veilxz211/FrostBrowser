@@ -180,7 +180,14 @@ impl Stage {
         let (w, h) = ((self.size.x * self.scale) as usize, (self.size.y * self.scale) as usize);
         let (f, prims) = self.last.as_ref().unwrap();
         let b = f.base;
-        let mut c = Canvas { w, h, px: vec![[b.r() as f32, b.g() as f32, b.b() as f32]; w * h], scale: self.scale };
+        // a made-up desktop, already blurred
+        let wall = |i: usize| {
+            let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+            let s = ((x * 5.0 + y * 3.0).sin() + (y * 6.0 - x * 2.0).cos() + 2.0) / 4.0;
+            [20.0 + 220.0 * s * x, 70.0 + 110.0 * s, 210.0 - 130.0 * x * s]
+        };
+        let own = [b.r() as f32, b.g() as f32, b.b() as f32];
+        let mut c = Canvas { w, h, px: (0..w * h).map(|i| if f.veil < 1.0 { let v = wall(i); [0, 1, 2].map(|k| v[k] + (own[k] - v[k]) * f.veil) } else { own }).collect(), scale: self.scale };
         for l in &f.pages {
             let Some(t) = self.pages.get(&l.id) else { continue };
             for y in 0..h { for x in 0..w {
@@ -234,7 +241,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 9] = [("page", s_page), ("fold", s_fold), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 10] = [("clear", s_clear), ("page", s_page), ("fold", s_fold), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -247,6 +254,18 @@ fn s_page(out: PathBuf) {
         s.step(12);
         s.shot(if dark { "page_dark" } else { "page_light" });
         if !dark { s.key(Key::Tab, Modifiers::CTRL); s.step(9); s.shot("page_turn"); s.step(80); s.drag(cap.center(), cap.center() - vec2(260.0, 0.0), 20, None); s.shot("page_swipe"); s.drop(); s.step(60); assert_eq!(s.frost.current().unwrap().host(), "youtube.com"); }
+    }
+}
+fn s_clear(out: PathBuf) {
+    for dark in [false, true] {
+        let n = |s: &str| format!("clear_{s}{}", if dark { "_dark" } else { "" });
+        let mut s = Stage::new(if dark { "cd" } else { "cl" }, out.clone(), Form::Desktop, dark, tabs);
+        s.frost.can_clear = true;
+        s.step(90); s.shot(&n("page"));
+        s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(100); s.shot(&n("cards"));
+        let mut s = Stage::new(if dark { "ed" } else { "el" }, out.clone(), Form::Desktop, dark, |_| {});
+        s.frost.can_clear = true;
+        s.step(120); s.shot(&n("start"));
     }
 }
 fn s_fold(out: PathBuf) {

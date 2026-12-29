@@ -59,6 +59,8 @@ pub struct PageVisual { pub visual: ContainerVisual, round: Round, was: Option<(
 pub struct Scene {
     c: Compositor,
     base: CompositionColorBrush,
+    /// What is behind the window, blurred.
+    behind: SpriteVisual,
     under: ContainerVisual,
     blurs: ContainerVisual,
     ui: SpriteVisual,
@@ -96,14 +98,18 @@ impl Scene {
             let ui = c.CreateSpriteVisual()?;
             ui.SetBrush(&brush)?;
             fill(&ui.cast()?)?;
+            let behind = c.CreateSpriteVisual()?;
+            fill(&behind.cast()?)?;
+            behind.SetIsVisible(false)?;
             let kids = root.Children()?;
+            kids.InsertAtTop(&behind)?;
             kids.InsertAtTop(&floor)?;
             kids.InsertAtTop(&under)?;
             kids.InsertAtTop(&blurs)?;
             kids.InsertAtTop(&ui)?;
             target.SetRoot(&root)?;
             let blur = Self::factory(&c, scale)?;
-            Ok(Scene { c, base, under, blurs, ui, blur, pool: vec![], order: vec![], _root: root, _target: target, _queue: queue })
+            Ok(Scene { c, base, behind, under, blurs, ui, blur, pool: vec![], order: vec![], _root: root, _target: target, _queue: queue })
         }
     }
     fn factory(c: &Compositor, scale: f32) -> Result<CompositionEffectFactory> {
@@ -115,6 +121,7 @@ impl Scene {
         self.blur = Self::factory(&self.c, scale)?;
         self.blurs.Children()?.RemoveAll()?;
         self.pool.clear();
+        self.behind.SetBrush(None::<&CompositionBrush>)?;
         Ok(())
     }
 
@@ -127,8 +134,14 @@ impl Scene {
     pub fn drop_page(&mut self, id: u32, p: &PageVisual) { if self.order.contains(&id) { self.order.retain(|o| *o != id); let _ = self.under.Children().and_then(|k| k.Remove(&p.visual)); } }
 
     /// Puts everything where it is in this picture.
-    pub fn arrange<'a>(&mut self, base: Color32, layers: &[PageLayer], area: (f32, f32), frosts: &[FrostRect], scale: f32, pages: &mut HashMap<u32, &'a mut PageVisual>) -> Result<()> {
-        self.base.SetColor(color(base))?;
+    pub fn arrange<'a>(&mut self, base: Color32, veil: f32, layers: &[PageLayer], area: (f32, f32), frosts: &[FrostRect], scale: f32, pages: &mut HashMap<u32, &'a mut PageVisual>) -> Result<()> {
+        if veil < 1.0 && self.behind.Brush().is_err() {
+            let brush = self.blur.CreateBrush()?;
+            brush.SetSourceParameter(h!("backdrop"), &self.c.CreateHostBackdropBrush()?)?;
+            self.behind.SetBrush(&brush)?;
+        }
+        self.behind.SetIsVisible(veil < 1.0)?;
+        self.base.SetColor(Color { A: (veil * 255.0) as u8, ..color(base) })?;
         let shown: Vec<u32> = layers.iter().map(|l| l.id).filter(|id| pages.contains_key(id)).collect();
         if shown != self.order {
             let kids = self.under.Children()?;

@@ -2,6 +2,7 @@
 use std::{path::{Path, PathBuf}, sync::OnceLock, time::Duration};
 use windows::{
     Win32::{
+        Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute},
         Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
         Globalization::GetUserDefaultUILanguage,
         System::{
@@ -61,6 +62,14 @@ fn read(root: HKEY, path: &str, name: PCWSTR) -> Option<u32> {
     unsafe { RegGetValueW(root, &HSTRING::from(path), name, RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as _), Some(&mut n)) }.is_ok().then_some(v)
 }
 pub fn dark() -> bool { read(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", w!("AppsUseLightTheme")) == Some(0) }
+
+/// Whether Windows lets the desktop show through this window: from Windows 11 on, unless its owner turned such effects off
+/// or the battery is being saved.
+pub fn clear(hwnd: HWND) -> bool {
+    let on = windows::core::BOOL(1);
+    let can = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4) }.is_ok();
+    can && (std::env::var_os("FROST_CLEAR").is_some() || windows::UI::ViewManagement::UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(false))
+}
 
 fn write(path: &str, name: Option<&str>, value: &str) -> Result<()> {
     let (v, name) = (wide(value), name.map(HSTRING::from));

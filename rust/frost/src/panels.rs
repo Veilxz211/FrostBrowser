@@ -1,5 +1,5 @@
 //! History, downloads, favourites and settings: a card in the middle on a computer, a sheet on a phone.
-use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, lerp, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Language, now}, theme::{Accent, BarSize, ThemeMode, a}, urls::{self, Engine}};
+use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, lerp, ramp}, menu::switch, overview::Scroll, store::{Clear, DownloadState, Language, now}, theme::{Accent, BarSize, ThemeMode, a}, urls::{self, Engine}};
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -249,6 +249,7 @@ impl Frost {
                 self.pick(&mut l, tr("Motyw", "Theme"), &mut pr.theme, &[(ThemeMode::System, tr("Systemowy", "System")), (ThemeMode::Light, tr("Jasny", "Light")), (ThemeMode::Dark, tr("Ciemny", "Dark"))]);
                 self.accents(&mut l, &mut pr.accent);
                 self.pick(&mut l, tr("Wielkość paska", "Size of the bar"), &mut pr.bar, &[(BarSize::Small, tr("Mały", "Small")), (BarSize::Normal, tr("Normalny", "Normal")), (BarSize::Large, tr("Duży", "Large"))]);
+                if self.can_clear { self.pick(&mut l, tr("Przezroczystość okna", "See-through window"), &mut pr.clear, &[(Clear::Off, tr("Brak", "Off")), (Clear::Soft, tr("Lekka", "Soft")), (Clear::Strong, tr("Mocna", "Strong"))]); }
                 self.flip(&mut l, tr("Chowaj pasek przy przewijaniu", "Hide the bar while scrolling"), tr("Wlewa się do plusa i wraca, gdy przewiniesz w górę", "It pours into the plus and comes back when you scroll up"), &mut pr.hide_on_scroll);
                 self.flip(&mut l, tr("Powitanie na ekranie startowym", "Greeting on the start screen"), "", &mut pr.greeting);
                 self.flip(&mut l, tr("Mniej ruchu", "Less motion"), tr("Bez płynów i sprężyn", "No liquid, no springs"), &mut pr.reduce_motion);

@@ -120,7 +120,7 @@ class Screen(context: Context, private val pages: Pages) : GLSurfaceView(context
         m.restartInput(this)
         if (on) m.showSoftInput(this, 0) else m.hideSoftInputFromWindow(windowToken, 0)
     }
-    override fun onCheckIsTextEditor() = true
+    override fun onCheckIsTextEditor() = typing || pages.current() != null
     override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
         if (!typing) return pages.current()?.textInput?.onCreateInputConnection(info)
         info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS

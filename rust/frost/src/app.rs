@@ -1,5 +1,5 @@
 //! The state of the browser, what the platform tells it and what it wants from the platform.
-use crate::{bar::Bar, draw, i18n::{self, tr}, math::{Spring, lerp_rect, ramp}, menu::Crank, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Download, DownloadState, Language, Link, Session, Store}, theme::{Palette, ThemeMode, mix}, urls};
+use crate::{bar::Bar, draw, i18n::{self, tr}, math::{Spring, lerp_rect, ramp}, menu::Crank, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Clear, Download, DownloadState, Language, Link, Session, Store}, theme::{Palette, ThemeMode, mix}, urls};
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, TextureHandle, Ui, pos2, vec2};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
@@ -120,6 +120,8 @@ pub struct Frame {
     pub frosts: Vec<FrostRect>,
     /// Under everything.
     pub base: Color32,
+    /// How much `base` covers; under 1 the blurred desktop shows through it.
+    pub veil: f32,
     /// Where pages are laid out.
     pub area: Rect,
     /// Keys go to the interface, not to the page.
@@ -192,6 +194,8 @@ pub struct Frost {
     pub insets: (f32, f32),
     /// The keyboard on the screen is up for the page: the page ends above it and the bar makes room.
     pub page_keys: bool,
+    /// The system can show what is behind the window.
+    pub can_clear: bool,
     pub maximized: bool,
     pub(crate) bar: Bar,
     pub(crate) crank: Crank,
@@ -213,7 +217,7 @@ impl Frost {
             icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent),
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
             time: 0.0, dt: 0.0, moving: false, hits: vec![], frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
-            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), page_keys: false, maximized: false, bar: Bar::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
+            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
             panels: Panels::new(), popups: Popups::new(), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
         f.speak();
@@ -641,10 +645,18 @@ impl Frost {
         }
         if self.moving { ctx.request_repaint(); }
         let base = if self.selected.is_none() || self.over.amount() > 0.001 { self.p.base } else { self.current().and_then(|t| t.top).unwrap_or(self.p.base) };
+        let veil = self.veil();
+        // the strip along the top is then a bare piece of what lies under everything
+        let base = if veil < 1.0 && self.selected.is_some() { Color32::from_rgb(self.strip[0] as u8, self.strip[1] as u8, self.strip[2] as u8) } else { base };
         Frame {
+            veil,
             cmds: std::mem::take(&mut self.cmds), pages, frosts: std::mem::take(&mut self.frosts), base, area: self.area, keyboard: self.keyboard, dark,
             title: self.current().filter(|t| !t.private).map(|t| t.name()).unwrap_or_default(),
         }
+    }
+    fn veil(&self) -> f32 {
+        if !self.can_clear || self.fullscreen { return 1.0; }
+        match (self.store.prefs.clear, self.p.dark) { (Clear::Off, _) => 1.0, (Clear::Soft, false) => 0.66, (Clear::Soft, true) => 0.62, (Clear::Strong, false) => 0.42, (Clear::Strong, true) => 0.36 }
     }
     pub fn is_moving(&self) -> bool { self.moving }
     /// Writes down everything; for when the window closes.
@@ -731,7 +743,7 @@ impl Frost {
         let c = Color32::from_rgb(self.strip[0] as u8, self.strip[1] as u8, self.strip[2] as u8);
         let ink = if 0.299 * self.strip[0] + 0.587 * self.strip[1] + 0.114 * self.strip[2] > 140.0 { Color32::from_rgb(0x12, 0x15, 0x1C) } else { Color32::from_rgb(0xF2, 0xF4, 0xF8) };
         let p = ui.painter().clone();
-        if self.selected.is_some() && o < 0.999 { p.rect_filled(r, 0.0, c); }
+        if self.selected.is_some() && o < 0.999 && self.veil() == 1.0 { p.rect_filled(r, 0.0, c); }
         if self.form == Form::Phone { return; }
         if let Some(t) = self.current().filter(|_| o < 0.5) {
             let private = t.private;
