@@ -90,6 +90,8 @@ struct App {
     /// Pixels to a point: that of the screen, times the size of the interface.
     scale: f32,
     dpi: f32,
+    /// Ctrl, Alt and Shift as the interface knows them.
+    keys: Modifiers,
     /// When the next picture is due, if at all.
     due: Option<f64>,
     ready: bool,
@@ -204,7 +206,7 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     }
     let mut web = Web::new(sh.clone(), hwnd, &dir);
     (web.scale, web.dpi) = (scale, scale);
-    let app = App { sh: sh.clone(), hwnd, ctx, web, gpu, rx, events: vec![], size, scale, dpi: scale, due: Some(0.0), ready: false, focus: None, held: None, inside: false, high: 0, full: None, title: String::new(), dark: None };
+    let app = App { sh: sh.clone(), hwnd, ctx, web, gpu, rx, events: vec![], keys: Modifiers::default(), size, scale, dpi: scale, due: Some(0.0), ready: false, focus: None, held: None, inside: false, high: 0, full: None, title: String::new(), dark: None };
     APP.set(Some(app));
     with(|a| a.picture());
     unsafe { let _ = ShowWindow(hwnd, if remembered.is_some_and(|r| r[4] == 1) { SW_SHOWMAXIMIZED } else { SW_SHOW }); let _ = SetForegroundWindow(hwnd); }
@@ -287,7 +289,9 @@ impl App {
 
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(self.size.0 as f32, self.size.1 as f32) / self.scale);
         let mut events = std::mem::take(&mut self.events);
-        events.insert(0, egui::Event::ModifiersChanged(modifiers()));
+        // only when they did change: every event asks for one more picture
+        let keys = modifiers();
+        if keys != self.keys { self.keys = keys; events.insert(0, egui::Event::ModifiersChanged(keys)); }
         let input = RawInput {
             screen_rect: Some(screen), time: Some(self.sh.now()), events, focused: true, max_texture_side: Some(8192),
             viewports: std::iter::once((egui::ViewportId::ROOT, egui::ViewportInfo { native_pixels_per_point: Some(self.scale), ..Default::default() })).collect(), ..Default::default()

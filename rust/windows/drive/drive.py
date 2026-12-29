@@ -2,7 +2,7 @@
 
 drive.py <frost.exe> <folder for pictures> [scene...]
 """
-import ctypes, functools, http.server, os, subprocess, sys, threading, time
+import re, ctypes, functools, http.server, os, subprocess, sys, threading, time
 from ctypes import wintypes
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 import pyautogui as p
@@ -55,6 +55,9 @@ class Frost:
         t = threading.Thread(target=act); self.rect(); b = (self.x, self.y, self.x + self.w, self.y + self.h); t.start()
         for i in range(n): ImageGrab.grab(b).resize((self.w // 2, self.h // 2)).save(os.path.join(out, f"film-{name}-{i:02}.png")); time.sleep(gap)
         t.join()
+    def proc_time(self):
+        t = [wintypes.FILETIME() for _ in range(4)]; ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(int(self.proc._handle)), *map(ctypes.byref, t))
+        return sum((x.dwHighDateTime << 32 | x.dwLowDateTime) for x in t[2:]) / 1e7
     def close(self):
         user.PostMessageW(wintypes.HWND(self.hwnd), 0x10, 1, 0)
         try: code = self.proc.wait(12)
@@ -178,8 +181,17 @@ def install():
     print("left", os.path.exists(home), [os.path.exists(x) for x in links], listed().returncode == 0, flush=True)
     assert not os.path.exists(home) and not any(map(os.path.exists, links)) and listed().returncode
 
+def rest():
+    "A page nobody touches must not keep the computer busy."
+    f = Frost("rest", HOME).size(1280, 820); p.moveTo(*f.at(600, 500)); time.sleep(8)
+    log = os.path.join(out, "rest.txt"); was = f.proc_time(); time.sleep(10); spent = f.proc_time() - was
+    p.moveTo(*f.at(140, 300)); time.sleep(3); p.moveTo(*f.at(600, 500)); time.sleep(3); f.close()
+    told = [(int(m[1]), float(m[2])) for m in re.finditer(r"pictures (\d+) in ([\d.]+) s", open(log).read())]
+    print(f"at rest: {spent:.2f} s of the processor in 10 s, pictures {told}", flush=True)
+    assert spent < .5 and any(t > 8 for _, t in told)
+
 failed = 0
-for s in [start, page, more, tabs, clear, big, web, ads, install, dark]:
+for s in [start, page, rest, more, tabs, clear, big, web, ads, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:
