@@ -10,6 +10,7 @@ const load = (u) => new Promise((r) => { const s = document.createElement("scrip
   say("google ads", await load("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"));
   say("doubleclick", await load("https://securepubads.g.doubleclick.net/tag/js/gpt.js"));
   say("jquery (ma się wczytać)", await load("https://code.jquery.com/jquery-3.7.1.min.js"));
+  await new Promise((r) => setTimeout(r, 800));
   say("ramka z reklamą", getComputedStyle(document.querySelector(".ad-banner-container")).display === "none" ? "ukryta" : "widać");
 })();
 </script>

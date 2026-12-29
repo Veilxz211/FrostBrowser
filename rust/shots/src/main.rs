@@ -269,6 +269,10 @@ fn s_tabs(out: PathBuf) {
         // a press chooses at once
         s.click(s.frost.tab_place(1).unwrap().center()); s.step(60);
         assert_eq!(s.frost.current().unwrap().host(), "github.com");
+        // press and release at once
+        let q = s.frost.tab_place(3).unwrap().center(); s.to(q); s.one(); s.button(true, PointerButton::Primary); s.button(false, PointerButton::Primary); s.step(60);
+        assert_eq!(s.frost.current().unwrap().host(), "pl.wikipedia.org");
+        s.click(s.frost.tab_place(1).unwrap().center()); s.step(60);
         // carried by hand to another place
         let r = s.frost.tab_place(1).unwrap();
         s.drag(r.center(), r.center() + vec2(r.width() * 2.0, -4.0), 24, None); s.shot(&n("carry")); s.drop(); s.step(60); s.shot(&n("carried"));

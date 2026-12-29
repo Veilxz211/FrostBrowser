@@ -370,12 +370,14 @@ impl Frost {
                 let q = ui.interact(r.intersect(all), ui.scope_id().with(("dock tab", v.id)), Sense::click_and_drag());
                 over = q.hovered();
                 // like in every browser of a computer: the press itself chooses
-                if q.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) && !sel { choose = Some(v.id); }
+                // (a quick click can begin and end within one frame)
+                if !sel && (q.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) || q.clicked()) { choose = Some(v.id); }
                 if q.drag_started() && ui.input(|i| i.pointer.primary_down()) && let Some(o) = origin { d.held = Some((v.id, o.x - r.left())); }
                 if q.drag_stopped() && held { let_go = true; }
                 if q.middle_clicked() { close = Some(v.id); }
                 if q.secondary_clicked() { menu = Some((v.id, finger.map_or(r.left(), |f| f.x))); }
-                if over { *hot = Some((Hot::Tab(v.id), r)); }
+                // the page of the chosen one is in sight anyway
+                if over && !sel { *hot = Some((Hot::Tab(v.id), r)); }
             }
             let rad = h / 2.0;
             if held { draw::shadow(&clip, r, rad, 18.0, if p.dark { 0.5 } else { 0.2 } * k); clip.rect_filled(r, draw::radius(rad), a(if sel { lamp } else { p.pop }, k)); clip.rect_stroke(r, draw::radius(rad), Stroke::new(1.2, a(p.accent, 0.5 * k)), StrokeKind::Inside); }
@@ -561,8 +563,10 @@ impl Frost {
                 let snap = t.snap.clone().filter(|_| self.selected != Some(id));
                 let w = 252.0;
                 let shot = if snap.is_some() { (w - 12.0) * 0.58 } else { 0.0 };
-                let title = painter.layout(t.name(), draw::semi(13.5), a(p.content, o), w - 28.0);
-                let th = title.size().y.min(36.0);
+                let mut job = egui::text::LayoutJob::simple(t.name(), draw::semi(13.5), a(p.content, o), w - 28.0);
+                job.wrap.max_rows = 2;
+                let title = painter.layout_job(job);
+                let th = title.size().y;
                 let r = fit(w, if snap.is_some() { shot + 6.0 } else { 0.0 } + th + 40.0);
                 draw::shadow(&painter, r, 18.0, 34.0, if p.dark { 0.5 } else { 0.2 } * o);
                 draw::panel(&painter, r, 18.0, a(p.pop, o), a(p.outline, o));
