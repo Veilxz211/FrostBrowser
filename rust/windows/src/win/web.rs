@@ -20,7 +20,7 @@ fn yes(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); l
 macro_rules! get { ($t:ty, $f:expr) => {{ let mut v: $t = Default::default(); let _ = $f(&mut v); v }}; }
 
 /// What the handlers of one page share.
-struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>> }
+struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>>, forced: Cell<bool> }
 
 pub struct Page { ctl: ICoreWebView2Controller, comp: ICoreWebView2CompositionController, view: ICoreWebView2, pub look: PageVisual, known: Rc<Known>, bounds: RECT, visible: bool, dark: bool, scripts: Rc<RefCell<Vec<String>>> }
 
@@ -45,7 +45,10 @@ pub struct Web {
     next: u64,
     pub current: Option<TabId>,
     pub area: Rect,
+    /// Pixels to a point of the interface, and to a point of a page.
     pub scale: f32,
+    pub dpi: f32,
+    clear: bool,
     pub dark: bool,
     pub failed: bool,
 }
@@ -64,7 +67,7 @@ impl Web {
         let s = sh.clone();
         let made = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |r, env| { later(&s, move |w| match (r, env) { (Ok(()), Some(e)) => w.start(e), _ => w.failed = true }); Ok(()) }));
         let ok = unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(dir.join("Pages").as_path()), &options, &made) };
-        Web { sh, hwnd, env: None, pages: HashMap::new(), early: vec![], making: HashSet::new(), waiting: HashMap::new(), downloads: HashMap::new(), next: 1, current: None, area: Rect::ZERO, scale: 1.0, dark: false, failed: ok.is_err() }
+        Web { sh, hwnd, env: None, pages: HashMap::new(), early: vec![], making: HashSet::new(), waiting: HashMap::new(), downloads: HashMap::new(), next: 1, current: None, area: Rect::ZERO, scale: 1.0, dpi: 1.0, clear: false, dark: false, failed: ok.is_err() }
     }
     fn start(&mut self, e: ICoreWebView2Environment) { self.env = Some(e); for c in std::mem::take(&mut self.early) { self.run(c); } }
     fn wait(&mut self, w: Waiting) -> u64 { self.next += 1; self.waiting.insert(self.next, w); self.next }
@@ -104,12 +107,12 @@ impl Web {
     fn dress(&mut self, id: TabId, private: bool, comp: ICoreWebView2CompositionController) -> Result<ICoreWebView2> {
         let sh = self.sh.clone();
         let look = sh.scene.borrow().as_ref().ok_or(windows::core::Error::empty())?.page()?;
-        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default() });
+        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default(), forced: Cell::new(false) });
         unsafe {
             let ctl: ICoreWebView2Controller = comp.cast()?;
             let v = ctl.CoreWebView2()?;
-            comp.SetRootVisualTarget(&look.visual)?;
-            if let Ok(c) = ctl.cast::<ICoreWebView2Controller3>() { let _ = c.SetShouldDetectMonitorScaleChanges(false); let _ = c.SetRasterizationScale(self.scale as f64); }
+            comp.SetRootVisualTarget(&look.inner)?;
+            if let Ok(c) = ctl.cast::<ICoreWebView2Controller3>() { let _ = c.SetShouldDetectMonitorScaleChanges(false); let _ = c.SetRasterizationScale(self.dpi as f64); }
             let s = v.Settings()?;
             let _ = s.SetIsStatusBarEnabled(true);
             let _ = s.SetIsBuiltInErrorPageEnabled(false);
@@ -192,6 +195,13 @@ impl Web {
                 match m["k"].as_str() {
                     Some("scroll") => h.event(Event::Scrolled { id, by: n(&m["by"]), y: n(&m["y"]) }),
                     Some("top") => { let c = |i: usize| n(&m["c"][i]).clamp(0.0, 255.0) as u8; h.event(Event::TopColor { id, rgb: [c(0), c(1), c(2)] }); }
+                    Some("ground") => {
+                        let c = |i: usize| n(&m["c"][i]).clamp(0.0, 255.0) as u8;
+                        let rgb = [c(0), c(1), c(2)];
+                        // a page made dark by force still says it is white
+                        let light = rgb.iter().map(|v| *v as u32).sum::<u32>() > 480;
+                        h.event(Event::Ground { id, rgb: if light && k.forced.get() { [0x12, 0x12, 0x12] } else { rgb } });
+                    }
                     Some("names") if k.generic.get() && h.prefs(|p| p.block_ads) => {
                         let list = |x: &serde_json::Value| x.as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).take(5000).collect::<Vec<_>>()).unwrap_or_default();
                         let css = h.guard.borrow().named(&list(&m["c"]), &list(&m["i"]), &k.exceptions.borrow());
@@ -364,7 +374,7 @@ impl Web {
         unsafe {
             for s in p.scripts.borrow_mut().drain(..) { let _ = p.view.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(s)); }
             let (refuse, block) = self.sh.prefs(|p| (p.refuse_cookies, p.block_ads));
-            let mut all = vec![include_str!("../page.js").replace("FROST_REFUSE", if refuse { "true" } else { "false" })];
+            let mut all = vec![include_str!("../page.js").replace("FROST_REFUSE", if refuse { "true" } else { "false" }).replace("FROST_CLEAR", if self.clear { "true" } else { "false" })];
             if block {
                 let y = self.sh.guard.borrow().look("https://www.youtube.com/watch?v=x").script;
                 if !y.is_empty() { all.push(format!("if(/(^|\\.)youtube\\.com$/.test(location.hostname)){{{y}}}")); }
@@ -387,10 +397,20 @@ impl Web {
         let Some(p) = self.pages.get(&id) else { return };
         unsafe {
             if let Ok(pr) = p.view.cast::<ICoreWebView2_13>().and_then(|v| v.Profile()) { let _ = pr.SetPreferredColorScheme(if self.dark { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT }); }
-            if let Ok(c) = p.ctl.cast::<ICoreWebView2Controller2>() { let c2 = if self.dark { COREWEBVIEW2_COLOR { A: 255, R: 0x12, G: 0x14, B: 0x1A } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } }; let _ = c.SetDefaultBackgroundColor(c2); }
+            if let Ok(c) = p.ctl.cast::<ICoreWebView2Controller2>() { let c2 = if self.clear { COREWEBVIEW2_COLOR::default() } else if self.dark { COREWEBVIEW2_COLOR { A: 255, R: 0x12, G: 0x14, B: 0x1A } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } }; let _ = c.SetDefaultBackgroundColor(c2); }
             let force = p.dark || (self.dark && self.sh.prefs(|p| p.dark_pages));
+            if p.known.forced.replace(force) != force { self.tell(p, true); }
             let _ = p.view.CallDevToolsProtocolMethod(w!("Emulation.setAutoDarkModeOverride"), &HSTRING::from(if force { r#"{"enabled":true}"# } else { "{}" }), None);
         }
+    }
+    fn tell(&self, p: &Page, again: bool) { let _ = unsafe { p.view.PostWebMessageAsJson(&HSTRING::from(format!(r#"{{"frost":"clear","on":{},"again":{again}}}"#, self.clear))) }; }
+    /// Whether pages show what is behind them.
+    pub fn set_clear(&mut self, on: bool) {
+        if self.clear == on { return; }
+        self.clear = on;
+        self.guard_changed();
+        self.recolour();
+        for p in self.pages.values() { self.tell(p, false); }
     }
     pub fn set_dark(&mut self, on: bool) { if self.dark != on { self.dark = on; self.recolour(); } }
     pub fn recolour(&mut self) { for id in self.pages.keys().copied().collect::<Vec<_>>() { self.colours(id); } }
@@ -575,7 +595,7 @@ impl Web {
         let mut looks: HashMap<u32, &mut PageVisual> = self.pages.iter_mut().map(|(id, p)| (*id, &mut p.look)).collect();
         scene.arrange(f.base, f.veil, &f.pages, (f.area.width(), f.area.height()), &f.frosts, s, &mut looks)
     }
-    pub fn rescale(&mut self, s: f32) { self.scale = s; for p in self.pages.values_mut() { p.bounds = RECT::default(); if let Ok(c) = p.ctl.cast::<ICoreWebView2Controller3>() { let _ = unsafe { c.SetRasterizationScale(s as f64) }; } } }
+    pub fn rescale(&mut self, s: f32, dpi: f32) { self.scale = s; self.dpi = dpi; for p in self.pages.values_mut() { p.bounds = RECT::default(); if let Ok(c) = p.ctl.cast::<ICoreWebView2Controller3>() { let _ = unsafe { c.SetRasterizationScale(dpi as f64) }; } } }
     pub fn moved(&self) { for p in self.pages.values() { let _ = unsafe { p.ctl.NotifyParentWindowPositionChanged() }; } }
     pub fn focus(&self, id: TabId) { if let Some(p) = self.pages.get(&id) { let _ = unsafe { p.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) }; } }
 

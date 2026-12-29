@@ -20,12 +20,13 @@ pub(crate) struct Search {
     at: usize,
     moved: bool,
     height: Spring,
-    glow: f32,
+    /// What it grows out of, if not out of the bar.
+    pub from: Option<Rect>,
 }
 
 impl Search {
     pub fn new() -> Self {
-        Search { s: Spring::new(0.0, 0.82, 330.0), open: false, fresh: false, text: String::new(), asked: String::new(), new_tab: false, private: false, suggestions: vec![], stale: false, hits: vec![], at: 0, moved: false, height: Spring::new(0.0, 0.9, 420.0), glow: 0.0 }
+        Search { s: Spring::new(0.0, 0.82, 330.0), open: false, fresh: false, text: String::new(), asked: String::new(), new_tab: false, private: false, suggestions: vec![], stale: false, hits: vec![], at: 0, moved: false, height: Spring::new(0.0, 0.9, 420.0), from: None }
     }
     pub fn amount(&self) -> f32 { self.s.x.clamp(0.0, 1.0) }
     pub fn is_open(&self) -> bool { self.open }
@@ -33,7 +34,7 @@ impl Search {
         self.open = true; self.fresh = true; self.new_tab = new_tab; self.private = private;
         self.text = text.into(); self.asked = text.into(); self.suggestions.clear(); self.stale = true; self.at = 0; self.moved = false;
         self.s.go(1.0);
-        self.glow = 1.0;
+        self.from = None;
     }
     pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
 }
@@ -71,12 +72,11 @@ impl Frost {
         if k < 0.004 && !self.search.open { return; }
         let o = k.clamp(0.0, 1.0);
         let p = if self.search.private { crate::theme::Palette::private() } else { self.p };
-        let g = self.geo();
-        // on a computer it opens out of the address, or out of the plus for a new tab
-        let place = self.address_rect();
-        let from = match place { Some(_) if self.search.new_tab => Rect::from_center_size(g.plus, Vec2::splat(2.0 * g.r)), Some(r) => r, None => g.cap };
+        let desktop = self.form == Form::Desktop;
+        // on a computer it opens out of the address, or out of the plus for a new tab, and comes to the middle
+        let from = if !desktop { self.geo().cap } else if self.search.new_tab && self.selected.is_some() { self.dock.plus } else { self.search.from.or(self.address_rect()).unwrap_or(self.dock.plus) };
         let painter = ui.painter().clone();
-        let dim = if place.is_some() { 0.5 } else { 1.0 };
+        let dim = if desktop { 0.6 } else { 1.0 };
         painter.rect_filled(self.screen, 0.0, a(egui::Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o * dim));
         if self.search.open {
             self.hits.push(self.screen);
@@ -85,34 +85,34 @@ impl Frost {
         }
         if self.search.stale { self.search.stale = false; self.answers(); if !self.search.moved { self.search.at = 0; } }
         let n = self.search.hits.len();
-        let field_h = g.cap.height();
+        let field_h = if desktop { 60.0 } else { from.height() };
         let want = n as f32 * ROW + if n > 0 { 14.0 } else { 0.0 };
         let mut h = self.search.height;
         if self.search.fresh { h.set(want); } else { h.go(want); }
         self.run(&mut h);
         self.search.height = h;
         let w = if self.form == Form::Phone { self.screen.width() - 24.0 } else { (self.screen.width() - 48.0).min(720.0) };
-        let low = g.cap.bottom();
-        let mid = match place { Some(r) if !self.search.new_tab => (r.left() - 14.0 + w / 2.0).min(self.screen.right() - 24.0 - w / 2.0), _ => self.screen.center().x };
-        let full = Rect::from_min_max(pos2(mid - w / 2.0, (low - field_h - h.x).max(self.area.top() + 8.0)), pos2(mid + w / 2.0, low));
+        let full = if desktop {
+            let top = (self.screen.top() + self.screen.height() * 0.17).max(self.area.top() + 8.0);
+            let mid = self.area.center().x.clamp(self.screen.left() + w / 2.0 + 12.0, self.screen.right() - w / 2.0 - 12.0);
+            Rect::from_min_max(pos2(mid - w / 2.0, top), pos2(mid + w / 2.0, (top + field_h + h.x).min(self.screen.bottom() - 8.0)))
+        } else {
+            let (low, mid) = (from.bottom(), self.screen.center().x);
+            Rect::from_min_max(pos2(mid - w / 2.0, (low - field_h - h.x).max(self.area.top() + 8.0)), pos2(mid + w / 2.0, low))
+        };
         let mut r = lerp_rect(from, full, o);
-        if k > 1.0 { r.min.y -= (k - 1.0) * 60.0; }
+        if k > 1.0 { if desktop { r.max.y += (k - 1.0) * 60.0; } else { r.min.y -= (k - 1.0) * 60.0; } }
         let rad = lerp(from.height() / 2.0, 26.0, o);
         let alpha = ramp(o, 0.0, 0.20);
-        // light runs around the panel as it opens
-        self.search.glow = crate::bar::ease(self.search.glow, if self.search.open { 0.22 } else { 0.0 }, self.dt * 0.25, &mut self.moving);
         draw::shadow(&painter, r, rad, 48.0, if p.dark { 0.5 } else { 0.20 } * alpha);
         draw::panel(&painter, r, rad, a(p.pop, alpha), a(p.outline, alpha));
-        let gl = self.search.glow * alpha;
-        painter.rect_stroke(r.expand(2.5), draw::radius(rad + 2.5), egui::Stroke::new(5.0, a(p.accent2, gl * 0.22)), egui::StrokeKind::Middle);
-        painter.rect_stroke(r, draw::radius(rad), egui::Stroke::new(1.5, a(p.accent2, gl)), egui::StrokeKind::Inside);
         let clip = painter.with_clip_rect(r);
         let inside = ramp(o, 0.35, 0.9);
 
-        // ---- the field, exactly where the bar was
-        let field = Rect::from_min_max(pos2(r.left(), r.bottom() - field_h), r.max);
+        // ---- the field: where the bar was, or on a computer on top of its answers
+        let field = if desktop { Rect::from_min_size(r.min, vec2(r.width(), field_h.min(r.height()))) } else { Rect::from_min_max(pos2(r.left(), r.bottom() - field_h), r.max) };
         draw::glyph(&clip, pos2(field.left() + 30.0, field.center().y), if self.search.private { icon::DETECTIVE } else { icon::MAGNIFYING_GLASS }, 20.0, a(p.ink, ramp(o, 0.3, 0.7)));
-        if n > 0 { clip.hline(field.left() + 18.0..=field.right() - 18.0, field.top(), egui::Stroke::new(1.0, a(p.outline, inside))); }
+        if n > 0 { clip.hline(field.left() + 18.0..=field.right() - 18.0, if desktop { field.bottom() } else { field.top() }, egui::Stroke::new(1.0, a(p.outline, inside))); }
         let id = Id::unique("frost search");
         let mut run = None;
         if self.search.open {
@@ -123,9 +123,9 @@ impl Frost {
                 alt = i.modifiers.alt;
                 enter = i.key_pressed(Key::Enter);
             });
-            // answers lie above the field: up goes further away from it
+            // up goes further away from a field at the bottom
             if n > 0 && (up || down) {
-                let cur = self.search.at as i32 + if up { 1 } else { -1 };
+                let cur = self.search.at as i32 + if up != desktop { 1 } else { -1 };
                 self.search.at = cur.rem_euclid(n as i32) as usize;
                 self.search.moved = true;
             }
@@ -175,8 +175,9 @@ impl Frost {
         let hits = self.search.hits.clone();
         for (i, hit) in hits.iter().enumerate() {
             let e = ramp(o, 0.30 + 0.06 * i as f32, 0.62 + 0.05 * i as f32);
-            let row = Rect::from_min_size(pos2(r.left() + 8.0, field.top() - 7.0 - (i + 1) as f32 * ROW + 14.0 * (1.0 - e)), vec2(r.width() - 16.0, ROW));
-            if row.bottom() < r.top() || e <= 0.0 { continue; }
+            let y = if desktop { field.bottom() + 7.0 + i as f32 * ROW - 14.0 * (1.0 - e) } else { field.top() - 7.0 - (i + 1) as f32 * ROW + 14.0 * (1.0 - e) };
+            let row = Rect::from_min_size(pos2(r.left() + 8.0, y), vec2(r.width() - 16.0, ROW));
+            if !row.intersects(r) || e <= 0.0 { continue; }
             let q = ui.interact(row.intersect(r), ui.scope_id().with(("hit", i)), Sense::click());
             if q.hovered() && ui.input(|i| i.pointer.is_moving()) { self.search.at = i; self.search.moved = true; }
             let on = i == self.search.at && (self.search.moved || !self.search.text.trim().is_empty() && self.search.text != self.search.asked);

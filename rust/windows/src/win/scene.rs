@@ -54,7 +54,8 @@ impl Round {
     fn set(&self, w: f32, h: f32, r: f32) -> Result<()> { self.geo.SetSize(Vector2::new(w, h))?; self.geo.SetCornerRadius(Vector2::new(r, r)) }
 }
 
-pub struct PageVisual { pub visual: ContainerVisual, round: Round, was: Option<(PageLayer, f32)> }
+/// A page and its own colour underneath, for when the page itself is see-through.
+pub struct PageVisual { visual: ContainerVisual, pub inner: ContainerVisual, ground: SpriteVisual, paint: CompositionColorBrush, round: Round, was: Option<(PageLayer, f32)> }
 
 pub struct Scene {
     c: Compositor,
@@ -65,6 +66,7 @@ pub struct Scene {
     blurs: ContainerVisual,
     ui: SpriteVisual,
     blur: CompositionEffectFactory,
+    amount: f32,
     pool: Vec<(SpriteVisual, Round)>,
     order: Vec<u32>,
     _root: ContainerVisual,
@@ -108,17 +110,20 @@ impl Scene {
             kids.InsertAtTop(&blurs)?;
             kids.InsertAtTop(&ui)?;
             target.SetRoot(&root)?;
-            let blur = Self::factory(&c, scale)?;
-            Ok(Scene { c, base, behind, under, blurs, ui, blur, pool: vec![], order: vec![], _root: root, _target: target, _queue: queue })
+            let blur = Self::factory(&c, 24.0 * scale)?;
+            Ok(Scene { c, base, behind, under, blurs, ui, blur, amount: 24.0 * scale, pool: vec![], order: vec![], _root: root, _target: target, _queue: queue })
         }
     }
-    fn factory(c: &Compositor, scale: f32) -> Result<CompositionEffectFactory> {
+    fn factory(c: &Compositor, amount: f32) -> Result<CompositionEffectFactory> {
         let source: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(h!("backdrop"))?.cast()?;
-        let e: IGraphicsEffect = Blur { amount: 20.0 * scale, source }.into();
+        let e: IGraphicsEffect = Blur { amount, source }.into();
         c.CreateEffectFactory(&e)
     }
-    pub fn rescale(&mut self, scale: f32) -> Result<()> {
-        self.blur = Self::factory(&self.c, scale)?;
+    /// How soft everything behind something is, in pixels.
+    pub fn soften(&mut self, amount: f32) -> Result<()> {
+        if (self.amount - amount).abs() < 0.2 { return Ok(()); }
+        self.amount = amount;
+        self.blur = Self::factory(&self.c, amount)?;
         self.blurs.Children()?.RemoveAll()?;
         self.pool.clear();
         self.behind.SetBrush(None::<&CompositionBrush>)?;
@@ -129,7 +134,15 @@ impl Scene {
         let visual = self.c.CreateContainerVisual()?;
         let round = Round::new(&self.c)?;
         visual.SetClip(&round.clip)?;
-        Ok(PageVisual { visual, round, was: None })
+        let (inner, ground) = (self.c.CreateContainerVisual()?, self.c.CreateSpriteVisual()?);
+        let paint = self.c.CreateColorBrushWithColor(color(Color32::BLACK))?;
+        ground.SetBrush(&paint)?;
+        ground.SetIsVisible(false)?;
+        fill(&ground.cast()?)?;
+        fill(&inner.cast()?)?;
+        visual.Children()?.InsertAtTop(&ground)?;
+        visual.Children()?.InsertAtTop(&inner)?;
+        Ok(PageVisual { visual, inner, ground, paint, round, was: None })
     }
     pub fn drop_page(&mut self, id: u32, p: &PageVisual) { if self.order.contains(&id) { self.order.retain(|o| *o != id); let _ = self.under.Children().and_then(|k| k.Remove(&p.visual)); } }
 
@@ -162,6 +175,8 @@ impl Scene {
             v.SetScale(Vector3::new(k, k, 1.0))?;
             v.SetOpacity(l.alpha.clamp(0.0, 1.0))?;
             p.round.set(w, h, l.radius / k * scale)?;
+            p.ground.SetIsVisible(l.solid > 0.004)?;
+            if l.solid > 0.004 { p.paint.SetColor(Color { A: (l.solid.min(1.0) * 255.0) as u8, ..color(l.ground) })?; }
         }
         while self.pool.len() < frosts.len() {
             let v = self.c.CreateSpriteVisual()?;

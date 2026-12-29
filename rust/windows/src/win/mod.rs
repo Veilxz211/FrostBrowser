@@ -85,7 +85,9 @@ struct App {
     rx: mpsc::Receiver<Far>,
     events: Vec<egui::Event>,
     size: (u32, u32),
+    /// Pixels to a point: that of the screen, times the size of the interface.
     scale: f32,
+    dpi: f32,
     /// When the next picture is due, if at all.
     due: Option<f64>,
     ready: bool,
@@ -199,8 +201,8 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
         std::thread::spawn(move || if let Some(l) = guard::build(&lists, &sys::get) { line.post(Far::Guard(l)); });
     }
     let mut web = Web::new(sh.clone(), hwnd, &dir);
-    web.scale = scale;
-    let app = App { sh: sh.clone(), hwnd, ctx, web, gpu, rx, events: vec![], size, scale, due: Some(0.0), ready: false, focus: None, held: None, inside: false, high: 0, full: None, title: String::new(), dark: None };
+    (web.scale, web.dpi) = (scale, scale);
+    let app = App { sh: sh.clone(), hwnd, ctx, web, gpu, rx, events: vec![], size, scale, dpi: scale, due: Some(0.0), ready: false, focus: None, held: None, inside: false, high: 0, full: None, title: String::new(), dark: None };
     APP.set(Some(app));
     with(|a| a.picture());
     unsafe { let _ = ShowWindow(hwnd, if remembered.is_some_and(|r| r[4] == 1) { SW_SHOWMAXIMIZED } else { SW_SHOW }); let _ = SetForegroundWindow(hwnd); }
@@ -260,6 +262,8 @@ impl App {
         self.sh.wake.set(false);
         self.ready = false;
         self.due = None;
+        let scale = self.dpi * self.sh.prefs(|p| p.size) / 100.0;
+        if (scale - self.scale).abs() > 0.001 || (self.web.dpi - self.dpi).abs() > 0.001 { self.scale = scale; self.web.rescale(scale, self.dpi); }
         while let Ok(f) = self.rx.try_recv() {
             match f { Far::Event(e) => self.sh.event(e), Far::Guard(l) => { if self.sh.guard.borrow_mut().take(&l) { self.web.guard_changed(); } } }
         }
@@ -290,9 +294,10 @@ impl App {
         let mut lost = false;
         for (id, ds) in std::mem::take(&mut out.textures_delta.set) { for d in &ds { lost |= self.gpu.upload(id, d).is_err(); } }
         let prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
+        self.web.set_clear(frame.clear);
         self.web.set_dark(frame.dark);
         if self.dark != Some(frame.dark) { self.dark = Some(frame.dark); let v = BOOL::from(frame.dark); let _ = unsafe { DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &v as *const _ as _, 4) }; }
-        if let Some(s) = self.sh.scene.borrow_mut().as_mut() { let _ = self.web.arrange(s, &frame); }
+        if let Some(s) = self.sh.scene.borrow_mut().as_mut() { let _ = s.soften(frame.blur * self.scale); let _ = self.web.arrange(s, &frame); }
         lost |= self.gpu.draw(&prims, self.scale, true).is_err();
         for id in std::mem::take(&mut out.textures_delta.free) { self.gpu.free(&id); }
         if lost { self.again(); return; }
@@ -310,7 +315,7 @@ impl App {
         }
         let p = &out.platform_output;
         for c in &p.commands { if let egui::OutputCommand::CopyText(t) = c { sys::copy(self.hwnd, t); } }
-        let id = match p.cursor_icon { egui::CursorIcon::Text => IDC_IBEAM, egui::CursorIcon::PointingHand => IDC_HAND, _ => IDC_ARROW };
+        let id = match p.cursor_icon { egui::CursorIcon::Text => IDC_IBEAM, egui::CursorIcon::PointingHand => IDC_HAND, egui::CursorIcon::ResizeHorizontal => IDC_SIZEWE, _ => IDC_ARROW };
         let c = unsafe { LoadCursorW(None, id) }.unwrap_or_default().0 as isize;
         if self.sh.own_cursor.replace(c) != c && self.inside && !self.sh.on_page.get() { self.sh.set_cursor(); }
         if let Some(i) = &p.ime {
@@ -412,9 +417,7 @@ impl App {
             WM_MOVE => { self.web.moved(); None }
             WM_GETMINMAXINFO => { let m = unsafe { &mut *(lp.0 as *mut MINMAXINFO) }; m.ptMinTrackSize = POINT { x: (460.0 * self.scale) as i32, y: (420.0 * self.scale) as i32 }; DONE }
             WM_DPICHANGED => {
-                self.scale = (wp.0 & 0xFFFF) as f32 / 96.0;
-                self.web.rescale(self.scale);
-                if let Some(s) = self.sh.scene.borrow_mut().as_mut() { let _ = s.rescale(self.scale); }
+                self.dpi = (wp.0 & 0xFFFF) as f32 / 96.0;
                 let r = unsafe { *(lp.0 as *const RECT) };
                 self.sh.outside(move |s| { let _ = unsafe { SetWindowPos(HWND(s.hwnd as _), None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) }; });
                 self.poke();
@@ -455,8 +458,7 @@ impl App {
                 let zoomed = unsafe { IsZoomed(self.hwnd) }.as_bool();
                 if !zoomed && at.y < 5.0 { let e = (14.0 * self.scale) as i32; return Some(LRESULT(if x < wr.left + e { HTTOPLEFT } else if x > wr.right - e { HTTOPRIGHT } else { HTTOP } as isize)); }
                 let _ = y;
-                let from_right = self.size.0 as f32 / self.scale - at.x;
-                if at.y < 34.0 && (46.0..92.0).contains(&from_right) && self.held.is_none() { return Some(LRESULT(HTMAXBUTTON as isize)); }
+                if self.held.is_none() && self.sh.frost.borrow().max_button().contains(at) { return Some(LRESULT(HTMAXBUTTON as isize)); }
                 Some(LRESULT(if self.held.is_none() && self.sh.frost.borrow().drags(at) { HTCAPTION } else { HTCLIENT } as isize))
             }
             // the middle button is told as Windows' own so that it offers its layouts; the rest is done here

@@ -73,6 +73,8 @@ pub fn clear(hwnd: HWND) -> bool {
     let wanted = UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(false);
     let fast = CompositionCapabilities::GetForCurrentView().and_then(|c| c.AreEffectsFast());
     if std::env::var_os("FROST_TRACE").is_some() { eprintln!("see-through: possible {can}, wanted {wanted}, fast {fast:?}"); }
+    // for tests on a computer without a graphics chip
+    if std::env::var_os("FROST_CLEAR").is_some_and(|v| v == "1") { return true; }
     can && wanted && fast.unwrap_or(false)
 }
 

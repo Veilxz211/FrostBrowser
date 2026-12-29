@@ -1,7 +1,7 @@
 // What Frost needs to know from a page, and the little it does to it. Runs before the page's own scripts.
 (() => {
   const w = window.chrome && window.chrome.webview;
-  if (!w || window !== window.top || !/^https?:$/.test(location.protocol)) return;
+  if (!w || window !== window.top || !/^(https?|file):$/.test(location.protocol)) return;
   const post = w.postMessage.bind(w);
   const send = (m) => { try { post(m); } catch (e) {} };
 
@@ -24,8 +24,8 @@
   const top = () => {
     timer = 0;
     if (!document.body) return;
-    let c = null;
-    for (const x of [innerWidth / 2, 12]) {
+    let c = clear ? base : null;
+    for (const x of c ? [] : [innerWidth / 2, 12]) {
       for (let el = document.elementFromPoint(x, 1); el && !c; el = el.parentElement) {
         // a card in the middle says nothing about the page
         if (el.getBoundingClientRect().width < innerWidth * 0.9) continue;
@@ -39,6 +39,105 @@
     if (told !== c.join()) { told = c.join(); send({ k: "top", c }); }
   };
   const soon = () => { if (!timer) timer = setTimeout(top, 120); };
+
+  // ---- see-through pages: Frost puts the page's own colour underneath, as thin as it was asked to ----
+  let clear = FROST_CLEAR, base = null, ground = "", scanning = 0, marked = [];
+  let sheet = null, bare = null, still = null;
+  if (window.CSSStyleSheet && "adoptedStyleSheets" in document) {
+    const made = (t) => { const x = new CSSStyleSheet(); x.replaceSync(t); return x; };
+    try {
+      bare = made("@media screen{html,body{background-color:transparent!important}}");
+      sheet = made("@media screen{[data-frost=clear]{background-color:transparent!important}[data-frost=veil]{background-color:color-mix(in srgb,var(--frost-c) var(--frost-k),transparent)!important}}");
+      still = made("*{transition:none!important}");
+    } catch (e) { sheet = null; }
+  }
+  const wear = (root, x, on) => { const has = root.adoptedStyleSheets.includes(x); if (on && !has) root.adoptedStyleSheets = [...root.adoptedStyleSheets, x]; else if (!on && has) root.adoptedStyleSheets = [...root.adoptedStyleSheets].filter((y) => y !== x); };
+  // any way of writing a colour, told by painting a dot with it
+  const seen = new Map();
+  let pen = null;
+  const solid = (t) => {
+    if (!t || t === "transparent" || t === "rgba(0, 0, 0, 0)") return null;
+    if (/^rgb/.test(t)) return parse(t);
+    if (!seen.has(t)) {
+      let c = null;
+      try {
+        pen = pen || Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+        pen.clearRect(0, 0, 1, 1); pen.fillStyle = "#0000"; pen.fillStyle = t; pen.fillRect(0, 0, 1, 1);
+        const d = pen.getImageData(0, 0, 1, 1).data;
+        if (d[3] > 230) c = [d[0], d[1], d[2]];
+      } catch (e) {}
+      seen.set(t, c);
+    }
+    return seen.get(t);
+  };
+  const near = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 14;
+  const undo = () => { for (const el of marked) { el.removeAttribute("data-frost"); el.style.removeProperty("--frost-c"); el.style.removeProperty("--frost-k"); } marked = []; };
+  // what the page is written on
+  const measure = () => {
+    const h = document.documentElement, b = document.body;
+    if (!b || !sheet) return;
+    wear(document, still, true); wear(document, bare, false);
+    let c = solid(getComputedStyle(h).backgroundColor) || solid(getComputedStyle(b).backgroundColor);
+    if (!c) {
+      const d = document.createElement("div");
+      d.style.cssText = "display:none!important;background-color:Canvas!important";
+      h.appendChild(d); c = solid(getComputedStyle(d).backgroundColor); d.remove();
+    }
+    if (clear) wear(document, bare, true);
+    void getComputedStyle(h).backgroundColor; void getComputedStyle(b).backgroundColor;
+    wear(document, still, false);
+    c = c || [255, 255, 255];
+    if (base && !near(base, c)) { undo(); }
+    base = c;
+    if (ground !== c.join()) { ground = c.join(); send({ k: "ground", c }); soon(); }
+  };
+  const SKIP = /^(IMG|VIDEO|CANVAS|IFRAME|SVG|INPUT|TEXTAREA|SELECT|BUTTON|SCRIPT|STYLE|LINK|TEMPLATE|NOSCRIPT|OBJECT|EMBED|PICTURE|AUDIO)$/i;
+  // the big things a page is laid out with hide what is underneath just as its own colour did
+  const scan = () => {
+    scanning = 0;
+    if (!clear || !base || !document.body) return;
+    const W = innerWidth, H = innerHeight;
+    let queue = [...document.body.children].map((el) => [el, false]), left = 1500;
+    while (queue.length && left > 0) {
+      const next = [];
+      for (const [el, over] of queue) {
+        if (left-- <= 0) break;
+        if (SKIP.test(el.tagName)) continue;
+        const r = el.getBoundingClientRect();
+        const big = r.width >= W * 0.3 && r.height >= 40;
+        if (!big && (r.width > 0 && r.height > 0)) continue;
+        const s = getComputedStyle(el);
+        if (s.display === "none") continue;
+        // what floats over the rest has to stay readable; a frame around the whole page doesn't float
+        const float = over || ((s.position === "fixed" || s.position === "sticky" || (s.position === "absolute" && +s.zIndex > 0)) && !(r.width >= W * 0.95 && r.height >= H * 0.95 && !(+s.zIndex > 0)));
+        if (big && !el.hasAttribute("data-frost") && s.webkitBackgroundClip !== "text") {
+          const c = solid(s.backgroundColor);
+          if (c) {
+            const same = near(c, base), much = r.width * Math.min(r.height, H) >= W * H * 0.22;
+            const how = float ? (r.width >= W * 0.6 && r.height < H * 0.4 ? "88%" : "") : same ? "clear" : much ? "64%" : "";
+            if (how) {
+              if (how !== "clear") { el.style.setProperty("--frost-c", s.backgroundColor); el.style.setProperty("--frost-k", how); }
+              el.setAttribute("data-frost", how === "clear" ? "clear" : "veil");
+              marked.push(el);
+            }
+          }
+        }
+        if (el.shadowRoot) { wear(el.shadowRoot, sheet, true); for (const k of el.shadowRoot.children) next.push([k, float]); }
+        for (const k of el.children) next.push([k, float]);
+      }
+      queue = next;
+    }
+    if (marked.length > 4000) marked = marked.filter((el) => el.isConnected);
+  };
+  const look = () => { if (clear && sheet && !scanning) scanning = setTimeout(scan, 180); };
+  const show = (on) => {
+    if (!sheet) return;
+    clear = on;
+    wear(document, sheet, on); wear(document, bare, on);
+    if (!on) undo();
+    ground = ""; measure(); scan(); top();
+  };
+  w.addEventListener("message", (e) => { const d = e.data; if (d && d.frost === "clear" && document.body && (d.on !== clear || d.again)) show(!!d.on); });
 
   // ---- cookie notices: press their own "reject" button ----
   const REJECT = [
@@ -80,10 +179,15 @@
   const more = () => { if (!names) names = setTimeout(gather, known.size ? 700 : 60); };
 
   const begin = () => {
+    if (clear) show(true); else measure();
     top();
-    for (const t of [400, 1500, 4000]) setTimeout(top, t);
+    for (const t of [400, 1500, 4000]) setTimeout(() => { measure(); look(); top(); }, t);
+    // a page can turn dark or light at any moment
+    const turned = new MutationObserver(() => setTimeout(() => { measure(); look(); }, 60));
+    for (const el of [document.documentElement, document.body]) if (el) turned.observe(el, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-mode", "theme", "dark"] });
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTimeout(() => { undo(); measure(); look(); }, 120));
     more();
-    new MutationObserver(more).observe(document.documentElement, { childList: true, subtree: true });
+    new MutationObserver(() => { more(); look(); }).observe(document.documentElement, { childList: true, subtree: true });
     if (FROST_REFUSE) { let left = 30; const t = setInterval(() => { if (refuse() || --left <= 0) clearInterval(t); }, 400); }
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", begin, { once: true }); else begin();

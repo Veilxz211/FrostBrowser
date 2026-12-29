@@ -6,9 +6,23 @@ use std::{collections::HashMap, fs, path::{Path, PathBuf}, time::{SystemTime, UN
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Language { #[default] System, Polish, English }
 
-/// How much of the desktop shows through the window.
+/// Where the bar of a computer is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum Clear { Off, #[default] Soft, Strong }
+pub enum Side { #[default] Left, Right, Top, Bottom }
+impl Side { pub fn upright(self) -> bool { matches!(self, Side::Left | Side::Right) } }
+
+/// What the bar of a computer is like: over the page's own colour, a card next to the page's card, or
+/// written straight on the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Style { #[default] Over, Cards, Plain }
+
+/// How the chosen tab is marked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum TabLook { #[default] Soft, Color, Line, Outline }
+
+/// How one page gives way to another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Turn { #[default] Fade, Slide, Off }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -16,11 +30,8 @@ pub struct Prefs {
     pub theme: ThemeMode,
     pub accent: Accent,
     pub bar: BarSize,
-    pub clear: Clear,
     pub reduce_motion: bool,
     pub hide_on_scroll: bool,
-    /// On a computer: the bar lies on the page and hides, instead of having a place of its own.
-    pub float_bar: bool,
     pub language: Language,
     pub engine: Engine,
     pub suggestions: bool,
@@ -35,13 +46,90 @@ pub struct Prefs {
     pub ask_where: bool,
     pub greeting: bool,
     pub tour: u32,
+
+    // ---- how much shows through, in hundredths
+    /// The window.
+    pub glass: f32,
+    /// The pages themselves.
+    pub page_glass: f32,
+    /// How soft the things behind the window are, in points.
+    pub blur: f32,
+
+    // ---- the bar and the pages of a computer
+    pub side: Side,
+    pub style: Style,
+    /// Only pictures, no words.
+    pub slim: bool,
+    pub width: f32,
+    pub gap: f32,
+    pub round: f32,
+    pub page_round: f32,
+    /// How solid the bar is, in hundredths.
+    pub fill: f32,
+    /// How much of the accent is mixed into it.
+    pub tint: f32,
+    pub shadow: bool,
+    /// Buttons of the window in the corner instead of on the bar.
+    pub corner: bool,
+    pub brand: bool,
+    pub tiles: u8,
+    pub whole_address: bool,
+    pub show_history: bool,
+    pub show_favorites: bool,
+    pub show_downloads: bool,
+    pub show_private: bool,
+    pub show_cards: bool,
+    pub tab_height: f32,
+    pub tab_round: f32,
+    pub tab_look: TabLook,
+    pub cross_always: bool,
+    pub previews: bool,
+    /// The button for a new tab lies above the tabs.
+    pub new_first: bool,
+    pub turn: Turn,
+
+    // ---- the start screen
+    pub start_search: bool,
+    pub start_tiles: bool,
+    pub aurora: f32,
+
+    /// The shade of an accent of one's own, in degrees.
+    pub hue: f32,
+    /// How quick everything moves, in hundredths.
+    pub pace: f32,
+    /// How big the interface is, in hundredths.
+    pub size: f32,
+}
+impl Prefs {
+    /// Everything about looks as it was at first; what is not about looks stays.
+    pub fn plain_looks(&self) -> Prefs {
+        let d = Prefs::default();
+        Prefs {
+            language: self.language, engine: self.engine, suggestions: self.suggestions, keep_history: self.keep_history, block_ads: self.block_ads, block_popups: self.block_popups,
+            refuse_cookies: self.refuse_cookies, clean_links: self.clean_links, save_passwords: self.save_passwords, dark_pages: self.dark_pages, restore: self.restore, ask_where: self.ask_where, tour: self.tour, ..d
+        }
+    }
+    /// A file changed by hand can't bring the window out of shape.
+    fn sane(mut self) -> Self {
+        let c = |v: &mut f32, a: f32, b: f32, d: f32| *v = if v.is_finite() { v.clamp(a, b) } else { d };
+        c(&mut self.glass, 0.0, 90.0, 40.0); c(&mut self.page_glass, 0.0, 80.0, 30.0); c(&mut self.blur, 0.0, 60.0, 24.0);
+        c(&mut self.width, 200.0, 380.0, 256.0); c(&mut self.gap, 0.0, 24.0, 10.0); c(&mut self.round, 0.0, 36.0, 24.0); c(&mut self.page_round, 0.0, 32.0, 16.0);
+        c(&mut self.fill, 0.0, 100.0, 72.0); c(&mut self.tint, 0.0, 100.0, 0.0); c(&mut self.tab_height, 30.0, 54.0, 40.0); c(&mut self.tab_round, 0.0, 27.0, 14.0);
+        c(&mut self.aurora, 0.0, 100.0, 60.0); c(&mut self.hue, 0.0, 360.0, 210.0); c(&mut self.pace, 50.0, 200.0, 100.0); c(&mut self.size, 80.0, 140.0, 100.0);
+        self
+    }
 }
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
-            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, clear: Clear::Soft, reduce_motion: false, hide_on_scroll: true, float_bar: false,
+            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, reduce_motion: false, hide_on_scroll: true,
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
             refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, restore: true, ask_where: false, greeting: true, tour: 0,
+            glass: 40.0, page_glass: 30.0, blur: 24.0,
+            side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, corner: false, brand: true, tiles: 8,
+            whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_cards: true,
+            tab_height: 40.0, tab_round: 14.0, tab_look: TabLook::Soft, cross_always: false, previews: true, new_first: true, turn: Turn::Fade,
+            start_search: true, start_tiles: true, aurora: 60.0, hue: 210.0, pace: 100.0, size: 100.0,
         }
     }
 }
@@ -108,7 +196,7 @@ impl Store {
         let mut downloads: Vec<Download> = read(dir, "downloads.json");
         for d in &mut downloads { if d.state == DownloadState::Running { d.state = DownloadState::Failed; } }
         Store {
-            prefs: read(dir, "prefs.json"), favorites: read(dir, "favorites.json"), history: read(dir, "history.json"),
+            prefs: read::<Prefs>(dir, "prefs.json").sane(), favorites: read(dir, "favorites.json"), history: read(dir, "history.json"),
             session: read(dir, "session.json"), permits: read(dir, "permits.json"), downloads, dir: dir.into(), dirty: 0,
         }
     }

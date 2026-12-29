@@ -25,9 +25,9 @@ user = ctypes.windll.user32
 user.FindWindowW.restype = wintypes.HWND
 
 class Frost:
-    def __init__(self, name, *args):
+    def __init__(self, name, *args, clear=""):
         self.data = os.path.join(os.environ["TEMP"], "frost-" + name)
-        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1")
+        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1", FROST_CLEAR=clear)
         self.args = args
         self.proc = subprocess.Popen([exe, *args], env=self.env, stderr=open(os.path.join(out, name + ".txt"), "a"))
         self.hwnd = None
@@ -62,11 +62,13 @@ class Frost:
         c = os.path.join(self.data, "crash.txt")
         print("closed with", code, open(c, encoding="utf8").read() if os.path.exists(c) else "", flush=True)
 
+TABS = lambda i: (138, 216 + 44 * i)   # where a tab lies on the panel; there are no favourites here
+
 def type_(s): p.write(s, interval=.03)
 
 def start():
     f = Frost("start").size(1280, 820); time.sleep(1.5); f.shot("start")
-    f.click(f.w // 2, -46); f.shot("start-bar")
+    f.click(120, 83); f.shot("start-bar")
     p.press("esc"); time.sleep(.6)
     p.hotkey("ctrl", "l"); time.sleep(.7); type_("frost"); time.sleep(1.5); f.shot("start-search")
     f.close()
@@ -77,8 +79,8 @@ def page():
     def down(n=-1, times=4):
         for _ in range(times): p.scroll(120 * n); time.sleep(.08)
     down(); time.sleep(.6); f.shot("page-scrolled")
-    f.film("hide", lambda: p.hotkey("alt", "b")); time.sleep(.8); f.shot("page-no-bar")
-    f.film("show", lambda: p.hotkey("alt", "b")); time.sleep(.8); f.shot("page-back")
+    f.film("side", lambda: p.hotkey("alt", "b")); time.sleep(.8); f.shot("page-top")
+    for s in ["right", "bottom", "left"]: p.hotkey("alt", "b"); time.sleep(1.2); f.shot("page-" + s)
     down(1, 20); time.sleep(1)
     p.hotkey("ctrl", "l"); time.sleep(.8); f.shot("page-search"); type_("127.0.0.1:8765/two.html"); time.sleep(.4); f.shot("page-typed"); p.press("enter"); time.sleep(2); f.shot("page-two")
     p.hotkey("alt", "left"); time.sleep(1.5); f.shot("page-back-again")
@@ -93,23 +95,21 @@ def page():
 
 def more():
     f = Frost("more", HOME).size(1280, 820); time.sleep(8)
-    f.click(150, 397, wait=1); f.shot("more-clicked")               # a button of the page
-    f.click(280, 397, wait=.4); p.press("a"); p.hotkey("altright", "a"); time.sleep(.5); f.shot("more-typed")
-    f.click(390, 350, wait=1.2); f.shot("more-download")
-    f.click(287, 350, wait=2.5); f.shot("more-new-tab")
+    f.click(404, 363, wait=1); f.shot("more-clicked")               # a button of the page
+    f.click(534, 363, wait=.4); p.press("a"); p.hotkey("altright", "a"); time.sleep(.5); f.shot("more-typed")
+    f.click(644, 316, wait=1.2); f.shot("more-download")
+    f.click(541, 316, wait=2.5); f.shot("more-new-tab")
     p.hotkey("ctrl", "tab"); time.sleep(1)
-    f.click(428, 397, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
-    f.click(-96, -34, wait=1); f.shot("more-menu")                    # the three dots
-    f.press(-120, -232); f.shot("more-menu-picked")                     # Shortcuts, clicked no faster than a person does
+    f.click(682, 363, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
+    f.click(232, 127, wait=1); f.shot("more-menu")                    # the three dots
+    f.press(330, 153 + 8 + 44 * 6 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
+    for i, n in enumerate(["bar", "tabs", "look", "start"]): f.click(436, 156 + 46 * i); f.shot("more-set-" + n)
     p.press("esc"); time.sleep(.6)
-    # the bar drawn sideways to the other tab, slowly
-    x, y = f.at(260, -34); p.moveTo(x, y); p.mouseDown(); 
-    for i in range(12): p.moveTo(x + 25 * i, y); time.sleep(.03)
-    f.shot("more-turning"); 
-    for i in range(12, 26): p.moveTo(x + 25 * i, y); time.sleep(.03)
-    p.mouseUp(); time.sleep(1); f.shot("more-turned")
+    # the window is taken by the panel's head, and the panel by its edge
+    x, y = f.at(120, 37); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 40, y + 20, duration=.3); p.mouseUp(); was = f.x; time.sleep(.5); f.rect(); print("moved by", f.x - was, flush=True); assert abs(f.x - was - 40) < 4
+    x, y = f.at(269, 400); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 50, y, duration=.3); p.mouseUp(); time.sleep(.8); f.shot("more-wider"); p.moveTo(*f.at(319, 400)); p.doubleClick(); time.sleep(.8)
     f.film("cards", lambda: p.hotkey("ctrl", "shift", "a")); time.sleep(.6)
-    f.film("other", lambda: f.click(300, 380, wait=0)); time.sleep(.8)
+    f.film("other", lambda: f.click(500, 380, wait=0)); time.sleep(.8)
     p.hotkey("ctrl", "w"); time.sleep(.8); f.film("last", lambda: p.hotkey("ctrl", "w")); time.sleep(1); f.shot("more-empty")
     p.hotkey("ctrl", "shift", "a"); time.sleep(.8); f.shot("more-still-empty")
     f.close()
@@ -119,18 +119,26 @@ def tabs():
     for i in range(4):
         p.hotkey("ctrl", "t"); time.sleep(.7); type_(f"127.0.0.1:8765/{'two' if i % 2 == 0 else 'index'}.html?{i}"); p.press("enter"); time.sleep(2.2)
     f.shot("tabs-five")
-    f.film("tab", lambda: f.click(470, -34, wait=0)); time.sleep(1); f.shot("tabs-first")
-    p.moveTo(*f.at(720, -34), duration=.2); time.sleep(1.2); f.shot("tabs-hover")
-    p.moveTo(*f.at(30, -34), duration=.2); time.sleep(1.2); f.shot("tabs-tip")
-    x, y = f.at(470, -34); p.moveTo(x, y); p.mouseDown()
-    for i in range(24): p.moveTo(x + 12 * i, y); time.sleep(.03)
+    f.film("tab", lambda: f.click(*TABS(0), wait=0)); time.sleep(1); f.shot("tabs-first")
+    p.moveTo(*f.at(*TABS(2)), duration=.2); time.sleep(1.2); f.shot("tabs-hover")
+    p.moveTo(*f.at(44, 127), duration=.2); time.sleep(1.2); f.shot("tabs-tip")
+    x, y = f.at(*TABS(0)); p.moveTo(x, y); p.mouseDown()
+    for i in range(24): p.moveTo(x, y + 5 * i); time.sleep(.03)
     f.shot("tabs-carry"); p.mouseUp(); time.sleep(.8); f.shot("tabs-carried")
-    f.film("tab-close", lambda: p.click(*f.at(560, -34), button="middle")); time.sleep(1); f.shot("tabs-four")
-    p.click(*f.at(560, -34), button="right"); time.sleep(.8); f.shot("tabs-menu"); f.press(600, -92); f.shot("tabs-back-again"); p.hotkey("ctrl", "w"); time.sleep(.8)
+    f.film("tab-close", lambda: p.click(*f.at(*TABS(1)), button="middle")); time.sleep(1); f.shot("tabs-four")
+    p.click(*f.at(*TABS(1)), button="right"); time.sleep(.8); f.shot("tabs-menu"); p.press("esc"); time.sleep(.5)
     p.hotkey("alt", "k"); time.sleep(2); f.shot("tabs-twice")
     p.press("f1"); time.sleep(1); f.shot("tabs-keys"); p.press("esc"); time.sleep(.6)
     p.hotkey("ctrl", "shift", "w"); time.sleep(3)
     print("ctrl+shift+w:", f.proc.poll(), flush=True); assert f.proc.poll() == 0
+
+def clear():
+    "Pages without a ground of their own. There is no graphics chip here, so what is behind the window stays black."
+    f = Frost("clear", HOME, clear="1").size(1280, 820); time.sleep(7); f.shot("clear-page")
+    for i, u in enumerate(["127.0.0.1:8765/two.html", "https://pl.wikipedia.org/wiki/Szron", "https://github.com/rust-lang/rust", "https://www.youtube.com/"]):
+        p.hotkey("ctrl", "l"); time.sleep(.6); type_(u); p.press("enter"); time.sleep(3 if i == 0 else 8); f.shot(f"clear-{i}")
+    p.hotkey("ctrl", "shift", "a"); time.sleep(1.2); f.shot("clear-cards")
+    f.close()
 
 def dark():
     subprocess.run(["reg", "add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", "AppsUseLightTheme", "/t", "REG_DWORD", "/d", "0", "/f"], stdout=subprocess.DEVNULL)
@@ -171,7 +179,7 @@ def install():
     assert not os.path.exists(home) and not any(map(os.path.exists, links)) and listed().returncode
 
 failed = 0
-for s in [start, page, more, tabs, big, web, ads, install, dark]:
+for s in [start, page, more, tabs, clear, big, web, ads, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:

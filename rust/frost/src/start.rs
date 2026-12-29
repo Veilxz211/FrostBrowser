@@ -1,5 +1,5 @@
 //! The start screen, shown when no tab is open, and what a page that did not load leaves behind.
-use crate::{app::{Cmd, Frost, PageError, PageLayer, greeting}, draw::{self, icon}, i18n::tr, math::ramp, store::Link, theme::{a, mix}};
+use crate::{app::{Cmd, Form, Frost, PageError, PageLayer, greeting}, draw::{self, icon}, i18n::tr, math::ramp, store::Link, theme::{a, mix}};
 use egui::{Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 impl Frost {
@@ -13,23 +13,41 @@ impl Frost {
         let k = s.x.clamp(0.0, 1.0);
         let p = self.p;
         let painter = ui.painter().clone();
-        draw::aurora(&painter, self.screen, &[p.accent, p.accent2, mix(p.accent, egui::Color32::from_rgb(0x7C, 0x4D, 0xFF), 0.7)], if self.store.prefs.reduce_motion { 0.0 } else { self.time }, if p.dark { 0.26 } else { 0.22 } * k);
-        if !self.store.prefs.reduce_motion { ui.ctx().request_repaint_after_secs(1.0 / 30.0); }
+        draw::aurora(&painter, self.screen, &[p.accent, p.accent2, mix(p.accent, egui::Color32::from_rgb(0x7C, 0x4D, 0xFF), 0.7)], if self.store.prefs.reduce_motion { 0.0 } else { self.time }, if p.dark { 0.26 } else { 0.22 } * k * self.store.prefs.aurora / 60.0);
+        if !self.store.prefs.reduce_motion && self.store.prefs.aurora > 0.0 { ui.ctx().request_repaint_after_secs(1.0 / 30.0); }
 
-        // the whole window under the strip, also while the last page is still on its way out
-        let area = Rect::from_min_max(self.area.min, self.screen.max);
+        let desktop = self.form == Form::Desktop;
+        // on a phone the whole window, also while the last page is still on its way out
+        let area = if desktop { self.area } else { Rect::from_min_max(self.area.min, self.screen.max) };
         let mut tiles: Vec<Link> = self.store.favorites.iter().take(16).cloned().collect();
         let mine = tiles.len();
         for l in self.store.frequent(8) { if tiles.len() < 16 { tiles.push(l); } }
         let c = area.center().x;
         let cols = ((area.width() - 48.0) / 104.0).floor().clamp(4.0, 8.0) as usize;
         let rows = tiles.len().div_ceil(cols).max(1);
-        let grid_h = rows as f32 * 108.0;
+        let field = desktop && self.store.prefs.start_search;
+        let (head, lift) = if field { (164.0, 80.0) } else { (84.0, 0.0) };
+        let shown = !desktop || self.store.prefs.start_tiles;
+        let grid_h = if shown { rows as f32 * 108.0 } else { 0.0 } + lift;
         let top = (area.center().y - (grid_h + 90.0) / 2.0 - 30.0).max(area.top() + 40.0);
         let rise = |i: usize| ramp(k, 0.10 + 0.035 * i as f32, 0.52 + 0.035 * i as f32);
         if self.store.prefs.greeting { draw::label(&painter, pos2(c, top + 24.0 + 18.0 * (1.0 - rise(0))), Align2::CENTER_CENTER, greeting(), draw::bold(38.0), a(p.content, rise(0)), area.width() - 40.0); }
+        if field {
+            let b = Rect::from_center_size(pos2(c, top + 98.0 + 18.0 * (1.0 - rise(1))), vec2((area.width() - 48.0).min(600.0), 56.0));
+            let q = ui.interact(b, ui.scope_id().with("start search"), Sense::click());
+            let v = ui.ctx().animate_bool_with_time(q.id, q.hovered(), 0.12);
+            let e = rise(1);
+            let rad = self.store.prefs.round.clamp(8.0, 28.0);
+            draw::shadow(&painter, b, rad, 26.0 + 8.0 * v, if p.dark { 0.34 } else { 0.12 } * e);
+            draw::panel(&painter, b, rad, a(p.pop, 0.92 * e), a(mix(p.outline, p.accent, 0.6 * v), e));
+            draw::glyph(&painter, pos2(b.left() + 28.0, b.center().y), icon::MAGNIFYING_GLASS, 20.0, a(p.ink, e));
+            draw::label(&painter, pos2(b.left() + 52.0, b.center().y), Align2::LEFT_CENTER, tr("Szukaj lub wpisz adres", "Search or type an address"), draw::text(16.0), a(p.secondary, e), b.width() - 150.0);
+            crate::dock::keys(&painter, pos2(b.right() - 18.0, b.center().y), "Ctrl L", p, e);
+            if q.clicked() { self.search.open(true, false, ""); self.search.from = Some(b); }
+        }
+        if !shown { return; }
         if tiles.is_empty() {
-            draw::label(&painter, pos2(c, top + 74.0), Align2::CENTER_CENTER, tr("Polub stronę, a znajdziesz ją tutaj", "Pages you like will wait for you here"), draw::text(15.0), a(p.secondary, rise(2)), area.width() - 40.0);
+            draw::label(&painter, pos2(c, top + head - 10.0), Align2::CENTER_CENTER, tr("Polub stronę, a znajdziesz ją tutaj", "Pages you like will wait for you here"), draw::text(15.0), a(p.secondary, rise(2)), area.width() - 40.0);
             return;
         }
         let in_row = tiles.len().min(cols);
@@ -37,7 +55,7 @@ impl Frost {
         let mut go = None;
         for (i, l) in tiles.iter().enumerate() {
             let e = rise(i + 2);
-            let cell = Rect::from_min_size(pos2(left + (i % cols) as f32 * 104.0, top + 84.0 + (i / cols) as f32 * 108.0 + 26.0 * (1.0 - e)), vec2(104.0, 104.0));
+            let cell = Rect::from_min_size(pos2(left + (i % cols) as f32 * 104.0, top + head + (i / cols) as f32 * 108.0 + 26.0 * (1.0 - e)), vec2(104.0, 104.0));
             let r = ui.interact(cell.shrink(4.0), ui.scope_id().with(("tile", i)), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(r.id, r.hovered(), 0.12);
             let size = 62.0 * (0.7 + 0.3 * crate::math::pop_ease(e)) * (1.0 + 0.06 * hov) * if r.is_pointer_button_down_on() { 0.94 } else { 1.0 };

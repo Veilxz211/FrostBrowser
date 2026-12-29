@@ -1,14 +1,16 @@
 //! History, downloads, favourites and settings: a card in the middle on a computer, a sheet on a phone.
-use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, lerp, ramp}, menu::switch, overview::Scroll, store::{Clear, DownloadState, Language, now}, theme::{Accent, BarSize, ThemeMode, a}, urls::{self, Engine}};
+use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, lerp, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Language, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Which { History, Downloads, Favorites, Settings }
 
-pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, search: String, fresh: bool, sure: Option<(&'static str, f64)>, page: usize }
+pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, search: String, fresh: bool, sure: Option<(&'static str, f64)>, page: usize, late: bool }
+/// The page of the settings with all shortcuts.
+pub(crate) const KEYS: usize = 7;
 
 impl Panels {
-    pub fn new() -> Self { Panels { s: Spring::new(0.0, 0.84, 300.0), open: false, which: Which::History, scroll: Scroll::new(), search: String::new(), fresh: false, sure: None, page: 0 } }
+    pub fn new() -> Self { Panels { s: Spring::new(0.0, 0.84, 300.0), open: false, which: Which::History, scroll: Scroll::new(), search: String::new(), fresh: false, sure: None, page: 0, late: false } }
     pub fn open(&mut self, w: Which) { self.open = true; self.which = w; self.scroll = Scroll::new(); self.search.clear(); self.fresh = true; self.sure = None; self.s.go(1.0); }
     pub fn open_at(&mut self, w: Which, page: usize) { self.open(w); self.page = page; }
     pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
@@ -39,14 +41,22 @@ impl Frost {
         let p = self.p;
         let painter = ui.painter().clone();
         let phone = self.form == Form::Phone;
-        painter.rect_filled(self.screen, 0.0, a(Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o));
+        // what is being changed about the looks has to be seen
+        let looks = !phone && self.panels.which == Which::Settings && self.panels.page < 4;
+        let dim = ui.ctx().animate_value_with_time(ui.scope_id().with("panel dim"), if looks { 0.35 } else { 1.0 }, 0.2);
+        painter.rect_filled(self.screen, 0.0, a(Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o * dim));
         if self.panels.open {
             self.hits.push(self.screen);
             self.keyboard = true;
             if ui.interact(self.screen, ui.scope_id().with("panel scrim"), Sense::click()).clicked() { self.panels.shut(); }
         }
-        let size = if phone { vec2(self.screen.width(), self.screen.height() - self.insets.0 - 24.0) } else { vec2((self.screen.width() - 48.0).min(if self.panels.which == Which::Settings { 860.0 } else { 720.0 }), (self.screen.height() - 90.0).min(680.0)) };
-        let at = if phone { pos2(self.screen.center().x, self.screen.bottom() - size.y / 2.0 + size.y * (1.0 - s.x)) } else { self.screen.center() + vec2(0.0, 8.0 + 46.0 * (1.0 - s.x)) };
+        let size = if phone { vec2(self.screen.width(), self.screen.height() - self.insets.0 - 24.0) } else { vec2((self.screen.width() - 48.0).min(if self.panels.which == Which::Settings { 880.0 } else { 720.0 }), (self.screen.height() - 90.0).min(720.0)) };
+        let at = if phone { pos2(self.screen.center().x, self.screen.bottom() - size.y / 2.0 + size.y * (1.0 - s.x)) } else {
+            // beside the bar, so that what is being changed there can be seen
+            let half = size.x / 2.0 + 8.0;
+            let x = self.middle().clamp(self.screen.left() + half, (self.screen.right() - half).max(self.screen.left() + half));
+            pos2(x, self.screen.center().y + 46.0 * (1.0 - s.x))
+        };
         let r = Rect::from_center_size(at, size * if phone { 1.0 } else { lerp(0.94, 1.0, s.x) });
         let al = ramp(o, 0.0, 0.5);
         ui.interact(r, ui.scope_id().with("panel body"), Sense::click());
@@ -224,13 +234,16 @@ impl Frost {
     fn settings(&mut self, ui: &mut Ui, view: Rect, al: f32) {
         let p = self.p;
         let painter = ui.painter().clone();
-        let mut pages = vec![(icon::PAINT_BRUSH, tr("Wygląd", "Look")), (icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (icon::BROWSER, tr("Strony", "Pages")), (icon::INFO, tr("O Froście", "About Frost"))];
         let phone = self.form == Form::Phone;
-        if !phone { pages.insert(4, (icon::KEYBOARD, tr("Skróty", "Shortcuts"))); }
+        let mut pages = vec![
+            (Page::Bar, icon::SIDEBAR_SIMPLE, tr("Pasek i układ", "Bar and layout")), (Page::Tabs, icon::CARDS_THREE, tr("Karty", "Tabs")), (Page::Look, icon::PAINT_BRUSH, tr("Wygląd", "Look")), (Page::Start, icon::HOUSE, tr("Ekran startowy", "Start screen")),
+            (Page::Search, icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (Page::Privacy, icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (Page::Web, icon::BROWSER, tr("Strony", "Pages")), (Page::Keys, icon::KEYBOARD, tr("Skróty", "Shortcuts")), (Page::About, icon::INFO, tr("O Froście", "About Frost")),
+        ];
+        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Tabs | Page::Start | Page::Keys)); }
         let cur = self.panels.page.min(pages.len() - 1);
         let mut list = view;
         if phone { list.min.y += 52.0; } else { list.min.x += 196.0; }
-        for (i, (g, name)) in pages.iter().enumerate() {
+        for (i, (_, g, name)) in pages.iter().enumerate() {
             let r = if phone { let w = view.width() / pages.len() as f32; Rect::from_min_size(view.min + vec2(w * i as f32, 0.0), vec2(w, 44.0)) } else { Rect::from_min_size(view.min + vec2(0.0, i as f32 * 46.0), vec2(180.0, 44.0)) };
             let q = ui.interact(r, ui.scope_id().with(("page", i)), Sense::click());
             let on = i == cur;
@@ -246,19 +259,58 @@ impl Frost {
         let top = l.y;
         let mut pr = self.store.prefs.clone();
         let was = pr.clone();
-        match cur {
-            0 => {
-                self.pick(&mut l, tr("Motyw", "Theme"), &mut pr.theme, &[(ThemeMode::System, tr("Systemowy", "System")), (ThemeMode::Light, tr("Jasny", "Light")), (ThemeMode::Dark, tr("Ciemny", "Dark"))]);
-                self.accents(&mut l, &mut pr.accent);
-                self.pick(&mut l, tr("Wielkość paska", "Size of the bar"), &mut pr.bar, &[(BarSize::Small, tr("Mały", "Small")), (BarSize::Normal, tr("Normalny", "Normal")), (BarSize::Large, tr("Duży", "Large"))]);
-                if self.can_clear { self.pick(&mut l, tr("Przezroczystość okna", "See-through window"), &mut pr.clear, &[(Clear::Off, tr("Brak", "Off")), (Clear::Soft, tr("Lekka", "Soft")), (Clear::Strong, tr("Mocna", "Strong"))]); }
-                if !phone { self.flip(&mut l, tr("Pasek na stronie", "The bar lies on the page"), tr("Strona sięga pod pasek, a on chowa się przy przewijaniu", "The page goes on under the bar, which hides while you scroll"), &mut pr.float_bar); }
-                else { self.flip(&mut l, tr("Chowaj pasek przy przewijaniu", "Hide the bar while scrolling"), tr("Wlewa się do plusa i wraca, gdy przewiniesz w górę", "It pours into the plus and comes back when you scroll up"), &mut pr.hide_on_scroll); }
-                self.flip(&mut l, tr("Powitanie na ekranie startowym", "Greeting on the start screen"), "", &mut pr.greeting);
-                self.flip(&mut l, tr("Mniej ruchu", "Less motion"), tr("Bez płynów i sprężyn", "No liquid, no springs"), &mut pr.reduce_motion);
-                self.pick(&mut l, tr("Język", "Language"), &mut pr.language, &[(Language::System, tr("Systemowy", "System")), (Language::Polish, "Polski"), (Language::English, "English")]);
+        match pages[cur].0 {
+            Page::Bar => self.bar_page(&mut l, &mut pr),
+            Page::Tabs => {
+                self.scenes(&mut l, tr("Wybrana karta", "The chosen tab"), &mut pr.tab_look, &[(TabLook::Soft, tr("Miękka", "Soft")), (TabLook::Color, tr("Kolorowa", "Colour")), (TabLook::Line, tr("Kreska", "Line")), (TabLook::Outline, tr("Obrys", "Outline"))], &|p, r, look, pal, al| {
+                    let row = |i: f32| Rect::from_min_size(r.min + vec2(14.0, 14.0 + 20.0 * i), vec2(r.width() - 28.0, 16.0));
+                    for i in [0.0, 2.0] { p.rect_filled(Rect::from_min_size(row(i).min + vec2(6.0, 6.0), vec2(40.0, 4.0)), draw::radius(2.0), a(pal.secondary, 0.5 * al)); }
+                    let k = row(1.0);
+                    let mut ink = pal.content;
+                    match look {
+                        TabLook::Soft => { p.rect_filled(k, draw::radius(6.0), a(pal.accent, 0.24 * al)); }
+                        TabLook::Color => { draw::gradient(p, k, 6.0, a(pal.accent2, al), a(pal.accent, al)); ink = Color32::WHITE; }
+                        TabLook::Line => { p.rect_filled(k, draw::radius(6.0), a(pal.hover, 1.6 * al)); p.rect_filled(Rect::from_min_size(k.min + vec2(1.0, 3.0), vec2(2.5, 10.0)), draw::radius(1.0), a(pal.accent, al)); }
+                        TabLook::Outline => { p.rect_stroke(k, draw::radius(6.0), Stroke::new(1.5, a(pal.accent, al)), egui::StrokeKind::Inside); }
+                    }
+                    p.rect_filled(Rect::from_min_size(k.min + vec2(6.0, 6.0), vec2(52.0, 4.0)), draw::radius(2.0), a(ink, 0.8 * al));
+                });
+                self.slide(&mut l, tr("Wysokość kart", "Height of tabs"), &mut pr.tab_height, 30.0, 54.0, 1.0, "px");
+                self.slide(&mut l, tr("Zaokrąglenie kart i przycisków", "Roundness of tabs and buttons"), &mut pr.tab_round, 0.0, 27.0, 1.0, "px");
+                self.pick(&mut l, tr("Przejście między kartami", "From one tab to another"), &mut pr.turn, &[(Turn::Fade, tr("Przenikanie", "Fade")), (Turn::Slide, tr("Przesuwanie", "Slide")), (Turn::Off, tr("Od razu", "At once"))]);
+                self.flip(&mut l, tr("Nowa karta nad kartami", "New tab above the tabs"), tr("Wyłączone: przycisk leży pod ostatnią kartą", "Off: the button lies under the last tab"), &mut pr.new_first);
+                self.flip(&mut l, tr("Krzyżyk zawsze widoczny", "The cross is always there"), tr("Wyłączone: pojawia się pod myszą", "Off: it comes up under the mouse"), &mut pr.cross_always);
+                self.flip(&mut l, tr("Podgląd karty pod myszą", "Preview under the mouse"), "", &mut pr.previews);
+                self.flip(&mut l, tr("Otwieraj karty z ostatniego razu", "Open the tabs from last time"), "", &mut pr.restore);
             }
-            1 => {
+            Page::Look => {
+                self.pick(&mut l, tr("Motyw", "Theme"), &mut pr.theme, &[(ThemeMode::System, tr("Systemowy", "System")), (ThemeMode::Light, tr("Jasny", "Light")), (ThemeMode::Dark, tr("Ciemny", "Dark"))]);
+                self.accents(&mut l, &mut pr.accent, pr.hue);
+                if pr.accent == Accent::Own { self.slide(&mut l, tr("Odcień", "Shade"), &mut pr.hue, 0.0, 360.0, 1.0, "°"); }
+                if self.can_clear {
+                    if !phone {
+                        self.slide(&mut l, tr("Przezroczystość okna", "See-through window"), &mut pr.glass, 0.0, 90.0, 1.0, "%");
+                        self.slide(&mut l, tr("Rozmycie tego, co za oknem", "Blur behind the window"), &mut pr.blur, 0.0, 60.0, 1.0, "px");
+                    }
+                    self.slide(&mut l, tr("Przezroczystość stron", "See-through pages"), &mut pr.page_glass, 0.0, 80.0, 1.0, "%");
+                } else if !phone { self.note(&mut l, tr("Okno może być przezroczyste, gdy w Windows są włączone „Efekty przezroczystości” (Personalizacja, Kolory).", "The window can be see-through once “Transparency effects” are on in Windows (Personalisation, Colours).")); }
+                if phone {
+                    self.pick(&mut l, tr("Wielkość paska", "Size of the bar"), &mut pr.bar, &[(BarSize::Small, tr("Mały", "Small")), (BarSize::Normal, tr("Normalny", "Normal")), (BarSize::Large, tr("Duży", "Large"))]);
+                    self.flip(&mut l, tr("Chowaj pasek przy przewijaniu", "Hide the bar while scrolling"), tr("Chowa się do plusa i wraca, gdy przewiniesz w górę", "It goes into the plus and comes back when you scroll up"), &mut pr.hide_on_scroll);
+                    self.flip(&mut l, tr("Powitanie na ekranie startowym", "Greeting on the start screen"), "", &mut pr.greeting);
+                } else { self.slide(&mut l, tr("Wielkość interfejsu", "Size of the interface"), &mut pr.size, 80.0, 140.0, 5.0, "%"); }
+                self.slide(&mut l, tr("Szybkość animacji", "Speed of motion"), &mut pr.pace, 50.0, 200.0, 5.0, "%");
+                self.flip(&mut l, tr("Mniej ruchu", "Less motion"), tr("Wszystko zmienia się od razu", "Everything changes at once"), &mut pr.reduce_motion);
+                self.pick(&mut l, tr("Język", "Language"), &mut pr.language, &[(Language::System, tr("Systemowy", "System")), (Language::Polish, "Polski"), (Language::English, "English")]);
+                if self.twice(&mut l, "looks", tr("Przywróć wygląd domyślny", "Back to the original look")) { pr = pr.plain_looks(); }
+            }
+            Page::Start => {
+                self.flip(&mut l, tr("Powitanie", "Greeting"), "", &mut pr.greeting);
+                self.flip(&mut l, tr("Pole szukania", "Search field"), "", &mut pr.start_search);
+                self.flip(&mut l, tr("Ulubione i często odwiedzane", "Favourites and frequent pages"), "", &mut pr.start_tiles);
+                self.slide(&mut l, tr("Zorza w tle", "Aurora in the background"), &mut pr.aurora, 0.0, 100.0, 5.0, "%");
+            }
+            Page::Search => {
                 self.pick(&mut l, tr("Wyszukiwarka", "Search engine"), &mut pr.engine, &Engine::ALL.map(|e| (e, e.label())));
                 self.flip(&mut l, tr("Podpowiedzi z wyszukiwarki", "Suggestions from the search engine"), tr("To, co piszesz, trafia do niej na bieżąco. Nigdy z prywatnych kart", "What you type is sent to it as you go. Never from private tabs"), &mut pr.suggestions);
                 self.section(&mut l, tr("SKRÓTY W PASKU", "SHORTCUTS IN THE BAR"));
@@ -269,7 +321,7 @@ impl Frost {
                     }
                 }
             }
-            2 => {
+            Page::Privacy => {
                 self.flip(&mut l, tr("Blokuj reklamy i śledzenie", "Block ads and trackers"), tr("Listy EasyList, EasyPrivacy i uBlock Origin", "Lists from EasyList, EasyPrivacy and uBlock Origin"), &mut pr.block_ads);
                 self.flip(&mut l, tr("Blokuj wyskakujące okna", "Block pop-ups"), tr("Okna, których nikt nie kliknął", "Windows that nobody clicked for"), &mut pr.block_popups);
                 self.flip(&mut l, tr("Odrzucaj ciasteczka za mnie", "Refuse cookies for me"), tr("Klika „odrzuć” w popularnych okienkach zgody", "Presses “reject” in common cookie notices"), &mut pr.refuse_cookies);
@@ -279,13 +331,13 @@ impl Frost {
                 if self.twice(&mut l, "permits", tr("Zapomnij zgody dla stron", "Forget site permissions")) { self.store.forget_permits(); self.cmds.push(Cmd::ForgetPermits); self.popups.toast(icon::CHECK, tr("Gotowe", "Done")); }
                 if self.twice(&mut l, "all", tr("Wyczyść ciasteczka, pamięć podręczną i historię", "Clear cookies, cache and history")) { self.store.forget_history(); self.icons.clear(); self.cmds.push(Cmd::ForgetBrowsing); self.popups.toast(icon::BROOM, tr("Wyczyszczono", "Cleared")); }
             }
-            3 => {
-                self.flip(&mut l, tr("Otwieraj karty z ostatniego razu", "Open the tabs from last time"), "", &mut pr.restore);
+            Page::Web => {
+                if phone { self.flip(&mut l, tr("Otwieraj karty z ostatniego razu", "Open the tabs from last time"), "", &mut pr.restore); }
                 self.flip(&mut l, tr("Ciemne strony", "Dark pages"), tr("Przy ciemnym motywie przyciemnia strony, które same tego nie potrafią", "With the dark theme, darkens pages that can't do it themselves"), &mut pr.dark_pages);
                 self.flip(&mut l, tr("Pytaj, gdzie zapisać pliki", "Ask where to save files"), "", &mut pr.ask_where);
                 if self.form == Form::Desktop && self.button_row(&mut l, tr("Domyślna przeglądarka", "Default browser"), tr("Linki z innych programów otworzą się w Froście", "Links from other programs open in Frost"), tr("Ustaw", "Set")) { self.cmds.push(Cmd::MakeDefault); }
             }
-            4 if !phone => for (name, all) in crate::dock::shortcuts() {
+            Page::Keys => for (name, all) in crate::dock::shortcuts() {
                 self.section(&mut l, name);
                 for (k, what) in all {
                     let Some(r) = l.row(36.0) else { continue };
@@ -293,7 +345,7 @@ impl Frost {
                     crate::dock::keys(&l.p, pos2(r.right() - 12.0, r.center().y), k, p, al);
                 }
             },
-            _ => {
+            Page::About => {
                 if let Some(r) = l.row(150.0) {
                     let c = pos2(r.center().x, r.top() + 52.0);
                     logo(&l.p, Rect::from_center_size(c, Vec2::splat(76.0)), al);
@@ -308,9 +360,114 @@ impl Frost {
         }
         let most = l.y - top + 20.0 - list.height();
         let mut sc = std::mem::replace(&mut self.panels.scroll, Scroll::new());
-        sc.run(ui, list, "settings list", most, self.dt, &mut self.moving, false);
+        sc.run(ui, list, "settings list", most, self.dt, &mut self.moving, phone);
         self.panels.scroll = sc;
-        if pr != was { self.store.prefs = pr; self.prefs_changed(); self.moving = true; }
+        if pr != was { self.store.prefs = pr; self.panels.late = true; self.moving = true; }
+        // while something is being pulled nobody else has to hear of every step
+        if self.panels.late && !ui.input(|i| i.pointer.primary_down()) { self.panels.late = false; self.prefs_changed(); }
+    }
+
+    fn bar_page(&mut self, l: &mut List, pr: &mut Prefs) {
+        // ---- whole layouts to begin with
+        let d = Prefs::default();
+        let sets: [(&str, Prefs); 6] = [
+            ("Frost", Prefs { ..d.clone() }),
+            (tr("Wyspy", "Islands"), Prefs { style: Style::Cards, tab_look: TabLook::Color, ..d.clone() }),
+            (tr("Ikony", "Icons"), Prefs { slim: true, ..d.clone() }),
+            (tr("Prawa", "Right"), Prefs { side: Side::Right, style: Style::Cards, ..d.clone() }),
+            (tr("Klasyczny", "Classic"), Prefs { side: Side::Top, style: Style::Plain, tab_look: TabLook::Soft, ..d.clone() }),
+            (tr("Dół", "Bottom"), Prefs { side: Side::Bottom, ..d.clone() }),
+        ];
+        let same = |x: &Prefs, y: &Prefs| (x.side, x.style, x.slim) == (y.side, y.style, y.slim);
+        let mut set = sets.iter().position(|s| same(&s.1, pr)).unwrap_or(99);
+        let was = set;
+        let names: Vec<(usize, &str)> = sets.iter().enumerate().map(|(i, s)| (i, s.0)).collect();
+        let shapes: Vec<_> = sets.iter().map(|s| (s.1.side, s.1.style, s.1.slim)).collect();
+        self.scenes(l, tr("Gotowe układy", "Ready layouts"), &mut set, &names, &|p, r, i, pal, al| little(p, r, shapes[i], pal, al));
+        if set != was { let s = &sets[set].1; pr.side = s.side; pr.style = s.style; pr.slim = s.slim; pr.tab_look = s.tab_look; pr.corner = s.corner; pr.gap = s.gap; }
+
+        let (side, style, slim) = (pr.side, pr.style, pr.slim);
+        self.scenes(l, tr("Gdzie jest pasek", "Where the bar is"), &mut pr.side, &[(Side::Left, tr("Po lewej", "Left")), (Side::Right, tr("Po prawej", "Right")), (Side::Top, tr("Na górze", "Top")), (Side::Bottom, tr("Na dole", "Bottom"))], &|p, r, x, pal, al| little(p, r, (x, style, slim), pal, al));
+        self.scenes(l, tr("Jaki jest pasek", "What the bar is like"), &mut pr.style, &[(Style::Over, tr("Nad stroną", "Over the page")), (Style::Cards, tr("Osobna wyspa", "An island")), (Style::Plain, tr("Bez tła", "No background"))], &|p, r, x, pal, al| little(p, r, (side, x, slim), pal, al));
+        if side.upright() {
+            self.flip(l, tr("Tylko ikony", "Only icons"), tr("Wąski pasek bez napisów", "A narrow bar without words"), &mut pr.slim);
+            if !pr.slim { self.slide(l, tr("Szerokość paska", "Width of the bar"), &mut pr.width, 200.0, 380.0, 2.0, "px"); }
+        } else { self.pick(l, tr("Wysokość paska", "Height of the bar"), &mut pr.bar, &[(BarSize::Small, tr("Niski", "Low")), (BarSize::Normal, tr("Normalny", "Normal")), (BarSize::Large, tr("Wysoki", "High"))]); }
+        self.slide(l, tr("Zaokrąglenie paska", "Roundness of the bar"), &mut pr.round, 0.0, 36.0, 1.0, "px");
+        if style != Style::Over { self.slide(l, tr("Zaokrąglenie strony", "Roundness of the page"), &mut pr.page_round, 0.0, 32.0, 1.0, "px"); }
+        self.slide(l, tr("Odstępy", "Gaps"), &mut pr.gap, 0.0, 24.0, 1.0, "px");
+        if style != Style::Plain {
+            self.slide(l, tr("Krycie paska", "How solid the bar is"), &mut pr.fill, 0.0, 100.0, 1.0, "%");
+            self.slide(l, tr("Domieszka koloru", "Colour mixed in"), &mut pr.tint, 0.0, 100.0, 1.0, "%");
+            self.flip(l, tr("Cień pod paskiem", "Shadow under the bar"), "", &mut pr.shadow);
+        }
+
+        self.section(l, tr("CO JEST NA PASKU", "WHAT IS ON THE BAR"));
+        self.flip(l, "Logo", "", &mut pr.brand);
+        if side.upright() { self.pick(l, tr("Kafelki ulubionych", "Tiles of favourites"), &mut pr.tiles, &[(0, tr("Brak", "None")), (4, "4"), (8, "8"), (12, "12"), (16, "16")]); }
+        if side.upright() && !slim { self.flip(l, tr("Cały adres strony", "The whole address"), tr("Wyłączone: tylko nazwa strony", "Off: only the name of the site"), &mut pr.whole_address); }
+        self.flip(l, tr("Wszystkie karty", "All tabs"), "", &mut pr.show_cards);
+        self.flip(l, tr("Historia", "History"), "", &mut pr.show_history);
+        self.flip(l, tr("Ulubione", "Favourites"), "", &mut pr.show_favorites);
+        self.flip(l, tr("Pobrane", "Downloads"), tr("Wyłączone: tylko gdy coś się pobiera", "Off: only while something is coming down"), &mut pr.show_downloads);
+        if side.upright() { self.flip(l, tr("Karta prywatna", "Private tab"), "", &mut pr.show_private); }
+        if side != Side::Bottom && !slim { self.flip(l, tr("Przyciski okna w rogu", "Window buttons in the corner"), tr("Wyłączone: są na pasku, a strona ma więcej miejsca", "Off: they are on the bar and the page has more room"), &mut pr.corner); }
+    }
+
+    fn note(&mut self, l: &mut List, words: &str) {
+        let Some(r) = l.row(52.0) else { return };
+        let g = l.p.layout(words.into(), draw::text(13.0), a(self.p.secondary, l.alpha), r.width() - 24.0);
+        l.p.galley(pos2(r.left() + 12.0, r.top() + 8.0), g, self.p.secondary);
+    }
+    /// A number that is pulled along a line.
+    #[allow(clippy::too_many_arguments)]
+    fn slide(&mut self, l: &mut List, title: &str, v: &mut f32, low: f32, high: f32, step: f32, unit: &str) {
+        let Some(r) = l.row(54.0) else { return };
+        let p = self.p;
+        let id = l.ui.scope_id().with(("slide", title));
+        draw::label(&l.p, pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, title, draw::semi(14.5), a(p.content, l.alpha), r.width() - 330.0);
+        let t = Rect::from_min_max(pos2(r.right() - 300.0_f32.min(r.width() * 0.5), r.center().y - 3.0), pos2(r.right() - 72.0, r.center().y + 3.0));
+        let q = l.ui.interact(if l.live { t.expand2(vec2(10.0, 14.0)).intersect(l.view) } else { Rect::NOTHING }, id, Sense::click_and_drag());
+        if q.is_pointer_button_down_on() && let Some(at) = q.interact_pointer_pos() {
+            let to = low + ((at.x - t.left()) / t.width()).clamp(0.0, 1.0) * (high - low);
+            let to = (to / step).round() * step;
+            if (to - *v).abs() > 0.001 { *v = to.clamp(low, high); self.moving = true; }
+        }
+        let k = ((*v - low) / (high - low)).clamp(0.0, 1.0);
+        let hot = l.ui.ctx().animate_bool_with_time(id, q.hovered() || q.is_pointer_button_down_on(), 0.10);
+        l.p.rect_filled(t, draw::radius(3.0), a(p.chip, 1.6 * l.alpha));
+        let done = Rect::from_min_max(t.min, pos2(t.left() + t.width() * k, t.bottom()));
+        if unit == "°" { for i in 0..24 { let x = t.left() + t.width() * i as f32 / 24.0; l.p.rect_filled(Rect::from_min_size(pos2(x, t.top()), vec2(t.width() / 24.0 + 0.5, 6.0)), 0.0, a(egui::ecolor::Hsva::new(i as f32 / 24.0, 0.75, 0.92, 1.0).into(), l.alpha)); } }
+        else { l.p.rect_filled(done, draw::radius(3.0), a(p.accent, l.alpha)); }
+        let c = pos2(t.left() + t.width() * k, t.center().y);
+        l.p.circle_filled(c, 9.0 + 1.5 * hot, a(Color32::from_black_alpha(40), l.alpha));
+        l.p.circle(c, 8.0 + 1.5 * hot, a(Color32::WHITE, l.alpha), Stroke::new(1.0, a(mix(p.outline, p.accent, 0.4 + 0.6 * hot), l.alpha)));
+        let gap = if unit == "%" || unit == "°" { "" } else { " " };
+        draw::label(&l.p, pos2(r.right() - 14.0, r.center().y), Align2::RIGHT_CENTER, &format!("{:.0}{gap}{unit}", *v), draw::semi(13.0), a(p.secondary, l.alpha), 54.0);
+    }
+    /// One of a few, each with a small picture of what it means.
+    #[allow(clippy::type_complexity)]
+    fn scenes<T: Copy + PartialEq>(&mut self, l: &mut List, title: &str, v: &mut T, all: &[(T, &str)], paint: &dyn Fn(&Painter, Rect, T, Palette, f32)) {
+        let p = self.p;
+        if let Some(r) = l.row(36.0) { draw::label(&l.p, pos2(r.left() + 12.0, r.bottom() - 13.0), Align2::LEFT_CENTER, title, draw::semi(14.5), a(p.content, l.alpha), r.width()); }
+        let cols = ((l.view.width() - 12.0) / 136.0).floor().max(2.0) as usize;
+        let w = ((l.view.width() - 20.0) / cols as f32 - 8.0).min(150.0);
+        let h = w * 0.62;
+        let mut row = None;
+        for (i, (t, name)) in all.iter().enumerate() {
+            if i % cols == 0 { row = l.row(h + 32.0); }
+            let Some(r) = row else { continue };
+            let b = Rect::from_min_size(pos2(r.left() + 10.0 + (i % cols) as f32 * (w + 8.0), r.top() + 4.0), vec2(w, h));
+            let on = *t == *v;
+            let q = l.click(Rect::from_min_size(b.min, vec2(w, h + 24.0)), ("scene", title, i));
+            let hot = l.ui.ctx().animate_bool_with_time(q.id, q.hovered(), 0.10);
+            l.p.rect_filled(b, draw::radius(14.0), a(p.chip, (1.0 + 0.6 * hot) * l.alpha));
+            paint(&l.p, b, *t, p, l.alpha);
+            l.p.rect_stroke(b, draw::radius(14.0), Stroke::new(if on { 2.2 } else { 1.0 }, a(if on { p.accent } else { p.outline }, l.alpha)), egui::StrokeKind::Inside);
+            draw::label(&l.p, pos2(b.center().x, b.bottom() + 12.0), Align2::CENTER_CENTER, name, if on { draw::semi(12.5) } else { draw::text(12.5) }, a(if on { p.ink } else { p.secondary }, l.alpha), w);
+            if q.clicked() { *v = *t; self.cmds.push(Cmd::Tick(0.5)); }
+        }
+        l.y += 4.0;
     }
 
     fn words(&self, l: &List, r: Rect, title: &str, sub: &str, room: f32) {
@@ -358,20 +515,46 @@ impl Frost {
         }
         l.y += 6.0;
     }
-    fn accents(&mut self, l: &mut List, v: &mut Accent) {
+    fn accents(&mut self, l: &mut List, v: &mut Accent, hue: f32) {
         let p = self.p;
         if let Some(r) = l.row(36.0) { draw::label(&l.p, pos2(r.left() + 12.0, r.bottom() - 13.0), Align2::LEFT_CENTER, tr("Kolor", "Colour"), draw::semi(14.5), a(p.content, l.alpha), r.width()); }
         let Some(r) = l.row(54.0) else { return };
         for (i, c) in Accent::ALL.into_iter().enumerate() {
-            let at = pos2(r.left() + 32.0 + i as f32 * 50.0, r.center().y);
-            let b = Rect::from_center_size(at, Vec2::splat(34.0));
-            let q = l.click(b.expand(6.0), ("accent", i));
-            let (c1, c2) = c.colors();
+            let at = pos2(r.left() + 32.0 + i as f32 * ((r.width() - 64.0) / 9.0).min(50.0), r.center().y);
+            let b = Rect::from_center_size(at, Vec2::splat(if r.width() < 440.0 { 26.0 } else { 34.0 }));
+            let q = l.click(b.expand(4.0), ("accent", i));
+            let (c1, c2) = c.colors(hue);
             draw::gradient(&l.p, if q.hovered() { b.expand(1.5) } else { b }, 18.0, a(c2, l.alpha), a(c1, l.alpha));
-            if c == *v { l.p.circle_stroke(at, 21.5, Stroke::new(2.2, a(p.ink, l.alpha))); }
+            if c == Accent::Own { draw::glyph(&l.p, at, icon::EYEDROPPER, b.width() * 0.48, a(Color32::WHITE, l.alpha)); }
+            if c == *v { l.p.circle_stroke(at, b.width() / 2.0 + 4.5, Stroke::new(2.2, a(p.ink, l.alpha))); }
             if q.clicked() { *v = c; self.cmds.push(Cmd::Tick(0.5)); }
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page { Bar, Tabs, Look, Start, Search, Privacy, Web, Keys, About }
+
+/// A window in small: the bar and the page as they would lie.
+fn little(p: &Painter, r: Rect, (side, style, slim): (Side, Style, bool), pal: Palette, al: f32) {
+    let r = r.shrink(10.0);
+    let page = a(if pal.dark { mix(pal.pop, Color32::WHITE, 0.16) } else { Color32::WHITE }, al);
+    let floor = if style == Style::Over { page } else { a(pal.secondary, 0.22 * al) };
+    p.rect_filled(r, draw::radius(8.0), floor);
+    let g = 4.0;
+    let t = if side.upright() { if slim { 9.0 } else { r.width() * 0.27 } } else { 10.0 };
+    let bar = match side {
+        Side::Left => Rect::from_min_max(r.min + vec2(g, g), pos2(r.left() + g + t, r.bottom() - g)),
+        Side::Right => Rect::from_min_max(pos2(r.right() - g - t, r.top() + g), r.max - vec2(g, g)),
+        Side::Top => Rect::from_min_max(r.min + vec2(g, g), pos2(r.right() - g, r.top() + g + t)),
+        Side::Bottom => Rect::from_min_max(pos2(r.left() + g, r.bottom() - g - t), r.max - vec2(g, g)),
+    };
+    let mut q = r.shrink(g);
+    match side { Side::Left => q.min.x = bar.right() + g, Side::Right => q.max.x = bar.left() - g, Side::Top => q.min.y = bar.bottom() + g, Side::Bottom => q.max.y = bar.top() - g }
+    if style != Style::Over { p.rect_filled(q, draw::radius(5.0), page); }
+    for (i, w) in [0.7, 0.9, 0.5].into_iter().enumerate() { p.rect_filled(Rect::from_min_size(q.min + vec2(6.0, 7.0 + 7.0 * i as f32), vec2((q.width() - 12.0) * w, 3.0)), draw::radius(1.5), a(pal.secondary, 0.30 * al)); }
+    if style != Style::Plain { draw::shadow(p, bar, 5.0, 8.0, 0.22 * al); draw::gradient(p, bar, 5.0, a(pal.accent2, al), a(pal.accent, al)); }
+    else { let n = 3; for i in 0..n { let c = if side.upright() { bar.center_top() + vec2(0.0, 6.0 + 9.0 * i as f32) } else { bar.left_center() + vec2(8.0 + 16.0 * i as f32, 0.0) }; let s = if side.upright() { vec2(bar.width() - 4.0, 4.0) } else { vec2(12.0, 4.0) }; p.rect_filled(Rect::from_center_size(c, s), draw::radius(2.0), a(pal.accent, al)); } }
 }
 
 /// The Frost mark: a twig of rime shaped like an F, and a snowflake next to it.

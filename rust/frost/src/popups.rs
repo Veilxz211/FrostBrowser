@@ -146,8 +146,8 @@ impl Frost {
         let login = matches!(q.what, What::Login { .. });
         let w = 400.0f32.min(self.screen.width() - 32.0);
         let h = if login { 282.0 } else { 196.0 };
-        let foot = self.geo().cap.top() - 14.0;
-        let r = Rect::from_center_size(pos2(self.screen.center().x, foot - h / 2.0 + 60.0 * (1.0 - o)), vec2(w, h) * lerp(0.9, 1.0, o));
+        let foot = self.foot() - 14.0;
+        let r = Rect::from_center_size(pos2(self.middle(), foot - h / 2.0 + 60.0 * (1.0 - o)), vec2(w, h) * lerp(0.9, 1.0, o));
         let al = ramp(o, 0.0, 0.5);
         self.hits.push(r);
         ui.interact(r, ui.scope_id().with("ask body"), Sense::click());
@@ -221,9 +221,9 @@ impl Frost {
         let p = self.p;
         let o = s.x;
         let painter = ui.painter().clone();
-        let g = self.geo();
+        let low = self.foot();
         let w = 420.0f32.min(self.screen.width() - 24.0);
-        let r = Rect::from_center_size(pos2(self.screen.center().x, g.cap.top() - 36.0 + 40.0 * (1.0 - o)), vec2(w * lerp(0.8, 1.0, o), 50.0));
+        let r = Rect::from_center_size(pos2(self.middle(), low - 36.0 + 40.0 * (1.0 - o)), vec2(w * lerp(0.8, 1.0, o), 50.0));
         let al = ramp(o.clamp(0.0, 1.0), 0.0, 0.7);
         draw::shadow(&painter, r, 25.0, 36.0, if p.dark { 0.5 } else { 0.18 } * al);
         draw::panel(&painter, r, 25.0, a(p.pop, al), a(p.outline, al));
@@ -268,7 +268,7 @@ impl Frost {
         let bw = if t.button.is_empty() { 18.0 } else { b.size().x + 42.0 };
         let w = 46.0 + g.size().x + bw;
         // it drops out of the strip at the top
-        let c = pos2(self.screen.center().x, self.area.top() + if phone { 38.0 } else { 34.0 } - 70.0 * (1.0 - o));
+        let c = pos2(self.middle(), self.area.top() + if phone { 38.0 } else { 34.0 } - 70.0 * (1.0 - o));
         let r = Rect::from_center_size(c, vec2(w * lerp(0.7, 1.0, o), 44.0));
         draw::shadow(&painter, r, 22.0, 34.0, if p.dark { 0.5 } else { 0.18 } * al);
         draw::panel(&painter, r, 22.0, a(p.pop, al), a(p.outline, al));

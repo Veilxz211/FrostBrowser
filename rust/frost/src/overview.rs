@@ -85,10 +85,13 @@ impl Frost {
         let ratio = (a.height() / a.width()).clamp(0.5, if self.form == Form::Phone { 1.45 } else { 0.72 });
         (cols, vec2(cw, cw * ratio), gap, side)
     }
+    /// On a computer the switch between ordinary and private tabs lies above the cards.
+    fn cards_head(&self) -> f32 { if self.form == Form::Desktop && self.deck(true).len() + self.over.private as usize > 0 { 60.0 } else { 0.0 } }
     fn grid_top(&self, rows: usize, ch: f32, gap: f32) -> f32 {
-        let room = self.geo().cap.top() - self.area.top();
+        let head = self.cards_head();
+        let room = self.foot() - self.area.top() - head;
         let all = rows as f32 * (ch + TITLE + gap) - gap;
-        self.area.top() + if all < room - 48.0 { (room - all) / 2.0 } else { 24.0 }
+        self.area.top() + head + if all < room - 48.0 { (room - all) / 2.0 } else { 24.0 }
     }
     fn slot(&self, i: usize, n: usize) -> Rect {
         let (cols, size, gap, _) = self.grid();
@@ -114,18 +117,18 @@ impl Frost {
         if o < 0.002 { self.over.gone.clear(); return; }
         let p = self.p;
         let painter = ui.painter().clone();
-        if self.over.is_open() { self.hits.push(self.screen); }
+        if self.over.is_open() { self.hits.push(self.area); }
         let deck = self.deck(self.over.private);
         let (cols, size, gap, _) = self.grid();
         let rows = deck.len().div_ceil(cols).max(1);
-        let most = rows as f32 * (size.y + TITLE + gap) + 40.0 - (self.geo().cap.top() - self.area.top());
+        let most = rows as f32 * (size.y + TITLE + gap) + 40.0 - (self.foot() - self.area.top() - self.cards_head());
         if self.over.fresh {
             // the page's own card is in sight from the start
             self.over.fresh = false;
             self.over.scroll.at = 0.0;
             if let Some(i) = self.selected.and_then(|s| deck.iter().position(|x| *x == s)) {
                 let r = self.slot(i, deck.len());
-                let low = self.geo().cap.top() - TITLE - 20.0;
+                let low = self.foot() - TITLE - 20.0;
                 if r.bottom() > low { self.over.scroll.at = (r.bottom() - low).min(most.max(0.0)); }
             }
         }
@@ -174,6 +177,7 @@ impl Frost {
             let Some(t) = self.tab(*id) else { continue };
             let (name, host, snap, audio, top) = (t.name(), t.host(), t.snap.clone(), t.audio && !t.muted, t.top);
             if landed {
+                if snap.is_some() { painter.rect_filled(r2, draw::radius(18.0), a(self.tab(*id).and_then(|t| t.ground).unwrap_or(p.pop), at)); }
                 match &snap {
                     Some(s) => draw::picture(&painter, s, r2, 18.0, at, true),
                     None => if !cur || !self.tab(*id).is_some_and(|t| t.live) {
@@ -210,6 +214,13 @@ impl Frost {
                 continue;
             }
             if resp.clicked() { pick = Some(*id); }
+        }
+        if self.cards_head() > 0.0 && alpha > 0.5 {
+            let r = Rect::from_center_size(pos2(self.area.center().x, self.area.top() + 34.0), vec2(280.0, 38.0));
+            let n = [self.deck(false).len(), self.deck(true).len()];
+            let private = self.over.private;
+            painter.rect_filled(r, draw::radius(19.0), p.pop);
+            self.decks(ui, &painter, r, n, private, "cards decks");
         }
         let mut gone = std::mem::take(&mut self.over.gone);
         gone.retain_mut(|(r, tex, s)| {

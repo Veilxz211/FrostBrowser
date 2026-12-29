@@ -1,5 +1,5 @@
 //! The state of the browser, what the platform tells it and what it wants from the platform.
-use crate::{bar::Bar, dock::Dock, draw, i18n::{self, tr}, math::{Spring, lerp_rect, ramp}, menu::{Act, Crank}, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Clear, Download, DownloadState, Language, Link, Session, Store}, theme::{Palette, ThemeMode, mix}, urls};
+use crate::{bar::Bar, dock::Dock, draw, i18n::{self, tr}, math::{Spring, lerp, lerp_rect, ramp}, menu::{Act, Crank}, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Download, DownloadState, Language, Link, Session, Side, Store, Style, Turn}, theme::{Palette, ThemeMode, mix}, urls};
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, TextureHandle, Ui, pos2, vec2};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
@@ -76,6 +76,8 @@ pub enum Event {
     Scrolled { id: TabId, by: f32, y: f32 },
     /// Its colour along the top edge.
     TopColor { id: TabId, rgb: [u8; 3] },
+    /// The colour it is written on. It isn't there any more when pages are see-through: Frost puts it under them.
+    Ground { id: TabId, rgb: [u8; 3] },
     Icon { id: TabId, url: String, w: usize, h: usize, rgba: Vec<u8> },
     Snapshot { id: TabId, w: usize, h: usize, rgba: Vec<u8> },
     Audio { id: TabId, playing: bool },
@@ -106,7 +108,11 @@ pub enum PageError { Offline, NotFound, Refused, TimedOut, Unsafe, Other, Crashe
 /// A page and the place it is shown in. It is always laid out for the whole page area and scaled to
 /// the width of `rect`; what does not fit the height is cut off.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PageLayer { pub id: TabId, pub rect: Rect, pub radius: f32, pub alpha: f32 }
+pub struct PageLayer {
+    pub id: TabId, pub rect: Rect, pub radius: f32, pub alpha: f32,
+    /// Lies under a see-through page, as solid as `solid` says.
+    pub ground: Color32, pub solid: f32,
+}
 
 /// Pages show through here, blurred.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,6 +128,10 @@ pub struct Frame {
     pub base: Color32,
     /// How much `base` covers; under 1 the blurred desktop shows through it.
     pub veil: f32,
+    /// Pages have no ground of their own.
+    pub clear: bool,
+    /// How soft what lies behind the window is.
+    pub blur: f32,
     /// Where pages are laid out.
     pub area: Rect,
     /// Keys go to the interface, not to the page.
@@ -142,6 +152,7 @@ pub struct Tab {
     pub back: bool,
     pub forward: bool,
     pub top: Option<Color32>,
+    pub ground: Option<Color32>,
     pub audio: bool,
     pub muted: bool,
     pub dark: bool,
@@ -180,11 +191,14 @@ pub struct Frost {
     pub(crate) p: Palette,
     pub(crate) screen: Rect,
     /// Where the page lies when nothing moves.
-    pub(crate) area: Rect,
+    pub area: Rect,
     pub(crate) time: f64,
     pub(crate) dt: f32,
     pub(crate) moving: bool,
     pub(crate) hits: Vec<Rect>,
+    /// Where the window can be taken and moved, except where something else is.
+    pub(crate) holds: Vec<Rect>,
+    pub(crate) grips: Vec<Rect>,
     pub(crate) frosts: Vec<FrostRect>,
     pub(crate) keyboard: bool,
     pub(crate) slide: Option<Slide>,
@@ -192,6 +206,8 @@ pub struct Frost {
     leaving: Vec<(TabId, Spring)>,
     pub(crate) fullscreen: bool,
     strip: [f32; 3],
+    corner_max: Rect,
+    veil: f32,
     /// Status bar and gesture bar of a phone.
     pub insets: (f32, f32),
     /// The keyboard on the screen is up for the page: the page ends above it and the bar makes room.
@@ -217,10 +233,10 @@ impl Frost {
         let store = Store::open(&c.dir);
         let mut f = Frost {
             form: c.form, version: c.version, system_polish: c.system_polish, system_dark: false, tabs: vec![], selected: None, next_id: 1, closed: vec![],
-            icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent),
+            icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent, store.prefs.hue),
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
-            time: 0.0, dt: 0.0, moving: false, hits: vec![], frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
-            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
+            time: 0.0, dt: 0.0, moving: false, hits: vec![], holds: vec![], grips: vec![], veil: -1.0, frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
+            fullscreen: false, strip: [-1.0; 3], corner_max: Rect::NOTHING, insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
             panels: Panels::new(), popups: Popups::new(), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
         f.speak();
@@ -303,8 +319,8 @@ impl Frost {
         let ix = |x| self.tabs.iter().position(|t| t.id == x);
         let dir = if ix(id) > ix(from) { 1.0 } else { -1.0 };
         self.bring(id);
-        if self.over.amount() > 0.01 { return; }
-        let mut s = Spring::new(0.0, 0.95, 260.0);
+        if self.over.amount() > 0.01 || self.form == Form::Desktop && self.store.prefs.turn == Turn::Off { return; }
+        let mut s = Spring::new(0.0, 0.95, if self.form == Form::Desktop && self.store.prefs.turn == Turn::Fade { 420.0 } else { 260.0 });
         s.go(1.0);
         self.rise = None;
         self.slide = Some(Slide { a: from, b: Some(id), dir, s, held: false });
@@ -412,7 +428,7 @@ impl Frost {
             Event::Url { id, url } => {
                 let Some(t) = self.tab_mut(id) else { return };
                 if t.url == url { return; }
-                if urls::host(&t.url) != urls::host(&url) { t.title.clear(); t.top = None; }
+                if urls::host(&t.url) != urls::host(&url) { t.title.clear(); t.top = None; t.ground = None; }
                 t.url = url;
                 self.remember();
             }
@@ -426,15 +442,15 @@ impl Frost {
                 t.snap_due = Some(time + 0.9);
                 let (url, title, private) = (t.url.clone(), t.title.clone(), t.private);
                 if error.is_none() && !private { self.store.visit(&url, &title); }
-                if self.selected == Some(id) { self.bar.arrived(); }
             }
             // what went wrong stays in sight until there is something better to show: engines try again by themselves
             Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; t.error = None; t.snap_due = Some(time + 0.9); },
             Event::Scrolled { id, by, y } => {
                 if let Some(t) = self.tab_mut(id) { t.snap_due = Some(time + 0.8); }
-                if self.selected == Some(id) && if self.form == Form::Desktop { self.store.prefs.float_bar } else { self.store.prefs.hide_on_scroll } { self.bar.scrolled(by, y); }
+                if self.selected == Some(id) && self.form == Form::Phone && self.store.prefs.hide_on_scroll { self.bar.scrolled(by, y); }
             }
             Event::TopColor { id, rgb } => if let Some(t) = self.tab_mut(id) { t.top = Some(Color32::from_rgb(rgb[0], rgb[1], rgb[2])); },
+            Event::Ground { id, rgb } => if let Some(t) = self.tab_mut(id) { t.ground = Some(Color32::from_rgb(rgb[0], rgb[1], rgb[2])); },
             Event::Icon { id, url, w, h, rgba } => {
                 if w == 0 || h == 0 || w > 512 || rgba.len() != w * h * 4 { return; }
                 let host = urls::host(&url);
@@ -543,7 +559,12 @@ impl Frost {
             Key::F6 => self.edit_address(),
             // with Alt, so that pages keep Ctrl+B, Ctrl+K and the like for themselves
             Key::K if m.alt && !ctrl => if let Some(id) = self.selected { self.duplicate(id) },
-            Key::B if m.alt && !ctrl => if self.selected.is_some() && !self.over.is_open() { self.crank.shut(); self.bar.toggle(); },
+            Key::B if m.alt && !ctrl => {
+                let s = &mut self.store.prefs.side;
+                *s = match (*s, m.shift) { (Side::Left, false) | (Side::Right, true) => Side::Top, (Side::Top, false) | (Side::Bottom, true) => Side::Right, (Side::Right, false) | (Side::Left, true) => Side::Bottom, (Side::Bottom, false) | (Side::Top, true) => Side::Left };
+                self.crank.shut();
+                self.prefs_changed();
+            }
             Key::C if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Copy) },
             Key::N if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Dark) },
             Key::P if m.alt && !ctrl => self.on_current(|id| Cmd::Pip { id }),
@@ -625,9 +646,11 @@ impl Frost {
     /// Whether a point belongs to the interface; everything else belongs to the page.
     pub fn takes(&self, at: Pos2) -> bool { self.selected.is_none() || !self.area.contains(at) || self.hits.iter().any(|r| r.contains(at)) }
     /// The strip at the top that moves the window.
-    pub fn drags(&self, at: Pos2) -> bool { self.form == Form::Desktop && !self.fullscreen && at.y < STRIP && at.x < self.screen.right() - 138.0 && !self.hits.iter().any(|r| r.contains(at)) }
+    pub fn drags(&self, at: Pos2) -> bool { self.form == Form::Desktop && !self.fullscreen && self.holds.iter().any(|r| r.contains(at)) && !self.grips.iter().chain(&self.hits).any(|r| r.contains(at)) }
+    /// The button that makes the window fill the screen, for the layouts Windows offers there.
+    pub fn max_button(&self) -> Rect { if self.fullscreen { Rect::NOTHING } else if self.strip_height() > 0.0 { self.corner_max } else { self.dock.max_button() } }
 
-    pub(crate) fn run(&mut self, s: &mut Spring) { if self.store.prefs.reduce_motion { s.set(s.to); } else if s.step(self.dt) { self.moving = true; } }
+    pub(crate) fn run(&mut self, s: &mut Spring) { if self.store.prefs.reduce_motion { s.set(s.to); } else if s.step(self.dt * self.store.prefs.pace / 100.0) { self.moving = true; } }
 
     /// Draws everything into `ui`. Ask for the next frame while [`Frost::is_moving`].
     pub fn frame(&mut self, ui: &mut Ui) -> Frame {
@@ -639,18 +662,18 @@ impl Frost {
         self.moving = false;
         self.keyboard = false;
         self.hits.clear();
+        self.holds.clear();
+        self.grips.clear();
         self.frosts.clear();
         let dark = match self.store.prefs.theme { ThemeMode::System => self.system_dark, ThemeMode::Light => false, ThemeMode::Dark => true };
-        self.p = if self.over.private_shown(self.private()) { Palette::private() } else { Palette::new(dark, self.store.prefs.accent) };
+        self.p = if self.over.private_shown(self.private()) { Palette::private() } else { Palette::new(dark, self.store.prefs.accent, self.store.prefs.hue) };
         // whatever happens to lie behind the window, the quieter words stay readable
-        if self.veil() < 1.0 { self.p.secondary = crate::theme::mix(self.p.secondary, self.p.content, 0.4); }
+        if self.can_clear { self.p.secondary = crate::theme::mix(self.p.secondary, self.p.content, 0.4); }
         self.style(&ctx);
-        let top = if self.fullscreen { 0.0 } else if self.form == Form::Desktop { STRIP } else { self.insets.0 };
-        self.dock_step();
-        // the page ends where the bar begins, unless the bar has been put away
-        let dock = self.docked() && !self.fullscreen && !self.bar.is_folded() && (self.selected.is_some() || !self.leaving.is_empty());
-        let foot = if dock { self.dock_height() } else if self.page_keys { self.insets.1 } else { 0.0 };
-        self.area = Rect::from_min_max(self.screen.min + vec2(0.0, top), self.screen.max - vec2(0.0, foot));
+        if self.form == Form::Desktop { self.plan(); } else {
+            let foot = if self.page_keys { self.insets.1 } else { 0.0 };
+            self.area = Rect::from_min_max(self.screen.min + vec2(0.0, if self.fullscreen { 0.0 } else { self.insets.0 }), self.screen.max - vec2(0.0, foot));
+        }
 
         if self.tabs.is_empty() && self.over.is_open() { self.over.shut(); }
         let mut o = self.over.s;
@@ -662,13 +685,9 @@ impl Frost {
         self.overview(ui);
         self.errors(ui, &pages);
         if !self.fullscreen { self.strip(ui); }
-        if dock {
-            let r = Rect::from_min_max(pos2(self.screen.left(), self.area.bottom()), self.screen.max);
-            let k = (1.0 - self.over.amount()) * self.dock.wide.x.clamp(0.0, 1.0);
-            ui.painter().rect_filled(r, 0.0, crate::theme::a(self.p.base, k * if self.veil() < 1.0 { 0.35 } else { 1.0 }));
-            ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0, crate::theme::a(self.p.outline, k)));
-        }
-        if !self.fullscreen && !self.page_keys { self.bar(ui); }
+        if self.fullscreen { self.bar.beat(self.dt, true, &mut self.moving); }
+        else if self.form == Form::Desktop { self.dock(ui); }
+        else if !self.page_keys { self.bar(ui); }
         self.find_bar(ui);
         self.search_panel(ui);
         self.panel(ui);
@@ -682,19 +701,43 @@ impl Frost {
             if time - self.saved_at > 2.0 { self.store.save(); self.saved_at = time; } else { ctx.request_repaint_after_secs(2.1); }
         }
         if self.moving { ctx.request_repaint(); }
-        let base = if self.selected.is_none() || self.over.amount() > 0.001 { self.p.base } else { self.current().and_then(|t| t.top).unwrap_or(self.p.base) };
-        let veil = self.veil();
-        // the strip along the top is then a bare piece of what lies under everything
-        let base = if veil < 1.0 && self.selected.is_some() { Color32::from_rgb(self.strip[0] as u8, self.strip[1] as u8, self.strip[2] as u8) } else { base };
+        let (base, veil) = self.floor();
         Frame {
-            veil,
+            veil, clear: self.clear_pages(), blur: self.store.prefs.blur,
             cmds: std::mem::take(&mut self.cmds), pages, frosts: std::mem::take(&mut self.frosts), base, area: self.area, keyboard: self.keyboard, dark,
             title: self.current().filter(|t| !t.private).map(|t| t.name()).unwrap_or_default(),
         }
     }
-    fn veil(&self) -> f32 {
-        if !self.can_clear || self.fullscreen { return 1.0; }
-        match (self.store.prefs.clear, self.p.dark) { (Clear::Off, _) => 1.0, (Clear::Soft, false) => 0.72, (Clear::Soft, true) => 0.68, (Clear::Strong, false) => 0.5, (Clear::Strong, true) => 0.44 }
+    /// Pages show what lies behind them.
+    pub(crate) fn clear_pages(&self) -> bool { self.can_clear && self.store.prefs.page_glass >= 1.0 }
+    fn ground(&self, id: TabId) -> Color32 { self.tab(id).and_then(|t| t.ground.or(t.top)).unwrap_or(self.p.base) }
+    /// The page's colour is that of the whole window.
+    fn spread(&self) -> bool { self.form == Form::Phone || self.store.prefs.style == Style::Over }
+    /// How much the ground of a page covers when it lies still; the floor is under it as well.
+    fn solid(&self) -> f32 {
+        if self.spread() { return 0.0; }
+        let (window, page) = (self.store.prefs.glass / 100.0, self.store.prefs.page_glass / 100.0);
+        if self.fullscreen || window <= 0.01 { 1.0 - page } else { (1.0 - page / window).clamp(0.0, 1.0) }
+    }
+    /// What lies under everything, and how much it covers of what is behind the window.
+    fn floor(&mut self) -> (Color32, f32) {
+        let o = self.over.amount();
+        let page = self.selected.filter(|_| self.spread());
+        let c = page.map_or(self.p.base, |id| if self.clear_pages() || self.form == Form::Desktop && self.store.prefs.side.upright() { self.ground(id) } else { self.tab(id).and_then(|t| t.top).unwrap_or(self.p.base) });
+        let want = mix(c, self.p.base, o);
+        let want = [want.r() as f32, want.g() as f32, want.b() as f32];
+        // it flows over to the next colour
+        if self.strip[0] < 0.0 || self.store.prefs.reduce_motion { self.strip = want; }
+        let k = 1.0 - (-self.dt * 11.0).exp();
+        for (c, w) in self.strip.iter_mut().zip(want) { if (*c - w).abs() > 0.6 { *c += (w - *c) * k; self.moving = true; } else { *c = w; } }
+        let pr = &self.store.prefs;
+        let veil = if !self.can_clear { 1.0 } else {
+            let window = 1.0 - pr.glass / 100.0;
+            if page.is_some() && self.clear_pages() { lerp(1.0 - pr.page_glass / 100.0, window, o) } else if self.fullscreen { 1.0 } else { window }
+        };
+        if self.veil < 0.0 || self.store.prefs.reduce_motion { self.veil = veil; }
+        self.veil = if (self.veil - veil).abs() < 0.004 { veil } else { self.moving = true; lerp(self.veil, veil, k) };
+        (Color32::from_rgb(self.strip[0] as u8, self.strip[1] as u8, self.strip[2] as u8), self.veil)
     }
     pub fn is_moving(&self) -> bool { self.moving }
     /// Writes down everything; for when the window closes.
@@ -715,17 +758,31 @@ impl Frost {
 
     /// Where every page is right now.
     fn pages(&mut self) -> Vec<PageLayer> {
-        let (area, w) = (self.area, self.area.width() + GAP);
-        let mut out = vec![];
-        let full = |id, dx: f32, alpha| PageLayer { id, rect: area.translate(vec2(dx, 0.0)), radius: 0.0, alpha };
+        let area = self.area;
+        let desktop = self.form == Form::Desktop;
+        let clear = self.clear_pages();
+        let round = if self.fullscreen || self.spread() { 0.0 } else { self.store.prefs.page_round };
+        let rest = if clear { self.solid() } else { 0.0 };
+        let mut out: Vec<PageLayer> = vec![];
+        let full = |id, d: egui::Vec2, alpha| PageLayer { id, rect: area.translate(d), radius: round, alpha, ground: Color32::BLACK, solid: rest };
         let o = self.over.amount();
         if let Some(mut s) = self.slide.take() {
             if !s.held { self.run(&mut s.s); }
             let v = s.s.x;
             let done = !s.held && !s.s.moving();
+            // pages go the way their tabs lie: one under another or side by side
+            let up = desktop && self.store.prefs.side.upright();
+            let way = |x: f32| if up { vec2(0.0, x) } else { vec2(x, 0.0) };
             if !done || s.held {
-                out.push(full(s.a, -s.dir * v * w, 1.0));
-                if let Some(b) = s.b { out.push(full(b, s.dir * (1.0 - v) * w, 1.0)); }
+                if desktop && self.store.prefs.turn == Turn::Fade {
+                    let v = v.clamp(0.0, 1.0);
+                    out.push(full(s.a, way(-s.dir * 14.0 * v), if clear { 1.0 - ramp(v, 0.0, 0.55) } else { 1.0 }));
+                    if let Some(b) = s.b { out.push(full(b, way(s.dir * 26.0 * (1.0 - v)), ramp(v, if clear { 0.25 } else { 0.0 }, 0.9))); }
+                } else {
+                    let w = if up { area.height() } else { area.width() } + GAP;
+                    out.push(full(s.a, way(-s.dir * v * w), 1.0));
+                    if let Some(b) = s.b { out.push(full(b, way(s.dir * (1.0 - v) * w), 1.0)); }
+                }
                 self.slide = Some(s);
             }
         }
@@ -735,65 +792,68 @@ impl Frost {
                 // and stays under its picture there: page and picture reach the screen by different ways,
                 // so swapping them at one moment would leave a hole for a frame
                 let hand = o < 0.999 || self.over.rests(id, self.private());
-                if hand { let card = self.card_rect(id); out.push(PageLayer { id, rect: lerp_rect(area, card, o), radius: 18.0 * ramp(o, 0.0, 0.3), alpha: 1.0 }); }
+                let solid = if clear { lerp(rest, 1.0, ramp(o, 0.0, 0.5)) } else { 0.0 };
+                if hand { let card = self.card_rect(id); out.push(PageLayer { rect: lerp_rect(area, card, o), radius: lerp(round, 18.0, ramp(o, 0.0, 0.3)), solid, ..full(id, vec2(0.0, 0.0), 1.0) }); }
             } else if let Some((r, mut s)) = self.rise.take() {
                 self.run(&mut s);
                 let under = self.neighbour(-1, false).filter(|_| r == id);
                 if s.moving() && r == id {
-                    if let Some(u) = under && self.tab(u).is_some_and(|t| t.live) { out.push(full(u, 0.0, 1.0)); }
-                    let k = 0.90 + 0.10 * s.x;
-                    let c = pos2(area.center().x, area.bottom());
-                    let size = area.size() * k;
-                    let rect = Rect::from_min_size(pos2(c.x - size.x / 2.0, area.top() + (1.0 - s.x) * area.height() * 0.22), size);
-                    out.push(PageLayer { id, rect, radius: 22.0 * (1.0 - ramp(s.x, 0.8, 1.0)), alpha: ramp(s.x, 0.0, 0.45) });
+                    if let Some(u) = under && self.tab(u).is_some_and(|t| t.live) { out.push(full(u, vec2(0.0, 0.0), if clear { 1.0 - ramp(s.x, 0.0, 0.4) } else { 1.0 })); }
+                    // on a computer it only comes a little closer; a whole window flying up is too much
+                    let (small, far) = if desktop { (0.035, 0.03) } else { (0.10, 0.22) };
+                    let size = area.size() * (1.0 - small + small * s.x);
+                    let rect = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top() + (1.0 - s.x) * area.height() * far), size);
+                    out.push(PageLayer { rect, radius: lerp(22.0, round, ramp(s.x, 0.8, 1.0)), ..full(id, vec2(0.0, 0.0), ramp(s.x, 0.0, 0.45)) });
                     self.rise = Some((r, s));
-                } else { out.push(full(id, 0.0, 1.0)); }
-            } else { out.push(full(id, 0.0, 1.0)); }
+                } else { out.push(full(id, vec2(0.0, 0.0), 1.0)); }
+            } else { out.push(full(id, vec2(0.0, 0.0), 1.0)); }
         }
         let mut stay = vec![];
         for (id, mut s) in std::mem::take(&mut self.leaving) {
             self.run(&mut s);
             if s.moving() {
-                let k = 1.0 - 0.14 * s.x;
-                let size = area.size() * k;
-                let rect = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top() + s.x * area.height() * 0.9), size);
-                out.push(PageLayer { id, rect, radius: 22.0 * ramp(s.x, 0.0, 0.1), alpha: 1.0 - ramp(s.x, 0.45, 0.95) });
+                let (small, far) = if desktop { (0.05, 0.06) } else { (0.14, 0.9) };
+                if clear { for l in &mut out { l.alpha *= ramp(s.x, 0.15, 0.7); } }
+                let size = area.size() * (1.0 - small * s.x);
+                let rect = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top() + s.x * area.height() * far), size);
+                let gone = if desktop { ramp(s.x, 0.0, 0.6) } else { ramp(s.x, 0.45, 0.95) };
+                out.push(PageLayer { rect, radius: lerp(round, 22.0, ramp(s.x, 0.0, 0.1)), ..full(id, vec2(0.0, 0.0), 1.0 - gone) });
                 stay.push((id, s));
             } else { self.cmds.push(Cmd::Close { id }); }
         }
         self.leaving = stay;
         out.retain(|l| l.rect.intersects(self.screen));
+        for l in &mut out { l.ground = self.ground(l.id); }
         // a page with nothing on it yet would flash white
-        if self.form == Form::Phone { for l in &mut out { if self.tab(l.id).is_some_and(|t| !t.painted) { l.alpha = 0.0; } } }
+        if !desktop { for l in &mut out { if self.tab(l.id).is_some_and(|t| !t.painted) { l.alpha = 0.0; } } }
         out
     }
 
-    /// The strip along the top takes the page's colour and holds the window buttons.
+    /// The strip along the top: the page's name and the window's buttons, unless they are on the bar.
     fn strip(&mut self, ui: &mut Ui) {
-        let r = Rect::from_min_max(self.screen.min, pos2(self.screen.right(), self.area.top()));
-        if r.height() < 1.0 { return; }
-        let o = self.over.amount();
-        let page = self.current().and_then(|t| t.top).unwrap_or(self.p.base);
-        let want = mix(page, self.p.base, o);
-        let want = [want.r() as f32, want.g() as f32, want.b() as f32];
-        // it flows over to the next colour
-        if self.strip[0] < 0.0 || self.store.prefs.reduce_motion { self.strip = want; }
-        let k = 1.0 - (-self.dt * 11.0).exp();
-        for (c, w) in self.strip.iter_mut().zip(want) { if (*c - w).abs() > 0.6 { *c += (w - *c) * k; self.moving = true; } else { *c = w; } }
-        let c = Color32::from_rgb(self.strip[0] as u8, self.strip[1] as u8, self.strip[2] as u8);
-        let ink = if 0.299 * self.strip[0] + 0.587 * self.strip[1] + 0.114 * self.strip[2] > 140.0 { Color32::from_rgb(0x12, 0x15, 0x1C) } else { Color32::from_rgb(0xF2, 0xF4, 0xF8) };
-        let p = ui.painter().clone();
-        if self.selected.is_some() && o < 0.999 && self.veil() == 1.0 { p.rect_filled(r, 0.0, c); }
         if self.form == Form::Phone { return; }
+        let h = self.strip_height();
+        if h == 0.0 {
+            // what is left of the frame over the bar and the page moves the window
+            self.holds.push(Rect::from_min_max(self.screen.min, pos2(self.screen.right(), self.area.top().min(self.store.prefs.gap))));
+            return;
+        }
+        let r = Rect::from_min_size(self.screen.min, vec2(self.screen.width(), h));
+        self.holds.push(r);
+        let o = self.over.amount();
+        let dark = 0.299 * self.strip[0] + 0.587 * self.strip[1] + 0.114 * self.strip[2] <= 140.0;
+        let ink = if dark { Color32::from_rgb(0xF2, 0xF4, 0xF8) } else { Color32::from_rgb(0x12, 0x15, 0x1C) };
+        let p = ui.painter().clone();
         if let Some(t) = self.current().filter(|_| o < 0.5) {
             let private = t.private;
-            let name = t.name();
-            let g = draw::line(&p, &name, draw::text(12.0), crate::theme::a(ink, 0.62 * (1.0 - 2.0 * o)), (r.width() - 340.0).max(60.0));
+            let g = draw::line(&p, &t.name(), draw::text(12.0), crate::theme::a(ink, 0.7 * (1.0 - 2.0 * o)), (r.width() - 340.0).max(60.0));
             let at = draw::put(&p, g, r.center(), egui::Align2::CENTER_CENTER);
             if private { draw::glyph_filled(&p, at.left_center() - vec2(14.0, 0.0), draw::fill::DETECTIVE, 14.0, crate::theme::a(ink, 0.7)); }
         }
         for (i, (g, cmd)) in [(draw::icon::MINUS, Cmd::Minimize), (if self.maximized { draw::icon::COPY_SIMPLE } else { draw::icon::SQUARE }, Cmd::Maximize), (draw::icon::X, Cmd::CloseWindow)].into_iter().enumerate() {
             let b = Rect::from_min_size(pos2(r.right() - 46.0 * (3 - i) as f32, r.top()), vec2(46.0, r.height()));
+            self.grips.push(b);
+            if i == 1 { self.corner_max = b; }
             let resp = ui.interact(b, ui.scope_id().with(("caption", i)), egui::Sense::click());
             let hot = resp.hovered();
             if hot { p.rect_filled(b, 0.0, if i == 2 { Color32::from_rgb(0xE8, 0x3B, 0x41) } else { crate::theme::a(ink, 0.10) }); }
@@ -804,7 +864,7 @@ impl Frost {
 }
 
 pub(crate) fn new_tab(id: TabId, url: String, title: String, private: bool) -> Tab {
-    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None }
+    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, ground: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None }
 }
 
 pub(crate) fn greeting() -> &'static str {
@@ -820,6 +880,10 @@ fn local_hour() -> i64 { local_secs(store::now()).rem_euclid(86400) / 3600 }
 // for the platforms and for tests
 impl Frost {
     pub fn bar_place(&self) -> (Rect, Pos2) { let g = self.geo(); (g.cap, g.plus) }
+    /// Above this the bottom of the page is free.
+    pub(crate) fn foot(&self) -> f32 { if self.form == Form::Desktop { self.area.bottom() - 6.0 } else { self.geo().cap.top() } }
+    /// The place things in the middle are centred on.
+    pub(crate) fn middle(&self) -> f32 { if self.form == Form::Desktop { self.area.center().x } else { self.screen.center().x } }
     pub fn overview_open(&self) -> bool { self.over.is_open() }
     pub fn card_place(&self, i: usize) -> Option<Rect> { self.deck(self.private()).get(i).map(|id| self.card_rect(*id)) }
     pub fn tab_count(&self) -> usize { self.tabs.len() }

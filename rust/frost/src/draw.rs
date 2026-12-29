@@ -237,3 +237,17 @@ pub fn favicon(p: &Painter, r: Rect, tex: Option<&egui::TextureHandle>, host: &s
     let l = host.chars().next().unwrap_or('•').to_uppercase().to_string();
     p.text(r.center(), Align2::CENTER_CENTER, l, bold(r.width() * 0.56), a(Color32::WHITE, alpha));
 }
+
+/// A ring of light running outwards, with small beads that fly off and fade.
+pub fn splash(p: &Painter, c: Pos2, r: f32, b: f32, a1: Color32, a2: Color32, beads: usize, power: f32) {
+    if b <= 0.001 || b >= 0.999 { return; }
+    let e = 1.0 - (1.0 - b).powi(3);
+    let left = 1.0 - b;
+    p.circle_stroke(c, r + 24.0 * e * power, Stroke::new(3.5 * left + 0.5, a(mix(a1, a2, 0.4), left * left * 0.8 * power.min(1.0))));
+    for i in 0..beads {
+        let at = (165.0 + i as f32 * 120.0 / (beads - 1).max(1) as f32).to_radians();
+        let far = r + (16.0 + 20.0 * ((i * 7) % 5) as f32 / 4.0) * e * power;
+        let q = c + Vec2::angled(at) * far + Vec2::new(0.0, 10.0 * b * b);
+        p.circle_filled(q, (3.4 - (i % 3) as f32 * 0.7) * left, a(if i % 2 == 0 { a2 } else { a1 }, left));
+    }
+}

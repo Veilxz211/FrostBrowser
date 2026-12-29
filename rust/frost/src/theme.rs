@@ -6,11 +6,12 @@ use serde::{Deserialize, Serialize};
 pub enum ThemeMode { #[default] System, Light, Dark }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum Accent { #[default] Frost, Ocean, Violet, Mint, Sunset, Mono }
+pub enum Accent { #[default] Frost, Ocean, Violet, Mint, Sunset, Mono, Rose, Gold, Forest, Own }
 
 impl Accent {
-    pub const ALL: [Accent; 6] = [Accent::Frost, Accent::Ocean, Accent::Violet, Accent::Mint, Accent::Sunset, Accent::Mono];
-    pub fn colors(self) -> (Color32, Color32) {
+    pub const ALL: [Accent; 10] = [Accent::Frost, Accent::Ocean, Accent::Violet, Accent::Mint, Accent::Sunset, Accent::Mono, Accent::Rose, Accent::Gold, Accent::Forest, Accent::Own];
+    /// `hue` is for the one that is mixed by hand.
+    pub fn colors(self, hue: f32) -> (Color32, Color32) {
         let c = Color32::from_rgb;
         match self {
             Accent::Frost => (c(0x2F, 0x6B, 0xFF), c(0x38, 0xBD, 0xF8)),
@@ -19,6 +20,10 @@ impl Accent {
             Accent::Mint => (c(0x11, 0x99, 0x8E), c(0x38, 0xEF, 0x7D)),
             Accent::Sunset => (c(0xFF, 0x6A, 0x3D), c(0xFF, 0xC2, 0x3D)),
             Accent::Mono => (c(0x5B, 0x5B, 0x66), c(0x9A, 0x9A, 0xA6)),
+            Accent::Rose => (c(0xE6, 0x3E, 0x7B), c(0xFF, 0x8F, 0xB1)),
+            Accent::Gold => (c(0xC9, 0x8A, 0x12), c(0xF6, 0xC9, 0x4C)),
+            Accent::Forest => (c(0x2E, 0x7D, 0x4F), c(0x7F, 0xC4, 0x6B)),
+            Accent::Own => { let h = |x: f32, s, v| egui::ecolor::Hsva::new((x / 360.0).rem_euclid(1.0), s, v, 1.0).into(); (h(hue, 0.78, 0.86), h(hue + 24.0, 0.58, 0.98)) }
         }
     }
 }
@@ -56,8 +61,8 @@ pub fn a(c: Color32, alpha: f32) -> Color32 { c.gamma_multiply(alpha.clamp(0.0, 
 pub fn mix(x: Color32, y: Color32, t: f32) -> Color32 { x.lerp_to_gamma(y, t.clamp(0.0, 1.0)) }
 
 impl Palette {
-    pub fn new(dark: bool, accent: Accent) -> Self {
-        let (a1, a2) = accent.colors();
+    pub fn new(dark: bool, accent: Accent, hue: f32) -> Self {
+        let (a1, a2) = accent.colors(hue);
         let navy = Color32::from_rgb(0x10, 0x20, 0x4A);
         let w = Color32::WHITE;
         let c = Color32::from_rgb;
@@ -80,7 +85,7 @@ impl Palette {
     }
     /// The private deck: always dark, always violet.
     pub fn private() -> Self {
-        let mut p = Palette::new(true, Accent::Violet);
+        let mut p = Palette::new(true, Accent::Violet, 0.0);
         p.accent = Color32::from_rgb(0x7A, 0x4D, 0xFF);
         p.accent2 = Color32::from_rgb(0xB3, 0x8B, 0xFF);
         p.base = Color32::from_rgb(0x12, 0x0D, 0x1F);

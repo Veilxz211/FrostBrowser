@@ -1,20 +1,20 @@
 //! The menu that is cranked out of the "+" bubble.
 use crate::{app::{Cmd, Form, Frost}, draw::{self, fill, icon}, i18n::tr, math::{Shot, Spring, pop_ease, ramp}, panels::Which, theme::{a, mix}};
-use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys }
+pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Favorites, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys }
 
-pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, shine: Shot, like: Shot, hover: [f32; 12] }
+pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, like: Shot, hover: [f32; 12] }
 
 const ROW: f32 = 44.0;
 const PAD: f32 = 8.0;
 
 impl Crank {
-    pub fn new() -> Self { Crank { s: Spring::new(0.0, 0.74, 330.0), open: false, held: false, tools: false, notch: 0, shine: Shot::new(0.76), like: Shot::new(0.7), hover: [0.0; 12] } }
+    pub fn new() -> Self { Crank { s: Spring::new(0.0, 0.74, 330.0), open: false, held: false, tools: false, notch: 0, like: Shot::new(0.7), hover: [0.0; 12] } }
     pub fn is_open(&self) -> bool { self.open || self.held }
     pub fn amount(&self) -> f32 { self.s.x.clamp(0.0, 1.0) }
-    pub fn open(&mut self) { self.tools = self.tools && self.s.x > 0.02; self.open = true; self.s.go(1.0); self.shine.fire_in(0.28); }
+    pub fn open(&mut self) { self.tools = self.tools && self.s.x > 0.02; self.open = true; self.s.go(1.0); }
     pub fn shut(&mut self) { self.open = false; self.held = false; self.s.go(0.0); }
     pub fn toggle(&mut self) { if self.open { self.shut(); } else { self.open(); } }
     pub fn grab(&mut self) { self.held = true; self.tools = false; self.notch = 0; }
@@ -62,7 +62,7 @@ impl Frost {
             v.push(Row { on: liked, ..r(Act::Like, icon::HEART, if liked { tr("Ulubiona", "Favourite") } else { tr("Dodaj do ulubionych", "Add to favourites") }, "Ctrl D") });
             v.push(r(Act::Find, icon::FILE_MAGNIFYING_GLASS, tr("Znajdź na stronie", "Find in page"), "Ctrl F"));
             v.push(r(Act::Tools, icon::SLIDERS_HORIZONTAL, tr("Narzędzia strony", "Page tools"), "›"));
-            v.push(Row { badge: Some(n.to_string()), ..r(Act::Tabs, icon::CARDS_THREE, tr("Wszystkie karty", "All tabs"), "") });
+            if self.form == Form::Phone || !self.store.prefs.show_cards { v.push(Row { badge: Some(n.to_string()), ..r(Act::Tabs, icon::CARDS_THREE, tr("Wszystkie karty", "All tabs"), "") }); }
         } else if !self.closed.is_empty() {
             v.push(r(Act::Undo, icon::ARROW_U_UP_LEFT, tr("Przywróć zamkniętą", "Reopen closed tab"), "Ctrl ⇧ T"));
         }
@@ -81,21 +81,24 @@ impl Frost {
         let mut s = self.crank.s;
         if !self.crank.held { self.run(&mut s); }
         self.crank.s = s;
-        if self.crank.shine.step(self.dt) { self.moving = true; }
         if self.crank.like.step(self.dt) { self.moving = true; }
         let k = s.x;
         if k < 0.004 && !self.crank.is_open() { self.crank.tools = false; return; }
         let p = self.p;
-        let g = self.geo();
+        let desktop = self.form == Form::Desktop;
+        // it grows out of its button: up or down, to the left or to the right, wherever there is room
+        let (from, near) = if desktop { (self.dock.more, 6.0) } else { let g = self.geo(); (Rect::from_min_max(pos2(g.plus.x - g.r, g.cap.top()), pos2(g.plus.x + g.r, g.cap.bottom())), 10.0) };
+        let up = from.center().y > self.screen.center().y;
+        let to_left = from.center().x > self.screen.center().x;
         let rows = self.crank_rows();
         let w = 272.0f32.min(self.screen.width() - 32.0);
         let h = rows.len() as f32 * ROW + 2.0 * PAD;
-        let foot = pos2(g.plus.x + g.r, g.cap.top() - 10.0);
+        let foot = pos2(if to_left { from.right() } else { from.left() }, if up { from.top() - near } else { from.bottom() + near });
         if self.crank.open {
             self.hits.push(self.screen);
             if ui.interact(self.screen, ui.scope_id().with("crank scrim"), Sense::click_and_drag()).is_pointer_button_down_on() {
-                // a press on the bubble itself is for the bubble
-                let on_plus = ui.input(|i| i.pointer.interact_pos()).is_some_and(|q| q.distance(g.plus) < g.r);
+                // a press on the button itself is for the button
+                let on_plus = ui.input(|i| i.pointer.interact_pos()).is_some_and(|q| from.contains(q));
                 if !on_plus { self.crank.shut(); }
             }
         }
@@ -104,7 +107,7 @@ impl Frost {
         // it grows out of the bubble: narrow and low at first
         let width = w * (0.32 + 0.68 * ramp(o, 0.0, 0.45)) * (1.0 - over * 0.08);
         let height = (h * o * (1.0 + over * 0.25)).max(24.0);
-        let r = Rect::from_min_max(pos2(foot.x - width, foot.y - height), foot);
+        let r = Rect::from_two_pos(foot, pos2(if to_left { foot.x - width } else { foot.x + width }, if up { foot.y - height } else { foot.y + height }));
         let alpha = ramp(o, 0.0, 0.08);
         // presses on the menu stay with it: a row only listens to clicks, and the drag would go to what lies outside
         if self.crank.open { ui.interact(r, ui.scope_id().with("crank body"), Sense::click_and_drag()); }
@@ -112,23 +115,16 @@ impl Frost {
         let rad = 24.0;
         draw::shadow(&painter, r, rad, 40.0, if p.dark { 0.46 } else { 0.17 } * alpha);
         draw::panel(&painter, r, rad, a(p.pop, alpha), a(p.outline, alpha));
-        draw::sheen(&painter, r, rad, self.crank.shine.now(), true, p.accent2, if p.dark { 0.13 } else { 0.30 });
-        // its edge glows while it is on the move
-        let glow = ((std::f32::consts::PI * o.clamp(0.04, 1.0)).sin() * 0.95).clamp(0.0, 1.0);
-        if glow > 0.01 {
-            painter.rect_stroke(r, draw::radius(rad), Stroke::new(1.6, a(p.accent2, glow)), StrokeKind::Inside);
-            painter.rect_stroke(r.expand(3.0), draw::radius(rad + 3.0), Stroke::new(5.0, a(p.accent2, glow * 0.16)), StrokeKind::Middle);
-        }
         let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
         let n = rows.len();
         let mut chosen = None;
         for (i, row) in rows.iter().enumerate() {
             // the row next to the bubble jumps out first
-            let from = (n - 1 - i) as f32 / n as f32;
+            let from = if up { n - 1 - i } else { i } as f32 / n as f32;
             let e = ((o - from * 0.86) / (1.0 / n as f32 * 1.6)).clamp(0.0, 1.0);
             if e <= 0.0 { continue; }
             let pop = pop_ease(e);
-            let place = Rect::from_min_size(pos2(foot.x - w + PAD, foot.y - PAD - (n - i) as f32 * ROW + (1.0 - pop) * 16.0), vec2(w - 2.0 * PAD, ROW));
+            let place = Rect::from_min_size(pos2(if to_left { foot.x - w } else { foot.x } + PAD, if up { foot.y - PAD - (n - i) as f32 * ROW + (1.0 - pop) * 16.0 } else { foot.y + PAD + i as f32 * ROW - (1.0 - pop) * 16.0 }), vec2(w - 2.0 * PAD, ROW));
             let resp = ui.interact(place.intersect(r), ui.scope_id().with(("crank", i, self.crank.tools)), Sense::click());
             let live = self.crank.open && o > 0.8;
             let v = crate::bar::ease(self.crank.hover[i.min(11)], if resp.hovered() && live { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
@@ -141,7 +137,7 @@ impl Frost {
             let size = 20.0 * (0.5 + 0.5 * pop) * beat;
             if row.act == Act::Like && row.on {
                 draw::glyph_filled(&clip, dot, fill::HEART, size, a(Color32::from_rgb(0xFF, 0x4D, 0x6D), e));
-                crate::liquid::splash(&painter, dot, 9.0, if self.crank.like.at < 1.0 { like } else { 1.0 }, Color32::from_rgb(0xFF, 0x4D, 0x6D), Color32::from_rgb(0xFF, 0xA3, 0xB5), 7, 0.8);
+                draw::splash(&painter, dot, 9.0, if self.crank.like.at < 1.0 { like } else { 1.0 }, Color32::from_rgb(0xFF, 0x4D, 0x6D), Color32::from_rgb(0xFF, 0xA3, 0xB5), 7, 0.8);
             } else { draw::glyph(&clip, dot, row.icon, size, a(mix(c, p.ink, v), e)); }
             let bold = row.act == Act::Main;
             draw::label(&clip, pos2(place.left() + 48.0, place.center().y), Align2::LEFT_CENTER, row.label, if bold { draw::semi(14.5) } else { draw::text(14.5) }, a(c, e), place.width() - 110.0);
@@ -179,11 +175,12 @@ impl Frost {
             Act::Like => self.toggle_favorite(),
             Act::History => self.panels.open(Which::History),
             Act::Downloads => self.panels.open(Which::Downloads),
+            Act::Favorites => self.panels.open(Which::Favorites),
             Act::Settings => self.panels.open(Which::Settings),
             Act::Find => self.find_start(),
             Act::Tools | Act::Main => { self.crank.tools = act == Act::Tools; self.crank.s.x = 0.72; self.crank.s.v = 1.0; self.crank.s.go(1.0); }
             Act::Undo => self.undo_close(),
-            Act::Keys => self.panels.open_at(crate::panels::Which::Settings, 4),
+            Act::Keys => self.panels.open_at(Which::Settings, crate::panels::KEYS),
             Act::Pdf => self.cmds.push(Cmd::SavePdf { id }),
             Act::Print => self.cmds.push(Cmd::Print { id }),
             Act::Pip => self.cmds.push(Cmd::Pip { id }),

@@ -1,6 +1,6 @@
 //! Draws the interface without a screen or a GPU: `shots <folder> [scene...]`.
 //! Pages are stand-ins; the blur under the bar is a plain box blur.
-use frost::{Cmd, Config, Event, Form, Frame, Frost, egui, store::Link};
+use frost::{Cmd, Config, Event, Form, Frame, Frost, egui, store::{Link, Side, Style, TabLook}};
 use egui::{Color32, Context, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, epaint::{ImageData, Primitive}, pos2, vec2};
 use std::{collections::HashMap, path::PathBuf};
 
@@ -117,7 +117,7 @@ fn page(id: u32, w: usize, h: usize, dark: bool) -> Vec<u8> {
     v
 }
 
-struct Stage { ctx: Context, frost: Frost, tex: HashMap<TextureId, Tex>, pages: HashMap<u32, Tex>, time: f64, events: Vec<egui::Event>, size: egui::Vec2, scale: f32, out: PathBuf, last: Option<(Frame, Vec<egui::ClippedPrimitive>)>, log: Vec<Cmd>, pointer: Pos2 }
+struct Stage { ctx: Context, frost: Frost, tex: HashMap<TextureId, Tex>, pages: HashMap<u32, Tex>, time: f64, events: Vec<egui::Event>, size: egui::Vec2, scale: f32, out: PathBuf, last: Option<(Frame, Vec<egui::ClippedPrimitive>)>, grounds: HashMap<u32, [u8; 3]>, log: Vec<Cmd>, pointer: Pos2 }
 
 impl Stage {
     fn new(name: &str, out: PathBuf, form: Form, dark: bool, fill: impl FnOnce(&mut frost::store::Store)) -> Self {
@@ -129,7 +129,7 @@ impl Stage {
         frost.system_dark = dark;
         if form == Form::Phone { frost.insets = (30.0, 16.0); }
         let size = if form == Form::Phone { vec2(400.0, 860.0) } else { vec2(1280.0, 800.0) };
-        Stage { ctx, frost, tex: HashMap::new(), pages: HashMap::new(), time: 0.0, events: vec![], size, scale: if form == Form::Phone { 1.5 } else { 1.0 }, out, last: None, log: vec![], pointer: pos2(0.0, 0.0) }
+        Stage { ctx, frost, tex: HashMap::new(), pages: HashMap::new(), time: 0.0, events: vec![], size, scale: if form == Form::Phone { 1.5 } else { 1.0 }, out, last: None, grounds: HashMap::new(), log: vec![], pointer: pos2(0.0, 0.0) }
     }
     fn step(&mut self, n: usize) { for _ in 0..n { self.one(); } }
     fn one(&mut self) {
@@ -162,7 +162,11 @@ impl Stage {
         let h = if self.size.x < 500.0 { 1300 } else { h };
         match c {
             Cmd::Open { id, url, .. } => {
-                let px = page(id, w, h, false);
+                let dark = self.frost.system_dark && id % 2 == 0;
+                let px = page(id, w, h, dark);
+                let bg = if dark { [24, 26, 32] } else { [255, 255, 255] };
+                self.frost.event(&ctx, Event::Ground { id, rgb: bg });
+                self.grounds.insert(id, bg);
                 self.pages.insert(id, Tex { w, h, px: px.chunks(4).map(|c| Color32::from_rgb(c[0], c[1], c[2])).collect() });
                 self.frost.event(&ctx, Event::Url { id, url: url.clone() });
                 self.frost.event(&ctx, Event::TopColor { id, rgb: [px[0], px[1], px[2]] });
@@ -198,6 +202,11 @@ impl Stage {
                 let v = (q.y - l.rect.top()) / l.rect.width() * t.w as f32 / t.h as f32;
                 let s = t.at(u, v.min(1.0));
                 let d = &mut c.px[y * w + x];
+                let g = l.ground.to_array();
+                if l.solid > 0.0 { for k in 0..3 { d[k] += (g[k] as f32 - d[k]) * a * l.solid; } }
+                // a see-through page has no ground of its own
+                let bg = self.grounds[&l.id];
+                let a = if f.clear { a * ((0..3).map(|k| (s[k] - bg[k] as f32).abs()).sum::<f32>() / 60.0).min(1.0) } else { a };
                 for k in 0..3 { d[k] += (s[k] - d[k]) * a; }
             } }
         }
@@ -225,6 +234,7 @@ impl Stage {
     fn drop(&mut self) { self.button(false, PointerButton::Primary); self.one(); }
     fn type_in(&mut self, t: &str) { for c in t.chars() { self.events.push(egui::Event::Text(c.into())); self.one(); } }
     fn key(&mut self, k: Key, m: Modifiers) -> bool { self.frost.key(k, m) }
+    fn enter(&mut self) { self.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }); }
     fn bar(&self) -> (Rect, Pos2) { self.frost.bar_place() }
 }
 
@@ -243,31 +253,45 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 11] = [("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("fold", s_fold), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 11] = [("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
 fn s_page(out: PathBuf) {
     for dark in [false, true] {
+        let n = |s: &str| format!("page_{s}{}", if dark { "_dark" } else { "" });
         let mut s = Stage::new(if dark { "pd" } else { "pl" }, out.clone(), Form::Desktop, dark, tabs);
-        s.step(90);
-        let (cap, _) = s.bar();
-        s.to(cap.center() + vec2(180.0, 0.0));
-        s.step(12);
-        s.shot(if dark { "page_dark" } else { "page_light" });
-        if !dark { s.key(Key::Tab, Modifiers::CTRL); s.step(9); s.shot("page_turn"); s.step(80); let q = s.frost.address_place().center(); s.drag(q, q - vec2(260.0, 0.0), 20, None); s.shot("page_swipe"); s.drop(); s.step(60); assert_eq!(s.frost.current().unwrap().host(), "youtube.com"); }
+        s.step(90); s.shot(&n("over"));
+        if dark { continue; }
+        s.key(Key::Tab, Modifiers::CTRL); s.step(6); s.shot("page_turn"); s.step(80);
+        // the panel goes round the window
+        for i in 0..4 { s.key(Key::B, Modifiers::ALT); if i == 0 { s.step(10); s.shot("page_moving"); } s.step(90); s.shot(&format!("page_side{i}")); }
+    }
+}
+/// Every kind of bar on every side.
+fn s_looks(out: PathBuf) {
+    for (i, side) in [Side::Left, Side::Right, Side::Top, Side::Bottom].into_iter().enumerate() { for (j, style) in [Style::Over, Style::Cards, Style::Plain].into_iter().enumerate() {
+        let look = [TabLook::Soft, TabLook::Color, TabLook::Line, TabLook::Outline][(i + j) % 4];
+        let mut s = Stage::new(&format!("lk{i}{j}"), out.clone(), Form::Desktop, (i + j) % 2 == 1, |st| { tabs(st); st.prefs.side = side; st.prefs.style = style; st.prefs.tab_look = look; });
+        s.frost.can_clear = j != 0 || i == 1;
+        s.step(100); s.shot(&format!("looks_{i}{j}"));
+    } }
+    for dark in [false, true] {
+        let mut s = Stage::new(if dark { "ld" } else { "ll" }, out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = true; if dark { st.prefs.side = Side::Right; } });
+        s.step(100); s.to(s.frost.tab_place(1).unwrap().center()); s.step(60); s.shot(if dark { "looks_slim_dark" } else { "looks_slim" });
     }
 }
 fn s_tabs(out: PathBuf) {
     let ctrl = Modifiers::CTRL;
-    for dark in [false, true] {
-        let n = |s: &str| format!("tabs_{s}{}", if dark { "_dark" } else { "" });
-        let mut s = Stage::new(if dark { "td" } else { "tl" }, out.clone(), Form::Desktop, dark, tabs);
+    for side in [false, true] {
+        let up = !side;
+        let n = |s: &str| format!("tabs_{s}{}", if side { "_top" } else { "" });
+        let mut s = Stage::new(if side { "tt" } else { "tl" }, out.clone(), Form::Desktop, side, |st| { tabs(st); if side { st.prefs.side = Side::Top; } });
         s.step(90);
-        s.key(Key::Num3, ctrl); for i in 0..4 { s.step(4); if !dark { s.shot(&n(&format!("switch{i}"))); } } s.step(80);
+        s.key(Key::Num3, ctrl); for i in 0..3 { s.step(4); s.shot(&n(&format!("switch{i}"))); } s.step(80);
         // resting on a tab shows its page
         s.to(s.frost.tab_place(0).unwrap().center()); s.step(60); s.shot(&n("hover"));
-        s.to(pos2(30.0, 772.0)); s.step(60); s.shot(&n("tip"));
+        s.to(s.frost.menu_place().center()); s.step(60); s.shot(&n("tip"));
         // a press chooses at once
         s.click(s.frost.tab_place(1).unwrap().center()); s.step(60);
         assert_eq!(s.frost.current().unwrap().host(), "github.com");
@@ -277,28 +301,36 @@ fn s_tabs(out: PathBuf) {
         s.click(s.frost.tab_place(1).unwrap().center()); s.step(60);
         // carried by hand to another place
         let r = s.frost.tab_place(1).unwrap();
-        s.drag(r.center(), r.center() + vec2(r.width() * 2.0, -4.0), 24, None); s.shot(&n("carry")); s.drop(); s.step(60); s.shot(&n("carried"));
+        s.drag(r.center(), r.center() + if up { vec2(4.0, r.height() * 2.2) } else { vec2(r.width() * 2.0, 4.0) }, 24, None); s.shot(&n("carry")); s.drop(); s.step(60); s.shot(&n("carried"));
         let q = s.frost.tab_place(3).unwrap();
         s.click(q.center()); s.step(60);
         assert_eq!(s.frost.current().unwrap().host(), "github.com");
-        // the cross closes, the others keep their width until the mouse goes away
+        // the cross closes, the others keep their size until the mouse goes away
         let r = s.frost.tab_place(1).unwrap(); s.to(r.center()); s.step(20);
         s.click(pos2(r.right() - 18.0, r.center().y)); s.step(5); s.shot(&n("closing")); s.step(60);
         assert_eq!(s.frost.tab_count(), 4);
         // its menu
         let r = s.frost.tab_place(2).unwrap(); s.to(r.center()); s.one(); s.button(true, PointerButton::Secondary); s.one(); s.button(false, PointerButton::Secondary); s.step(50); s.shot(&n("menu"));
-        let r = s.frost.tab_place(2).unwrap();
-        s.slow_click(pos2(r.center().x + 30.0, r.top() - 15.0 - 6.0 - 18.0)); s.step(60);
-        assert_eq!(s.frost.tab_count(), 5, "reopened from the menu of a tab");
+        s.key(Key::Escape, Modifiers::NONE); s.step(30);
+        s.key(Key::T, ctrl | Modifiers::SHIFT); s.step(60);
+        assert_eq!(s.frost.tab_count(), 5);
         s.key(Key::W, ctrl); s.step(60);
-        s.key(Key::K, Modifiers::ALT); s.step(9); s.shot(&n("opening")); s.step(80);
+        s.key(Key::K, Modifiers::ALT); s.step(6); s.shot(&n("opening")); s.step(80);
         assert_eq!(s.frost.tab_count(), 5);
         s.key(Key::PageUp, ctrl | Modifiers::SHIFT); s.step(60);
-        for _ in 0..9 { s.key(Key::K, Modifiers::ALT); s.step(30); }
-        s.to(pos2(400.0, 300.0)); s.step(60); s.shot(&n("many"));
+        for _ in 0..12 { s.key(Key::K, Modifiers::ALT); s.step(30); }
+        s.to(pos2(700.0, 400.0)); s.step(60); s.shot(&n("many"));
         s.key(Key::Num1, ctrl); s.step(60); s.shot(&n("many_first"));
-        s.key(Key::L, ctrl); s.step(60); s.shot(&n("address")); s.key(Key::Escape, Modifiers::NONE); s.step(60);
-        s.key(Key::B, Modifiers::ALT); s.step(20); s.shot(&n("away")); s.step(120); s.shot(&n("gone")); s.key(Key::B, Modifiers::ALT); s.step(100);
+        // the empty head moves the window, the buttons don't
+        let d = s.frost.dock_place();
+        assert!(s.frost.drags(pos2(d.left() + 90.0, d.top() + if up { 24.0 } else { 3.0 })));
+        assert!(!s.frost.drags(s.frost.address_place().center()) && !s.frost.drags(s.frost.max_button().center()) && !s.frost.drags(s.frost.new_place().center()));
+        if up {
+            // pulled wider
+            let q = pos2(d.right() + 3.0, d.center().y);
+            s.drag(q, q + vec2(60.0, 0.0), 12, None); s.drop(); s.step(60); s.shot(&n("wider"));
+            assert!((s.frost.dock_place().width() - d.width() - 60.0).abs() < 2.0);
+        }
         s.size = vec2(620.0, 560.0); s.step(60); s.shot(&n("small"));
         s.size = vec2(1920.0, 1040.0); s.step(60); s.shot(&n("large"));
         s.log.clear();
@@ -312,28 +344,12 @@ fn s_clear(out: PathBuf) {
         let mut s = Stage::new(if dark { "cd" } else { "cl" }, out.clone(), Form::Desktop, dark, tabs);
         s.frost.can_clear = true;
         s.step(90); s.shot(&n("page"));
-        s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(100); s.shot(&n("cards"));
+        s.key(Key::Tab, Modifiers::CTRL); s.step(6); s.shot(&n("turn")); s.step(80);
+        s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(12); s.shot(&n("mid")); s.step(100); s.shot(&n("cards"));
         let mut s = Stage::new(if dark { "ed" } else { "el" }, out.clone(), Form::Desktop, dark, |_| {});
         s.frost.can_clear = true;
         s.step(120); s.shot(&n("start"));
     }
-}
-fn s_fold(out: PathBuf) {
-    let mut s = Stage::new("fold", out, Form::Desktop, true, tabs);
-    s.step(90);
-    let (cap, plus) = s.bar();
-    let a = pos2(cap.left() + 40.0, cap.center().y);
-    s.drag(a, pos2(plus.x - 20.0, a.y), 25, Some("fold_in"));
-    s.drop(); s.step(5); s.shot("fold_in_a"); s.step(8); s.shot("fold_in_b"); s.step(120); s.shot("fold_in_c");
-    s.drag(plus, pos2(cap.left() + 60.0, a.y), 25, Some("fold_out"));
-    s.drop(); s.step(120); s.shot("fold_out_z");
-    // and once more, now that it has been pulled out by hand
-    s.drag(a, pos2(cap.center().x, a.y), 15, None); s.shot("fold_again"); s.to(a); s.step(4); s.drop(); s.step(90); s.shot("fold_back");
-    let id = s.frost.current().unwrap().id;
-    let ctx = s.ctx.clone();
-    s.to(pos2(300.0, 300.0));
-    s.frost.event(&ctx, Event::Scrolled { id, by: 80.0, y: 500.0 });
-    for i in 0..10 { s.step(6); s.shot(&format!("fold_scroll_{i}")); }
 }
 fn s_start(out: PathBuf) {
     for dark in [false, true] {
@@ -342,37 +358,32 @@ fn s_start(out: PathBuf) {
         s.shot(if dark { "start_dark" } else { "start_light" });
         // with no tabs there is nothing to look over
         s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(30);
-        let (cap, _) = s.bar();
-        s.drag(cap.center(), cap.center() - vec2(0.0, 300.0), 20, None); s.drop(); s.step(30);
         assert!(!s.frost.overview_open());
+        // the field opens the search
+        s.click(pos2(s.frost.area.center().x, s.frost.area.center().y - 60.0)); s.step(8); s.shot(if dark { "start_field_dark" } else { "start_field" }); s.step(60);
     }
 }
 fn s_menu(out: PathBuf) {
-    let mut s = Stage::new("menu", out, Form::Desktop, true, tabs);
-    s.step(90);
-    let (_, plus) = s.bar();
-    s.drag(plus, plus - vec2(0.0, 230.0), 20, None); s.shot("menu_half");
-    s.to(plus - vec2(0.0, 420.0)); s.step(6); s.drop(); s.step(60); s.shot("menu_open");
-    s.click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 9.5)); s.step(8); s.shot("menu_like");
-    s.step(40);
-    let was = s.frost.store.is_favorite("https://onet.pl/");
-    s.slow_click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 9.5)); s.step(30);
-    assert_ne!(was, s.frost.store.is_favorite("https://onet.pl/"), "a slow click in the menu is lost");
+    for (i, side) in [Side::Left, Side::Right, Side::Top, Side::Bottom].into_iter().enumerate() {
+        let mut s = Stage::new(&format!("menu{i}"), out.clone(), Form::Desktop, i % 2 == 0, |st| { tabs(st); st.prefs.side = side; });
+        s.step(90);
+        s.click(s.frost.menu_place().center()); s.step(5); s.shot(&format!("menu_{i}_mid")); s.step(60); s.shot(&format!("menu_{i}"));
+    }
 }
 fn s_cards(out: PathBuf) {
     let mut s = Stage::new("cards", out, Form::Desktop, false, tabs);
     s.step(90);
-    for _ in 0..4 { s.key(Key::Tab, Modifiers::CTRL); s.step(100); }
-    s.key(Key::Tab, Modifiers::CTRL); s.step(100);
-    let q = s.frost.address_place().center();
-    s.drag(q, q - vec2(0.0, 160.0), 20, None); s.shot("cards_lift"); s.drop(); s.step(8); s.shot("cards_mid"); s.step(100); s.shot("cards");
-    s.to(pos2(300.0, 250.0)); s.step(20);
+    for _ in 0..5 { s.key(Key::Tab, Modifiers::CTRL); s.step(100); }
+    s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(12); s.shot("cards_mid"); s.step(100); s.shot("cards");
     let r = s.frost.card_place(1).unwrap();
+    s.to(r.center()); s.step(20);
     s.click(pos2(r.right() - 20.0, r.top() + 20.0)); s.step(7); s.shot("cards_close"); s.step(60);
-    let n = s.frost.tab_count();
-    assert_eq!(n, 4);
+    assert_eq!(s.frost.tab_count(), 4);
     s.key(Key::Escape, Modifiers::NONE); s.step(10); s.shot("cards_back"); s.step(90);
-    for _ in 0..4 { s.key(Key::W, Modifiers::CTRL); s.step(12); }
+    s.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT); s.step(60); s.type_in("szron.pl"); s.enter(); s.step(100); s.shot("cards_private");
+    s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(100); s.shot("cards_private_all");
+    s.key(Key::Escape, Modifiers::NONE); s.step(90);
+    for _ in 0..5 { s.key(Key::W, Modifiers::CTRL); s.step(12); }
     s.shot("cards_last"); s.step(100);
     assert_eq!(s.frost.tab_count(), 0);
     s.shot("cards_none");
@@ -380,10 +391,11 @@ fn s_cards(out: PathBuf) {
 fn s_search(out: PathBuf) {
     let mut s = Stage::new("search", out, Form::Desktop, false, tabs);
     s.step(90);
+    s.key(Key::L, Modifiers::CTRL); s.step(6); s.shot("search_edit_mid"); s.step(80); s.shot("search_edit"); s.key(Key::Escape, Modifiers::NONE); s.step(60);
     s.key(Key::T, Modifiers::CTRL); s.step(9); s.shot("search_mid"); s.step(80); s.shot("search_empty");
     s.type_in("kot"); s.step(60); s.shot("search_typed");
-    s.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
-    s.step(12); s.shot("search_rise"); s.step(90);
+    s.enter();
+    s.step(8); s.shot("search_rise"); s.step(90);
     assert_eq!(s.frost.current().unwrap().url, "https://www.google.com/search?q=kot");
     s.shot("search_done");
     s.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT); s.step(60); s.type_in("12*(3+4)"); s.step(40); s.shot("search_private");
@@ -391,8 +403,13 @@ fn s_search(out: PathBuf) {
 fn s_panels(out: PathBuf) {
     for (i, k) in [Key::H, Key::Comma].into_iter().enumerate() {
         let mut s = Stage::new(&format!("panel{i}"), out.clone(), Form::Desktop, i == 1, tabs);
+        s.frost.can_clear = true;
         s.step(60); s.key(k, Modifiers::CTRL); s.step(80); s.shot(&format!("panel_{i}"));
-        if i == 1 { for p in 1..6 { s.click(pos2(320.0, 60.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(10); s.shot(&format!("panel_1{p}")); } }
+        if i == 1 {
+            let w = |s: &mut Stage, by: f32| { s.to(pos2(800.0, 450.0)); s.one(); s.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, by), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE }); s.step(60); };
+            for k in 1..4 { w(&mut s, -9.0); s.shot(&format!("panel_10{k}")); }
+            for p in 1..9 { s.click(pos2(s.frost.area.center().x - 340.0, 40.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(14); s.shot(&format!("panel_1{p}")); if p == 2 { w(&mut s, -9.0); s.shot("panel_12b"); } }
+        }
     }
 }
 fn s_popups(out: PathBuf) {
