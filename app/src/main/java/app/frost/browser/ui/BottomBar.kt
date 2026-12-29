@@ -389,7 +389,8 @@ fun BottomBar(
                     // a lip rises towards the menu that is being drawn out
                     val up = plusReveal().coerceIn(0f, 1f)
                     if (up > 0.01f) drawCircle(inkA, stream.r * 0.62f, stream.c - Offset(0f, stream.r * (0.35f + 0.85f * sin(PI.toFloat() * up))))
-                    drawCircle(inkA, stream.r * 0.96f, stream.c)
+                    // (smaller than the bubble: it must not peek out when that is squeezed thin)
+                    drawCircle(inkA, stream.r * 0.86f, stream.c)
                 }
             }
         }
