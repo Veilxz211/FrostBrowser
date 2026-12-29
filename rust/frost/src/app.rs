@@ -128,6 +128,8 @@ pub struct Frame {
     pub base: Color32,
     /// How much `base` covers; under 1 the blurred desktop shows through it.
     pub veil: f32,
+    /// What the clock and the other signs of the phone lie on.
+    pub brow: Color32,
     /// Pages have no ground of their own.
     pub clear: bool,
     /// How soft what lies behind the window is.
@@ -207,6 +209,8 @@ pub struct Frost {
     pub(crate) fullscreen: bool,
     strip: [f32; 3],
     corner_max: Rect,
+    brow: Color32,
+    browed: bool,
     veil: f32,
     /// Status bar and gesture bar of a phone.
     pub insets: (f32, f32),
@@ -235,7 +239,7 @@ impl Frost {
             form: c.form, version: c.version, system_polish: c.system_polish, system_dark: false, tabs: vec![], selected: None, next_id: 1, closed: vec![],
             icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent, store.prefs.hue),
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
-            time: 0.0, dt: 0.0, moving: false, hits: vec![], holds: vec![], grips: vec![], veil: -1.0, frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
+            time: 0.0, dt: 0.0, moving: false, hits: vec![], holds: vec![], grips: vec![], veil: -1.0, brow: Color32::BLACK, browed: false, frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
             fullscreen: false, strip: [-1.0; 3], corner_max: Rect::NOTHING, insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
             panels: Panels::new(), popups: Popups::new(), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
@@ -703,7 +707,7 @@ impl Frost {
         if self.moving { ctx.request_repaint(); }
         let (base, veil) = self.floor();
         Frame {
-            veil, clear: self.clear_pages(), blur: self.store.prefs.blur,
+            veil, brow: if self.browed { self.brow } else { base }, clear: self.clear_pages(), blur: self.store.prefs.blur,
             cmds: std::mem::take(&mut self.cmds), pages, frosts: std::mem::take(&mut self.frosts), base, area: self.area, keyboard: self.keyboard, dark,
             title: self.current().filter(|t| !t.private).map(|t| t.name()).unwrap_or_default(),
         }
@@ -832,7 +836,17 @@ impl Frost {
 
     /// The strip along the top: the page's name and the window's buttons, unless they are on the bar.
     fn strip(&mut self, ui: &mut Ui) {
-        if self.form == Form::Phone { return; }
+        if self.form == Form::Phone {
+            // over a see-through page the strip behind the clock keeps the colour of the page's header
+            let top = self.selected.filter(|_| self.clear_pages() && !self.over.is_open() && self.slide.is_none()).and_then(|id| Some((self.tab(id)?.top?, self.ground(id))));
+            let far = |a: Color32, b: Color32| a.r().abs_diff(b.r()) as u32 + a.g().abs_diff(b.g()) as u32 + a.b().abs_diff(b.b()) as u32;
+            let on = top.is_some_and(|(t, g)| far(t, g) > 18);
+            let a = ui.ctx().animate_bool_with_time(ui.scope_id().with("brow"), on, if self.store.prefs.reduce_motion { 0.0 } else { 0.18 });
+            if on { self.brow = top.map_or(self.brow, |(t, _)| t); }
+            if a > 0.0 { ui.painter().rect_filled(Rect::from_min_size(self.screen.min, vec2(self.screen.width(), self.insets.0)), 0.0, crate::theme::a(self.brow, a)); }
+            self.browed = on;
+            return;
+        }
         let h = self.strip_height();
         if h == 0.0 {
             // what is left of the frame over the bar and the page moves the window

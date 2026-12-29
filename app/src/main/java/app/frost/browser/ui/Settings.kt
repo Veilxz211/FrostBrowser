@@ -141,7 +141,7 @@ private enum class Room(val title: String, val icon: ImageVector) {
 private val index: List<Pair<String, Room>> = listOf(
     Room.Look to listOf("Motyw", "Ciemne strony", "Przezroczyste strony", "Rozmycie", "Kolor", "Ogranicz animacje"),
     Room.Start to listOf("Tło", "Powitanie", "Polubione na ekranie głównym", "Często odwiedzane"),
-    Room.Bar to listOf("Rozmiar paska", "Chowaj pasek przy przewijaniu", "Przesuń pasek, aby zmienić kartę", "Pociągnij w dół, aby odświeżyć", "Ściśnij, aby streścić", "Wibracje"),
+    Room.Bar to listOf("Rozmiar paska", "Krycie paska", "Chowaj pasek przy przewijaniu", "Przesuń pasek, aby zmienić kartę", "Pociągnij w dół, aby odświeżyć", "Ściśnij, aby streścić", "Wibracje"),
     Room.Search to listOf("Wyszukiwarka", "Podpowiedzi wyszukiwania", "Podpowiedzi z historii", "Skróty wyszukiwania"),
     Room.Pages to listOf("Język", "Rozmiar tekstu", "Zawsze pozwalaj powiększać", "Wersja na komputer domyślnie", "Otwieraj linki w aplikacjach", "Blokuj autoodtwarzanie z dźwiękiem", "Graj w tle", "JavaScript"),
     Room.Tabs to listOf("Archiwizuj nieużywane karty po", "Otwieraj plik po pobraniu"),
@@ -459,6 +459,8 @@ private fun BarRoom(app: BrowserApp) {
     Card {
         Label(tr("Rozmiar paska"))
         Segmented(BarSize.entries, prefs.barSize, { tr(it.label) }) { prefs.barSize = it; haptics.tick() }
+        Gap()
+        Slide(tr("Krycie paska"), prefs.barFill, 10..100, 5, { "$it%" }) { prefs.barFill = it }
     }
     Card {
         Toggle(tr("Chowaj pasek przy przewijaniu"), tr("Pasek wsuwa się w przycisk +"), prefs.collapseBarOnScroll) { prefs.collapseBarOnScroll = it }

@@ -79,14 +79,15 @@ class MainActivity : Activity() {
     }
     private var ground = 0
     private var floor = 1
+    private var lightFoot = false
     /** The signs of the system stay readable over what is under them. */
-    fun bars(dark: Boolean, base: Int) {
+    fun bars(dark: Boolean, base: Int, foot: Boolean) {
         val under = if (behind >= 0) 0 else base
-        if (base == ground && under == floor) return
-        ground = base; floor = under
+        if (base == ground && under == floor && foot == lightFoot) return
+        ground = base; floor = under; lightFoot = foot
         window.setBackgroundDrawable(ColorDrawable(under))
         val light = (0.299 * (base shr 16 and 255) + 0.587 * (base shr 8 and 255) + 0.114 * (base and 255)) > 150
-        WindowInsetsControllerCompat(window, screen).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = !dark && light }
+        WindowInsetsControllerCompat(window, screen).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = !dark && foot }
     }
     fun fullscreen(on: Boolean) = WindowInsetsControllerCompat(window, screen).run {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

@@ -86,7 +86,7 @@ class Pages(val host: MainActivity) {
         if (!was.contentEquals(area)) for (p in all.values) p.display?.screenOriginChanged(area[0], area[1])
         ground = o.getInt("base") or (255 shl 24)
         host.wallpaper(if (o.getBoolean("clear")) o.getInt("blur") else -1)
-        host.bars(o.getBoolean("dark"), o.getInt("base"))
+        host.bars(o.getBoolean("dark"), o.getInt("base"), o.getBoolean("foot"))
     }
 
     /** A page draws only while it can be seen. */

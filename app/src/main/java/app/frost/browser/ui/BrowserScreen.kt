@@ -896,7 +896,7 @@ fun BrowserScreen(
     SideEffect { if (!showSwitcher) app.overDarkPage = pageDark || isPrivate }
     val fallbackTop = when {
         isPrivate -> Color(0xFF15122B)
-        p.dark -> p.base
+        p.dark -> Color(coverOf(selected))
         pageDark -> Color(0xFF131417)
         else -> Color.White
     }
@@ -933,9 +933,13 @@ fun BrowserScreen(
     SideEffect { (view.context as? android.app.Activity)?.window?.let { ClearPage.window(it, onWallpaper, behindBlur) } }
     // a page that gets another ground is solid for a moment and clears up again
     val clearing = remember { Animatable(0f) }
-    LaunchedEffect(pageGround, clearOn, onStart) {
+    // until the page has been looked at, the engine's own plain cover is its ground
+    val ground = pageGround ?: if (pageTopColor == null) Color(coverOf(selected)) else null
+    LaunchedEffect(ground, clearOn, onStart, showSwitcher) {
+        // it comes out of its card solid
+        if (showSwitcher) { clearing.snapTo(0f); return@LaunchedEffect }
         if (p.reduceMotion) { clearing.snapTo(1f); return@LaunchedEffect }
-        if (pageGround == null) clearing.snapTo(0f)
+        if (ground == null) clearing.snapTo(0f)
         else { if (clearing.value > 0.5f) clearing.snapTo(0f); clearing.animateTo(1f, tween(320)) }
     }
     val lens = remember { ClearPage.Lens() }
@@ -1013,7 +1017,7 @@ fun BrowserScreen(
         scaleX = sx
         scaleY = sy
         // (on its way to a card the page turns solid, as the cards are)
-        renderEffect = if (clearOn && !onStart) lens.of(pageGround, prefs.pageGlass / 100f * clearing.value * (1f - ramp(pe, 0f, 0.35f)), 6.dp.toPx()) else null
+        renderEffect = if (clearOn && !onStart) lens.of(ground, prefs.pageGlass / 100f * clearing.value * (1f - ramp(pe, 0f, 0.35f)), 6.dp.toPx()) else null
     }
 
     val homeFace = HomeFace(rootW.toInt(), rootH.toInt(), statusH.toInt()) { priv ->

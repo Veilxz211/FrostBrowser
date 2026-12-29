@@ -49,6 +49,8 @@ class FrostPalette(
     val glassLevel: GlassLevel = GlassLevel.Normal,
     val reduceMotion: Boolean = false,
     val barSize: BarSize = BarSize.Compact,
+    /** How much of what is under the bar its colour hides, 0..1. */
+    val barFill: Float = 0.7f,
 ) {
     val content = if (dark) Color(0xFFF2F4F8) else Color(0xFF12151C)
     val secondary = if (dark) Color(0xFFA3ABBA) else Color(0xFF5D6575)
@@ -80,8 +82,8 @@ class FrostPalette(
 
     /** Same settings, another theme (the private deck is always dark). */
     /** The same look for a dark page under a light theme. */
-    fun night() = if (dark) this else FrostPalette(true, accentSet, glassLevel, reduceMotion, barSize)
-    fun asDark() = FrostPalette(true, Accent.Frost, glassLevel, reduceMotion, barSize)
+    fun night() = if (dark) this else FrostPalette(true, accentSet, glassLevel, reduceMotion, barSize, barFill)
+    fun asDark() = FrostPalette(true, Accent.Frost, glassLevel, reduceMotion, barSize, barFill)
 
     // The blur "recipes". Haze compares styles by identity, so they are built once per palette.
     private val frosts = HashMap<Int, HazeBlurStyle>()
@@ -114,7 +116,8 @@ fun rememberPalette(prefs: Prefs): FrostPalette {
     val glass = prefs.glass
     val reduce = prefs.reduceMotion
     val bar = prefs.barSize
-    return remember(dark, accent, glass, reduce, bar) { FrostPalette(dark, accent, glass, reduce, bar) }
+    val fill = prefs.barFill
+    return remember(dark, accent, glass, reduce, bar, fill) { FrostPalette(dark, accent, glass, reduce, bar, fill / 100f) }
 }
 
 // ------------------------------------------------------------------ motion
@@ -159,7 +162,7 @@ fun Modifier.glass(
 }
 
 private fun buildFrost(p: FrostPalette, blur: Int): HazeBlurStyle {
-    val milk = ((if (p.dark) 0.76f else 0.62f) + p.glassLevel.tintBoost).coerceIn(0.3f, 0.95f)
+    val milk = (p.barFill + (if (p.dark) 0.06f else -0.08f) + p.glassLevel.tintBoost).coerceIn(0.05f, 1f)
     val vivid = ColorMatrix().apply { setToSaturation(1.35f) }
     return HazeBlurStyle {
         backgroundColor(p.base)

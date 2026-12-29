@@ -200,6 +200,8 @@ class Prefs(context: Context) {
     var behindPages by enum("behind_pages", Behind.Wallpaper)
     /** How soft the wallpaper is behind a page (dp). */
     var behindBlur by int("behind_blur", 16)
+    /** How solid the bar is, in percent. */
+    var barFill by int("bar_fill", 70)
     var openAfterDownload by bool("open_after_download", false)
     var tourDone by bool("tour_done", false)
 

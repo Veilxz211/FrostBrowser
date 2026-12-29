@@ -60,7 +60,7 @@ extern "system" fn Java_app_frost_phone_Native_page(env: JNIEnv, _: JClass, id: 
     if let Some(h) = hold(&HAND).as_mut() { if tex == 0 { h.0.pages.all.remove(&(id as u32)); } else { h.0.pages.all.insert(id as u32, Page { tex: tex as u32, turn: m }); h.0.fresh = Some(id as u32); } }
 }
 
-/// Draws one picture. Answers with what Kotlin has to do: `{cmds, pages, typing, dark, clear, blur, base, next, area}`.
+/// Draws one picture. Answers with what Kotlin has to do: `{cmds, pages, typing, dark, clear, blur, foot, base, next, area}`.
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: jint, h: jint, scale: jfloat, top: jfloat, bottom: jfloat, dark: jboolean) -> jstring {
     let mut hand = hold(&HAND);
@@ -120,7 +120,8 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     let a = frame.area;
     let v = serde_json::json!({
         "cmds": cmds, "copied": copied, "pages": frame.pages.iter().map(|p| p.id).collect::<Vec<_>>(), "typing": typing, "dark": frame.dark, "clear": frame.clear, "blur": (frame.blur * scale) as i32,
-        "base": u32::from_be_bytes([255, frame.base.r(), frame.base.g(), frame.base.b()]) as i32,
+        "foot": 0.299 * frame.base.r() as f32 + 0.587 * frame.base.g() as f32 + 0.114 * frame.base.b() as f32 > 150.0,
+        "base": u32::from_be_bytes([255, frame.brow.r(), frame.brow.g(), frame.brow.b()]) as i32,
         "next": if again { 0.0 } else if next.min(soon) < 3600.0 { next.min(soon) } else { -1.0 },
         "area": [(a.left() * scale).round() as i32, (a.top() * scale).round() as i32, (a.width() * scale).round() as i32, (a.height() * scale).round() as i32],
     });
