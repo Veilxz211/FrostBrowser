@@ -21,7 +21,7 @@ import org.json.JSONObject
 /** The whole window: one picture, drawn by Rust. Touches go to Rust or to the page under the finger. */
 class Screen(context: Context, private val pages: Pages) : GLSurfaceView(context), GLSurfaceView.Renderer {
     /** A page's picture, as Gecko hands it over. Lives on the drawing thread, except for its making. */
-    class Picture(val source: SurfaceTexture) { var tex = 0; @Volatile var fresh = false; @Volatile var gone = false; val turn = FloatArray(16) }
+    class Picture(val source: SurfaceTexture) { var tex = 0; @Volatile var fresh = false; @Volatile var frames = 0; @Volatile var gone = false; val turn = FloatArray(16) }
 
     val pictures = ConcurrentHashMap<Int, Picture>()
     @Volatile var top = 0f
@@ -83,7 +83,7 @@ class Screen(context: Context, private val pages: Pages) : GLSurfaceView(context
     fun news(id: Int): Picture {
         pictures[id]?.gone = true
         val p = Picture(SurfaceTexture(false))
-        p.source.setOnFrameAvailableListener({ p.fresh = true; requestRender() }, main)
+        p.source.setOnFrameAvailableListener({ p.fresh = true; p.frames++; requestRender() }, main)
         pictures[id] = p
         return p
     }

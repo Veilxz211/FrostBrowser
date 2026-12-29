@@ -15,6 +15,9 @@ site = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 with open(os.path.join(site, "file.bin"), "wb") as z: z.write(bytes(3_000_000))
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
+    def do_GET(self):
+        if "ads.html" in self.path: print("asked for", self.path, time.strftime("%X"), flush=True)
+        super().do_GET()
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), functools.partial(Quiet, directory=site))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 HOME = "http://127.0.0.1:8765/index.html"
@@ -146,10 +149,15 @@ def web():
 
 def ads():
     f = Frost("ads").size(1280, 820); time.sleep(25)                   # the lists come in the background
-    p.hotkey("ctrl", "l"); time.sleep(.6); type_("http://frost.example:8765/ads.html"); p.press("enter"); time.sleep(5); f.shot("ads")
+    p.hotkey("ctrl", "l"); time.sleep(.6); type_("http://frost.example:8765/ads.html"); p.press("enter")
+    said = lambda: open(os.path.join(out, "ads.txt"), encoding="utf8").read()
+    for _ in range(80):                                                # the runner is sometimes slow to find the first host
+        if "ramka" in said(): break
+        time.sleep(.5)
+    time.sleep(1); f.shot("ads")
     f.close()
     print("ads:", [x.strip() for x in open(os.path.join(out, "ads.txt"), encoding="utf8") if "Title" in x][-1:], flush=True)
-    assert "ukryta" in open(os.path.join(out, "ads.txt"), encoding="utf8").read()
+    assert "ukryta" in said()
 
 def install():
     home = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Frost", "Frost.exe")

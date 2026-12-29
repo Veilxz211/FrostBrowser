@@ -237,7 +237,7 @@ impl Frost {
         let e = ui.put(Rect::from_min_max(r.min + vec2(46.0, 0.0), r.max - vec2(186.0, 0.0)), egui::TextEdit::singleline(&mut t).id(Id::unique("find")).frame(egui::Frame::NONE).font(draw::text(15.0)).hint_text(tr("Znajdź na stronie", "Find in page")).desired_width(f32::INFINITY).align(Align2::LEFT_CENTER).lock_focus(true));
         self.popups.find_text = t.clone();
         if self.popups.find_fresh { self.popups.find_fresh = false; e.request_focus(); if !t.is_empty() { let text = t.clone(); self.on_current(|id| Cmd::Find { id, text, step: 0 }); } }
-        if t != before { if t.is_empty() { self.popups.found = None; self.on_current(|id| Cmd::FindEnd { id }); } else { let text = t.clone(); self.on_current(|id| Cmd::Find { id, text, step: 0 }); } }
+        if t != before { self.popups.found = None; if t.is_empty() { self.on_current(|id| Cmd::FindEnd { id }); } else { let text = t.clone(); self.on_current(|id| Cmd::Find { id, text, step: 0 }); } }
         if enter { e.request_focus(); self.find_step(if back { -1 } else { 1 }); }
         if let Some((at, of)) = self.popups.found.filter(|_| !t.is_empty()) {
             draw::label(&painter, pos2(r.right() - 124.0, r.center().y), Align2::RIGHT_CENTER, &format!("{at}/{of}"), draw::semi(13.0), a(if of == 0 { p.danger } else { p.secondary }, al), 70.0);

@@ -54,6 +54,11 @@ class Pages(val host: MainActivity) {
 
     // ---------------------------------------------------------------- talking to Rust
 
+    /** A page says it has painted a little before its picture gets here, and the one that is here may be the white of an empty page. */
+    private fun painted(id: Int, since: Int = screen.pictures[id]?.frames ?: 0, tries: Int = 0) {
+        if (all[id]?.failed != false) return
+        if ((screen.pictures[id]?.frames ?: 0) > since || tries >= 20) tell("Painted", id) else main.postDelayed({ painted(id, since, tries + 1) }, 16)
+    }
     private fun tell(kind: String, id: Int? = null, vararg more: Pair<String, Any?>) {
         val o = JSONObject()
         if (id != null) o.put("id", id)
@@ -126,7 +131,8 @@ class Pages(val host: MainActivity) {
             "Find" -> if (s != null) {
                 val back = c.optInt("step") < 0
                 val find = s.finder.apply { displayFlags = GeckoSession.FINDER_DISPLAY_HIGHLIGHT_ALL }.find(c.getString("text"), if (back) GeckoSession.FINDER_FIND_BACKWARDS else 0)
-                find.accept { r -> if (r != null) tell("Found", id, "at" to maxOf(r.current, 0), "of" to maxOf(r.total, 0)) }
+                find.accept { r -> // Gecko finds the word first and counts later: no number is better than a wrong one
+                    if (r != null && (!r.found || r.total > 0)) tell("Found", id, "at" to maxOf(r.current, 0), "of" to maxOf(r.total, 0)) }
             }
             "FindEnd" -> s?.finder?.clear()
             "Zoom" -> if (s != null) {
@@ -177,7 +183,7 @@ class Pages(val host: MainActivity) {
         s.compositorController.setClearColor(ground)
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) = tell("Title", id, "title" to (title ?: ""))
-            override fun onFirstContentfulPaint(session: GeckoSession) { if (!p.failed) tell("Painted", id) }
+            override fun onFirstContentfulPaint(session: GeckoSession) = painted(id)
             override fun onCloseRequest(session: GeckoSession) = tell("Closed", id)
             override fun onFullScreen(session: GeckoSession, on: Boolean) = tell("Fullscreen", id, "on" to on)
             override fun onCrash(session: GeckoSession) = tell("Crashed", id)
@@ -223,7 +229,7 @@ class Pages(val host: MainActivity) {
                 if (p.failed || empty) return
                 tell("Finished", id, "error" to null)
                 // a page may move to another process at first, and what it leaves behind is white
-                if (ok) tell("Painted", id)
+                if (ok) painted(id)
             }
         }
         s.scrollDelegate = object : GeckoSession.ScrollDelegate {
