@@ -13,9 +13,15 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Https
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import app.frost.browser.util.Backdrop
+import app.frost.browser.util.Behind
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import app.frost.browser.util.BackdropPhoto
 import app.frost.browser.util.Urls
 import androidx.compose.animation.AnimatedContent
@@ -133,7 +139,7 @@ private enum class Room(val title: String, val icon: ImageVector) {
 
 /** What the settings' own search looks through: the name of each switch and where it is. */
 private val index: List<Pair<String, Room>> = listOf(
-    Room.Look to listOf("Motyw", "Ciemne strony", "Rozmycie", "Kolor", "Ogranicz animacje"),
+    Room.Look to listOf("Motyw", "Ciemne strony", "Przezroczyste strony", "Rozmycie", "Kolor", "Ogranicz animacje"),
     Room.Start to listOf("Tło", "Powitanie", "Polubione na ekranie głównym", "Często odwiedzane"),
     Room.Bar to listOf("Rozmiar paska", "Chowaj pasek przy przewijaniu", "Przesuń pasek, aby zmienić kartę", "Pociągnij w dół, aby odświeżyć", "Ściśnij, aby streścić", "Wibracje"),
     Room.Search to listOf("Wyszukiwarka", "Podpowiedzi wyszukiwania", "Podpowiedzi z historii", "Skróty wyszukiwania"),
@@ -388,6 +394,18 @@ private fun LookRoom(app: BrowserApp) {
         Gap()
         Toggle(tr("Ciemne strony"), tr("Jasne strony też będą ciemne. Pojedynczą stronę przełączysz w narzędziach strony."), prefs.darkPages) { prefs.darkPages = it; app.applyEngineSettings(); app.pages.refreshLooks() }
     }
+    if (ClearPage.supported) Card {
+        Label(tr("Przezroczyste strony"))
+        Slide(tr("Przezroczystość"), prefs.pageGlass, 0..80, 5, { if (it == 0) tr("Wyłączone") else "$it%" }) { prefs.pageGlass = it }
+        if (prefs.pageGlass > 0) {
+            Gap()
+            Segmented(Behind.entries, prefs.behindPages, { tr(it.label) }) { prefs.behindPages = it; haptics.tick() }
+            if (prefs.behindPages == Behind.Wallpaper) {
+                Gap()
+                Slide(tr("Rozmycie tapety"), prefs.behindBlur, 0..40, 4, { if (it == 0) tr("Wyłączone") else "$it" }) { prefs.behindBlur = it }
+            }
+        }
+    }
     Card {
         Label(tr("Kolor"))
         AccentPicker(prefs.accent) { prefs.accent = it; haptics.confirm() }
@@ -443,7 +461,7 @@ private fun BarRoom(app: BrowserApp) {
         Segmented(BarSize.entries, prefs.barSize, { tr(it.label) }) { prefs.barSize = it; haptics.tick() }
     }
     Card {
-        Toggle(tr("Chowaj pasek przy przewijaniu"), tr("Pasek wpływa w przycisk +"), prefs.collapseBarOnScroll) { prefs.collapseBarOnScroll = it }
+        Toggle(tr("Chowaj pasek przy przewijaniu"), tr("Pasek wsuwa się w przycisk +"), prefs.collapseBarOnScroll) { prefs.collapseBarOnScroll = it }
         Line()
         Toggle(tr("Przesuń pasek, aby zmienić kartę"), tr("W bok: poprzednia/następna, w górę: karty"), prefs.swipeBarForTabs) { prefs.swipeBarForTabs = it }
         Line()
@@ -876,6 +894,46 @@ private fun Toggle(title: String, subtitle: String?, checked: Boolean, onChange:
                 uncheckedTrackColor = p.chip, uncheckedThumbColor = p.secondary, uncheckedBorderColor = Color.Transparent,
             ),
         )
+    }
+}
+
+/** A value picked by dragging along a line: name and value above it. */
+@Composable
+private fun Slide(title: String, value: Int, range: IntRange, step: Int, label: (Int) -> String, onChange: (Int) -> Unit) {
+    val p = palette()
+    val haptics = LocalHaptics.current
+    val now by androidx.compose.runtime.rememberUpdatedState(value)
+    val set by androidx.compose.runtime.rememberUpdatedState(onChange)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = p.content, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(label(value), color = p.secondary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    }
+    val at by androidx.compose.animation.core.animateFloatAsState((value - range.first) / (range.last - range.first).toFloat(), Motion.snappy(p), label = "slide")
+    androidx.compose.foundation.Canvas(
+        Modifier.fillMaxWidth().height(44.dp).pointerInput(range, step) {
+            val r = 13.dp.toPx()
+            fun pick(x: Float) {
+                val t = ((x - r) / (size.width - 2 * r)).coerceIn(0f, 1f)
+                val v = (range.first + kotlin.math.round(t * (range.last - range.first) / step).toInt() * step).coerceIn(range)
+                if (v != now) { set(v); haptics.tick(0.4f) }
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                // up or down is the page scrolling, not this
+                val go = awaitHorizontalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() }
+                if (go == null) { if (currentEvent.changes.all { !it.pressed && !it.isConsumed }) pick(down.position.x); return@awaitEachGesture }
+                pick(go.position.x)
+                horizontalDrag(go.id) { pick(it.position.x); it.consume() }
+            }
+        },
+    ) {
+        val r = 13.dp.toPx(); val h = 6.dp.toPx(); val y = size.height / 2
+        val x = r + (size.width - 2 * r) * at
+        val round = androidx.compose.ui.geometry.CornerRadius(h / 2)
+        drawRoundRect(p.chip, androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(size.width, h), round)
+        drawRoundRect(p.accent, androidx.compose.ui.geometry.Offset(0f, y - h / 2), androidx.compose.ui.geometry.Size(x, h), round)
+        drawCircle(p.accent, r, androidx.compose.ui.geometry.Offset(x, y))
+        drawCircle(Color.White, r * 0.62f, androidx.compose.ui.geometry.Offset(x, y))
     }
 }
 

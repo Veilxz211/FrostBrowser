@@ -257,6 +257,20 @@ fun PinchIndicator(fraction: Float, haze: HazeState, modifier: Modifier = Modifi
 
 // ---------------------------------------------------------------- start screen
 
+/** What lies behind the start screen: the accent's soft lights, a photo or just the plain colour. */
+@Composable
+fun StartBackdrop(private: Boolean, backdrop: app.frost.browser.util.Backdrop, photo: androidx.compose.ui.graphics.ImageBitmap?) {
+    val p = palette()
+    val onPhoto = !private && backdrop == app.frost.browser.util.Backdrop.Photo && photo != null
+    Box(Modifier.fillMaxSize().background(if (private) Color(0xFF0D0B1E) else p.base)) {
+        if (onPhoto) {
+            androidx.compose.foundation.Image(photo!!, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            // enough shade for the clock and the words to read on any picture
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.36f)))))
+        } else if (private || backdrop != app.frost.browser.util.Backdrop.Plain) Aurora(auroraColors(p, private), intensity = if (private) 0.8f else if (p.dark) 0.42f else 0.5f)
+    }
+}
+
 /** Blurred colour blobs drifting slowly behind the logo; violet and quiet when private. */
 @Composable
 fun StartScreen(
@@ -284,11 +298,7 @@ fun StartScreen(
             .background(if (private) Color(0xFF0D0B1E) else p.base),
         contentAlignment = Alignment.Center,
     ) {
-        if (onPhoto) {
-            androidx.compose.foundation.Image(photo!!, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            // enough shade for the clock and the words to read on any picture
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.36f)))))
-        } else if (private || backdrop != app.frost.browser.util.Backdrop.Plain) Aurora(auroraColors(p, private), intensity = if (private) 0.8f else if (p.dark) 0.42f else 0.5f)
+        StartBackdrop(private, backdrop, photo)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (private) {
                 Icon(

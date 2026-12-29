@@ -732,7 +732,8 @@ impl Frost {
         for (c, w) in self.strip.iter_mut().zip(want) { if (*c - w).abs() > 0.6 { *c += (w - *c) * k; self.moving = true; } else { *c = w; } }
         let pr = &self.store.prefs;
         let veil = if !self.can_clear { 1.0 } else {
-            let window = 1.0 - pr.glass / 100.0;
+            // on a phone only pages are see-through
+            let window = if self.form == Form::Phone { 1.0 } else { 1.0 - pr.glass / 100.0 };
             if page.is_some() && self.clear_pages() { lerp(1.0 - pr.page_glass / 100.0, window, o) } else if self.fullscreen { 1.0 } else { window }
         };
         if self.veil < 0.0 || self.store.prefs.reduce_motion { self.veil = veil; }

@@ -85,6 +85,7 @@ class Pages(val host: MainActivity) {
         for ((id, p) in all) show(id, p, id in seen)
         if (!was.contentEquals(area)) for (p in all.values) p.display?.screenOriginChanged(area[0], area[1])
         ground = o.getInt("base") or (255 shl 24)
+        host.wallpaper(if (o.getBoolean("clear")) o.getInt("blur") else -1)
         host.bars(o.getBoolean("dark"), o.getInt("base"))
     }
 

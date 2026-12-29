@@ -29,6 +29,9 @@ enum class Accent(val label: String, val a: Long, val b: Long) {
 enum class Backdrop(val label: String) { Aurora("Zorza"), Plain("Gładkie"), Photo("Zdjęcie") }
 
 /** Height of the bottom bar (dp). */
+/** What shows through a page. */
+enum class Behind(val label: String) { Wallpaper("Tapeta telefonu"), Start("Tło startowe") }
+
 enum class BarSize(val label: String, val height: Int) { Small("Mały", 48), Compact("Normalny", 58), Large("Duży", 66) }
 
 enum class HapticStrength(val label: String, val scale: Float) {
@@ -192,6 +195,11 @@ class Prefs(context: Context) {
     var backdrop by enum("backdrop", Backdrop.Aurora)
     /** Grows with every new photo, so the start screen knows to load it again. */
     var backdropPhoto by int("backdrop_photo", 0)
+    /** How much of a page's own background is taken away, in percent. */
+    var pageGlass by int("page_glass", 35)
+    var behindPages by enum("behind_pages", Behind.Wallpaper)
+    /** How soft the wallpaper is behind a page (dp). */
+    var behindBlur by int("behind_blur", 16)
     var openAfterDownload by bool("open_after_download", false)
     var tourDone by bool("tour_done", false)
 

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -87,68 +88,15 @@ fun Aurora(
     }
 }
 
-/** The accent's two colours chasing each other around; [shift] in degrees. Used for the loading glow. */
-private fun tides(p: FrostPalette, shift: Float): List<Color> = List(7) { i ->
-    val t = (0.5 + 0.5 * cos(Math.toRadians((shift + i * 60f).toDouble()))).toFloat()
-    androidx.compose.ui.graphics.lerp(p.accent, p.accent2, t)
-}
-
-/**
- * Glow for the bar while a page loads: a soft halo behind it whose colours
- * slowly cycle and breathe, plus a thin shimmering rim and a light wave that
- * sweeps across. Fades in and out with [active].
- */
+/** How far a page has come: a thin line that fills along the lower edge of the bar. */
 @Composable
-fun LoadingGlow(
-    active: Boolean,
-    progress: Float,
-    corner: Dp,
-    modifier: Modifier = Modifier,
-) {
+fun LoadingLine(active: Boolean, progress: Float, modifier: Modifier = Modifier) {
     val p = palette()
-    val on by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 350 else 700), label = "glowOn")
+    val on by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 160 else 320), label = "lineOn")
     if (on <= 0.01f) return
-    val anim = rememberInfiniteTransition(label = "glow")
-    val hue by anim.animateFloat(0f, 360f, infiniteRepeatable(tween(3_200, easing = LinearEasing)), label = "hue")
-    val breathe by anim.animateFloat(0.55f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "breathe")
-    val wave by anim.animateFloat(-0.4f, 1.4f, infiniteRepeatable(tween(1_400, easing = LinearEasing)), label = "wave")
-    val colors = tides(p, hue)
-
-    Box(modifier) {
-    // halo behind the bar
-    Box(
-        Modifier
-            .fillMaxSize()
-            .blur(22.dp, BlurredEdgeTreatment.Unbounded)
-            .drawBehind {
-                val a = on * (if (p.reduceMotion) 0.8f else breathe)
-                drawRoundRect(
-                    brush = Brush.sweepGradient(colors, center = Offset(size.width * (0.2f + 0.6f * progress), size.height / 2)),
-                    cornerRadius = CornerRadius(corner.toPx()),
-                    alpha = (0.55f * a).coerceIn(0f, 1f),
-                )
-            }
-    )
-    // thin rim + travelling light wave, drawn crisp on top of the halo
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            val r = CornerRadius(corner.toPx())
-            drawRoundRect(
-                brush = Brush.linearGradient(colors, Offset.Zero, Offset(size.width, size.height)),
-                cornerRadius = r,
-                style = Stroke(width = 1.6.dp.toPx()),
-                alpha = 0.75f * on,
-            )
-            val x = size.width * wave
-            drawRoundRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.16f * on), Color.Transparent),
-                    startX = x - size.width * 0.25f,
-                    endX = x + size.width * 0.25f,
-                ),
-                cornerRadius = r,
-            )
-        }
-    )
+    val far by animateFloatAsState(if (active) progress.coerceIn(0.06f, 1f) else 1f, tween(320), label = "line")
+    Canvas(modifier.height(5.dp)) {
+        val h = 2.5.dp.toPx()
+        drawRoundRect(p.accent, size = androidx.compose.ui.geometry.Size(size.width * far, h), cornerRadius = CornerRadius(h / 2), alpha = on)
     }
 }
