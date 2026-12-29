@@ -252,7 +252,8 @@ fun BrowserScreen(
         // nothing but an empty page behind the start screen: the card draws its own picture
         if (tab.url == Urls.HOME && tab.parentId == null) { tab.thumbnail = null; return }
         // the view may still show the page before this one: that would be a picture of the wrong tab
-        if (thumbnail && (tab != tabs.selected || drawn != tab.id)) return
+        // (and its colours, which would stay on the status bar until this one has loaded)
+        if (drawn != tab.id || (thumbnail && tab != tabs.selected)) return
         val vw = container.width; val vh = container.height
         if (vw <= 0 || vh <= 0) return
         if (thumbnail) {

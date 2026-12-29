@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.changedToUp
@@ -331,6 +332,7 @@ fun BottomBar(
         fun lift() = -pullUp()
         val inkA = if (private) Color(0xFF8B6CF6) else p.accent2
         val inkB = if (private) Color(0xFF5B2BD6) else p.accent
+        val body = if (private) PrivateTint.compositeOver(p.surface) else p.surface
         val morph = Modifier.layout { m, _ ->
             val w = capW().roundToInt().coerceAtLeast(1); val h = barPx.roundToInt()
             val placed = m.measure(Constraints.fixed(w, h))
@@ -373,11 +375,15 @@ fun BottomBar(
                         val placed = m.measure(Constraints.fixed(c.maxWidth + 2 * room, c.maxHeight + 2 * room))
                         layout(c.maxWidth, c.maxHeight) { placed.place(-room, -room) }
                     }
-                    .graphicsLayer { renderEffect = goo; translationY = lift() },
+                    .graphicsLayer {
+                        renderEffect = goo; translationY = lift()
+                        // it comes up under the capsule softly: the frosted bar and the liquid are not quite the same colour
+                        alpha = if (splash.value > 0f || plusReveal() > 0.01f) 1f else ramp(t(), 0f, 0.06f)
+                    },
             ) {
                 translate(room.toFloat(), room.toFloat()) {
                     val at = t()
-                    if (!capsuleHidden && at in 0.004f..0.996f) stream.draw(this, at, p.surface, inkA, inkB)
+                    if (!capsuleHidden && at in 0.004f..0.996f) stream.draw(this, at, body, inkA, inkB)
                     drawDrops(stream.c, stream.r, splash.value, splashDrops, inkA)
                     // a lip rises towards the menu that is being drawn out
                     val up = plusReveal().coerceIn(0f, 1f)
