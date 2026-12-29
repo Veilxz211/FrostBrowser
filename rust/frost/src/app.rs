@@ -930,7 +930,8 @@ mod tests {
                 f.event(&ctx, Event::Finished { id, error: None });
             }
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 800.0))), time: Some(now), ..Default::default() };
-            let out = ctx.run_ui(input, |ui| { f.frame(ui); });
+            let mut out = ctx.run_ui(input, |ui| { f.frame(ui); });
+            out.textures_delta.clear();
             if now > 20.0 { n += 1; }
             let next = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay.as_secs_f64();
             now += if told { next.clamp(1.0 / 60.0, 5.0) } else { 1.0 / 60.0 };
