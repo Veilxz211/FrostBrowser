@@ -1,0 +1,16 @@
+[package]
+name = "frost-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Frost on Android: draws everything with OpenGL and talks to the thin Kotlin side"
+
+[lib]
+name = "frost_phone"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+frost = { path = "../frost" }
+serde_json.workspace = true
+jni = { version = "0.21", default-features = false }
+egui_glow = { version = "0.38", default-features = false }

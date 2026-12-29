@@ -159,6 +159,7 @@ impl Web {
                 let Some(a) = a else { return Ok(()) };
                 let code = a.cast::<ICoreWebView2NavigationCompletedEventArgs2>().map_or(0, |a| get!(i32, |p| a.HttpStatusCode(p)));
                 let why = get!(COREWEBVIEW2_WEB_ERROR_STATUS, |p| a.WebErrorStatus(p));
+                if h.trace { eprintln!("{:7.2} status {why:?} http {code}", h.now()); }
                 let error = if yes(|b| a.IsSuccess(b)) || code > 0 { None } else { reason(why) };
                 h.event(Event::Finished { id, error });
                 Ok(())

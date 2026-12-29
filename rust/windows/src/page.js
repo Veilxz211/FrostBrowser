@@ -27,6 +27,8 @@
     let c = null;
     for (const x of [innerWidth / 2, 12]) {
       for (let el = document.elementFromPoint(x, 1); el && !c; el = el.parentElement) {
+        // a card in the middle says nothing about the page
+        if (el.getBoundingClientRect().width < innerWidth * 0.9) continue;
         const s = getComputedStyle(el);
         if (s.backgroundImage.includes("gradient")) c = parse((/rgba?\([^)]*\)/.exec(s.backgroundImage) || [])[0]);
         c = c || parse(s.backgroundColor);

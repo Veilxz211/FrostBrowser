@@ -110,7 +110,7 @@ pub fn from_input(input: &str, engine: Engine) -> String {
 }
 
 /// Parameters added only to follow people from site to site.
-const TRACKING: [&str; 38] = [
+pub const TRACKING: [&str; 38] = [
     "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "twclid", "ttclid", "yclid", "igshid", "igsh", "mc_eid", "mc_cid",
     "oly_enc_id", "oly_anon_id", "_openstat", "vero_id", "wickedid", "__s", "_hsenc", "_hsmi", "__hssc", "__hstc", "__hsfp", "hsCtaTracking", "mkt_tok",
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "srsltid", "utm_name", "utm_cid", "utm_reader", "utm_social",

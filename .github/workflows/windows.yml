@@ -14,6 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test -p frost -p frost-windows
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 40
@@ -39,9 +49,6 @@ jobs:
           name: frost-windows
           path: rust/target/release/frost.exe
           retention-days: 14
-
-      - name: Tests
-        run: cargo test --release -p frost -p frost-windows
 
       # the real program on a real desktop, used with a real mouse
       - name: Use it

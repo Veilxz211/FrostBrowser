@@ -15,3 +15,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Frost"
 include(":app")
+// Frost in Rust, for the phone (see rust/)
+include(":phone")
+project(":phone").projectDir = file("rust/phone/app")

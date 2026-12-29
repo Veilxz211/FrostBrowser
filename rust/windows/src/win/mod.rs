@@ -49,6 +49,8 @@ struct Shared {
     own_cursor: Cell<isize>,
     on_page: Cell<bool>,
     start: Instant,
+    /// Tells on the error output what happens, for tests.
+    trace: bool,
     tx: mpsc::Sender<Far>,
 }
 /// News from other threads.
@@ -61,7 +63,10 @@ impl Line {
 }
 
 impl Shared {
-    fn event(&self, e: Event) { self.queue.borrow_mut().push(Msg::Event(e)); self.wake.set(true); }
+    fn event(&self, e: Event) {
+        if self.trace { let t = match &e { Event::Icon { .. } | Event::Snapshot { .. } | Event::Scrolled { .. } | Event::Blocked { .. } => String::new(), e => format!("{e:?}") }; if !t.is_empty() { eprintln!("{:7.2} {t}", self.now()); } }
+        self.queue.borrow_mut().push(Msg::Event(e)); self.wake.set(true);
+    }
     fn open(&self, url: String, private: bool) { self.queue.borrow_mut().push(Msg::Open(url, private)); self.wake.set(true); }
     fn outside(&self, f: impl FnOnce(&Rc<Shared>) + 'static) { self.after.borrow_mut().push(Box::new(f)); self.wake.set(true); }
     fn prefs<R>(&self, f: impl FnOnce(&Prefs) -> R) -> R { f(&self.prefs.borrow()) }
@@ -181,7 +186,7 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     let (tx, rx) = mpsc::channel();
     let sh = Rc::new(Shared {
         prefs: RefCell::new(frost.store.prefs.clone()), frost: RefCell::new(frost), guard: Default::default(), scene: RefCell::new(None), hwnd: hwnd.0 as isize, queue: Default::default(), after: Default::default(),
-        wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), tx,
+        wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), trace: std::env::var_os("FROST_TRACE").is_some(), tx,
     });
     *sh.scene.borrow_mut() = Some(Scene::new(hwnd, &gpu.swap, scale)?);
 

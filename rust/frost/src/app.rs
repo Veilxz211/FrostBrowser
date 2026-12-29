@@ -11,7 +11,7 @@ pub enum Form { Phone, Desktop }
 pub struct Config { pub dir: PathBuf, pub form: Form, pub version: String, pub system_polish: bool, pub fonts: Vec<Vec<u8>> }
 
 /// What the platform is asked to do.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub enum Cmd {
     Open { id: TabId, url: String, private: bool },
     /// A page opened by another page: the platform already has it waiting under `token`.
@@ -58,11 +58,12 @@ pub enum Cmd {
     Tick(f32),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
 pub struct MenuItem { pub id: i32, pub label: String, pub enabled: bool, pub checked: bool, pub line: bool, pub items: Vec<MenuItem> }
 
 /// What the platform tells about pages and files.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Deserialize)]
 pub enum Event {
     Title { id: TabId, title: String },
     Url { id: TabId, url: String },
@@ -86,17 +87,20 @@ pub enum Event {
     NewTab { from: TabId, token: u64, background: bool },
     PopupBlocked { from: TabId, token: u64, url: String },
     OpenUrl { url: String },
+    OpenPrivate { url: String },
     Found { id: TabId, at: u32, of: u32 },
     Zoomed { id: TabId, factor: f32 },
     Suggestions { turn: u64, words: Vec<String> },
-    Menu { id: TabId, token: u64, at: Pos2, items: Vec<MenuItem> },
+    Menu { id: TabId, token: u64, #[serde(deserialize_with = "point")] at: Pos2, items: Vec<MenuItem> },
     AskPermit { id: TabId, token: u64, origin: String, kind: String },
     AskLogin { id: TabId, token: u64, host: String },
     Download(Download),
     Toast { text: String },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+fn point<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Pos2, D::Error> { serde::Deserialize::deserialize(d).map(|[x, y]: [f32; 2]| pos2(x, y)) }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum PageError { Offline, NotFound, Refused, TimedOut, Unsafe, Other, Crashed }
 
 /// A page and the place it is shown in. It is always laid out for the whole page area and scaled to
@@ -449,7 +453,8 @@ impl Frost {
                 self.insert(t, background);
             }
             Event::PopupBlocked { from, token, url } => self.popups.blocked(from, token, &url, &mut self.cmds),
-            Event::OpenUrl { url } => { self.open(&url, false, false); }
+            Event::OpenUrl { url } => { let private = self.private(); self.open(&url, private, false); }
+            Event::OpenPrivate { url } => { self.open(&url, true, false); }
             Event::Found { id, at, of } => if self.selected == Some(id) { self.popups.found = Some((at, of)); },
             Event::Zoomed { id, factor } => {
                 let cur = self.selected == Some(id);

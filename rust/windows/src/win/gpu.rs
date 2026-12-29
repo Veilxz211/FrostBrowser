@@ -20,7 +20,12 @@ V vs(float2 p : POSITION, float2 uv : TEXCOORD0, float4 c : COLOR0) {
   V o; o.p = float4(p.x * 2 / size.x - 1, 1 - p.y * 2 / size.y, 0, 1); o.uv = uv; o.c = c; return o;
 }
 Texture2D t : register(t0); SamplerState s : register(s0);
-float4 ps(V i) : SV_Target { return i.c * t.Sample(s, i.uv); }
+float4 ps(V i) : SV_Target {
+  // a pinch of noise, too small to see, keeps wide soft colours from showing steps
+  float n = frac(52.9829189 * frac(dot(i.p.xy, float2(0.06711056, 0.00583715)))) - 0.5;
+  float4 c = i.c * t.Sample(s, i.uv);
+  return c.a > 0 && c.a < 1 ? float4(clamp(c.rgb + n / 255, 0, 1), c.a) : c;
+}
 ";
 
 struct Tex { tex: ID3D11Texture2D, view: ID3D11ShaderResourceView, near: bool }
