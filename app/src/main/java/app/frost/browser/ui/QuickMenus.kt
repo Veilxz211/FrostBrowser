@@ -58,6 +58,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import app.frost.browser.engine.DownloadItem
 import app.frost.browser.engine.DownloadState
 import app.frost.browser.engine.Downloads
@@ -77,76 +98,137 @@ class PlusMenuItem(
 /**
  * The small menu that is cranked out of the "+" bubble: hold the bubble, then drag up. [reveal]
  * (0..1, driven by the finger and then by a spring) grows the panel out of the bubble's corner
- * and lets its rows click out one by one, closest to the finger first.
+ * and lets its rows jump out one by one, closest to the finger first, with light running along
+ * its edge. Read while laying out and drawing only, so it follows the finger without a hitch.
  */
 @Composable
-fun PlusMenu(items: List<PlusMenuItem>, reveal: Float, modifier: Modifier = Modifier) {
+fun PlusMenu(items: List<PlusMenuItem>, reveal: () -> Float, modifier: Modifier = Modifier) {
     val p = palette()
     val haptics = LocalHaptics.current
-    val r = reveal.coerceAtLeast(0f)
     val n = items.size
-    val open = r.coerceAtMost(1f)
-    val over = (r - 1f).coerceAtLeast(0f)
-    // the panel is a column that rises out of the bubble: as wide as the bubble at
-    // first, it widens, then grows taller and uncovers its rows from the bottom up
-    val width = androidx.compose.ui.unit.lerp(p.bar, 236.dp, ramp(open, 0f, 0.22f))
-    val minH = p.bar
+    fun open() = reveal().coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(26.dp)
+    // all the way out: one band of light crosses the panel
+    val shine = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (p.reduceMotion) return@LaunchedEffect
+        snapshotFlow { reveal() }.first { it > 0.96f }
+        shine.animateTo(1f, tween(760, easing = LinearEasing))
+    }
     Box(
         modifier
-            .width(width)
             .graphicsLayer {
                 // let go hard: it stretches a little past the top and settles
+                val over = (reveal() - 1f).coerceAtLeast(0f)
                 transformOrigin = TransformOrigin(1f, 1f)
                 scaleY = 1f + over * 0.25f
                 scaleX = 1f - over * 0.08f
-                alpha = ramp(r, 0f, 0.06f)
+                alpha = ramp(reveal(), 0f, 0.06f)
             }
-            .floating(RoundedCornerShape(26.dp), p, elevation = 14.dp)
-            .panel(RoundedCornerShape(26.dp), p)
-            .layout { measurable, constraints ->
-                // measure at full width/height, show only the bottom part that's been cranked out
-                val full = measurable.measure(constraints.copy(minWidth = 236.dp.roundToPx(), maxWidth = 236.dp.roundToPx(), minHeight = 0))
-                val shown = (minH.toPx() + (full.height - minH.toPx()) * ramp(open, 0.08f, 1f)).toInt().coerceAtMost(full.height)
-                layout(constraints.maxWidth.coerceAtMost(width.roundToPx()), shown) {
-                    full.place(constraints.maxWidth.coerceAtMost(width.roundToPx()) - full.width, shown - full.height)
-                }
+            .floating(shape, p, elevation = 14.dp)
+            .panel(shape, p)
+            .drawWithContent {
+                drawContent()
+                drawSheen(shine.value, true, p.accent2, if (p.dark) 0.16f else 0.4f)
+                // the edge glows while the menu is on the move, brightest at its top
+                val o = open()
+                val glow = (sin(PI.toFloat() * o.coerceIn(0.04f, 1f)) * 0.95f).coerceIn(0f, 1f)
+                if (glow > 0.01f) drawRoundRect(
+                    Brush.verticalGradient(listOf(p.accent2.copy(alpha = glow), p.accent.copy(alpha = glow * 0.55f), Color.Transparent), 0f, size.height),
+                    cornerRadius = CornerRadius(26.dp.toPx()), style = Stroke(4.dp.toPx()),
+                )
+            }
+            // a column that rises out of the bubble: as wide as the bubble at first, it widens, then grows
+            // taller and uncovers its rows from the bottom up
+            .layout { measurable, _ ->
+                // measured at full size, shown is only the bottom part that has been cranked out
+                val wide = 236.dp.roundToPx()
+                val full = measurable.measure(Constraints(minWidth = wide, maxWidth = wide))
+                val o = open()
+                val w = (p.bar.toPx() + (wide - p.bar.toPx()) * ramp(o, 0f, 0.22f)).toInt()
+                val h = (p.bar.toPx() + (full.height - p.bar.toPx()) * ramp(o, 0.08f, 1f)).toInt().coerceAtMost(full.height)
+                layout(w, h) { full.place(w - full.width, h - full.height) }
             },
     ) {
-    Column(Modifier.width(236.dp).padding(6.dp)) {
-        items.forEachIndexed { i, item ->
-            // rows click out bottom-up, one per notch of the crank, as the panel uncovers them
-            val k = n - 1 - i
-            val rowT = ramp(open * n, k + 0.1f, k + 0.9f)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = rowT * (if (item.enabled) 1f else 0.4f)
-                        translationY = (1f - rowT) * 10.dp.toPx()
+        Column(Modifier.width(236.dp).padding(6.dp)) {
+            items.forEachIndexed { i, item ->
+                // rows jump out bottom-up, one per notch of the crank, as the panel uncovers them
+                val k = n - 1 - i
+                fun rowT() = ((open() * (n + 0.6f) - k - 0.1f) / 1.3f).coerceIn(0f, 1f)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val t = rowT(); val e = popEase(t)
+                            transformOrigin = TransformOrigin(1f, 1f)
+                            alpha = ramp(t, 0f, 0.5f) * (if (item.enabled) 1f else 0.4f)
+                            translationX = (1f - e) * 54.dp.toPx()
+                            translationY = (1f - e) * 16.dp.toPx()
+                            rotationZ = (1f - e) * 9f
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .bouncyClick(0.95f, enabled = item.enabled) { haptics.tap(); item.onClick() }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RowIcon(item) { rowT() }
+                    Spacer(Modifier.width(12.dp))
+                    Text(item.label, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    if (item.badge != null) {
+                        Text(
+                            item.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(p.accent)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
                     }
-                    .clip(RoundedCornerShape(18.dp))
-                    .then(if (item.active) Modifier.background(p.accentInk.copy(alpha = if (p.dark) 0.18f else 0.10f)) else Modifier)
-                    .bouncyClick(0.96f, enabled = item.enabled) { haptics.tap(); item.onClick() }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(item.icon, null, Modifier.size(20.dp), tint = if (item.active) p.accentInk else p.content)
-                Spacer(Modifier.width(12.dp))
-                Text(item.label, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                if (item.badge != null) {
-                    Text(
-                        item.badge, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(p.accent)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
                 }
             }
         }
     }
+}
+
+/** The icon of a row in its round badge: it rolls in with the row, and bursts when it is switched on (a page liked). */
+@Composable
+private fun RowIcon(item: PlusMenuItem, t: () -> Float) {
+    val p = palette()
+    val burst = remember { Animatable(0f) }
+    val pop = remember { Animatable(0f) }
+    var was by remember { mutableStateOf(item.active) }
+    LaunchedEffect(item.active) {
+        val on = item.active && !was
+        was = item.active
+        if (!on || p.reduceMotion) return@LaunchedEffect
+        launch { pop.animateTo(0f, spring(0.3f, 320f), initialVelocity = 9f) }
+        burst.snapTo(0f); burst.animateTo(1f, tween(620, easing = LinearEasing)); burst.snapTo(0f)
+    }
+    val lit = item.active
+    Box(
+        Modifier
+            .size(36.dp)
+            .graphicsLayer { val e = popEase(ramp(t(), 0.25f, 1f)); scaleX = e; scaleY = e; rotationZ = (1f - e) * 120f }
+            .drawBehind {
+                if (lit) drawCircle(Brush.linearGradient(listOf(Hearts, HeartsDeep))) else drawCircle(p.accentInk.copy(alpha = if (p.dark) 0.15f else 0.10f))
+                val b = burst.value
+                if (b > 0.001f && b < 0.999f) {
+                    val e = 1f - (1f - b) * (1f - b)
+                    for (i in 0 until 9) {
+                        val a = i * 2f * PI.toFloat() / 9
+                        val far = size.width / 2 * (0.9f + 0.75f * e)
+                        drawCircle(if (i % 2 == 0) Hearts else p.accent2, 2.8.dp.toPx() * (1f - b), center + Offset(kotlin.math.cos(a) * far, sin(a) * far))
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(item.icon, null, Modifier.size(20.dp).graphicsLayer { val s = 1f + 0.5f * pop.value; scaleX = s; scaleY = s }, tint = if (lit) Color.White else p.accentInk)
     }
 }
+
+private val Hearts = Color(0xFFFF6B8A)
+private val HeartsDeep = Color(0xFFF0386B)
 
 /** The usual menu entries, in one place so the screen stays readable. */
 fun plusMenuItems(
@@ -301,15 +383,22 @@ private fun RowButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Rounded site icons in rows of four; tap opens, hold removes. */
 @Composable
-fun FavoritesGrid(items: List<Favorite>, ink: Color, onOpen: (Favorite) -> Unit, onRemove: (Favorite) -> Unit) {
+fun FavoritesGrid(items: List<Favorite>, ink: Color, onOpen: (Favorite) -> Unit, onRemove: (Favorite) -> Unit, /** They pop in one by one. */ arrive: Boolean = false, after: Int = 0) {
     val p = palette()
     val haptics = LocalHaptics.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        items.take(12).chunked(4).forEach { row ->
+        items.take(12).chunked(4).forEachIndexed { line, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { f ->
+                row.forEachIndexed { col, f ->
+                    val pop = remember { Animatable(if (arrive && !p.reduceMotion) 0f else 1f) }
+                    LaunchedEffect(Unit) { if (pop.value < 1f) { delay(280L + 55L * (after + line * 4 + col)); pop.animateTo(1f, spring(0.55f, 260f)) } }
                     Column(
                         Modifier
+                            .graphicsLayer {
+                                val v = pop.value
+                                alpha = v.coerceIn(0f, 1f); translationY = (1f - v) * 30.dp.toPx()
+                                val s = 0.5f + 0.5f * v; scaleX = s; scaleY = s
+                            }
                             .width(72.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .bouncyClick(0.88f, onLongClick = { haptics.dismiss(); onRemove(f) }) { haptics.tap(); onOpen(f) }

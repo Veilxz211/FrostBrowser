@@ -309,19 +309,19 @@ fun StartScreen(
             val sites = remember { Animatable(if (p.reduceMotion || settled) 1f else 0f) }
             LaunchedEffect(Unit) { if (sites.value < 1f) { kotlinx.coroutines.delay(260); sites.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 170f)) } }
             Column(
-                Modifier.graphicsLayer { alpha = sites.value.coerceIn(0f, 1f); translationY = (1f - sites.value) * 36.dp.toPx() },
+                Modifier.graphicsLayer { alpha = sites.value.coerceIn(0f, 1f) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
             // favourites live on the start screen, always
             if (favorites.isNotEmpty()) {
                 Spacer(Modifier.height(40.dp))
-                FavoritesGrid(favorites, ink = content, onOpen = onOpenFavorite, onRemove = onRemoveFavorite)
+                FavoritesGrid(favorites, ink = content, onOpen = onOpenFavorite, onRemove = onRemoveFavorite, arrive = !settled)
             }
             if (!private && frequent.isNotEmpty()) {
                 Spacer(Modifier.height(if (favorites.isEmpty()) 40.dp else 26.dp))
                 Text(tr("Często odwiedzane"), color = content.copy(alpha = 0.7f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
-                FavoritesGrid(frequent, ink = content, onOpen = onOpenFavorite, onRemove = {})
+                FavoritesGrid(frequent, ink = content, onOpen = onOpenFavorite, onRemove = {}, arrive = !settled, after = favorites.size.coerceAtMost(12))
             }
             }
         }

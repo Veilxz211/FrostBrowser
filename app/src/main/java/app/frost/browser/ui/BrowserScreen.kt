@@ -1177,7 +1177,8 @@ fun BrowserScreen(
                     // let go past the notch: the rest springs out (a little past, then back)
                     scope.launch { plusReveal.animateTo(if (open) 1f else 0f, if (open) spring(0.55f, 260f) else spring(0.85f, 420f)) }
                 },
-                plusReveal = plusReveal.value.coerceAtLeast(0f),
+                plusReveal = { plusReveal.value.coerceAtLeast(0f) },
+                pullArmed = pullArmed,
                 downloadMode = when {
                     runningDownloads.isNotEmpty() -> 1
                     downloadJustDone -> 2
@@ -1194,7 +1195,8 @@ fun BrowserScreen(
         }
 
         // ---- the quick menu cranked out of the "+" ----
-        if (plusMenu || plusReveal.value > 0.001f) {
+        val plusOut by remember { androidx.compose.runtime.derivedStateOf { plusReveal.value > 0.001f } }
+        if (plusMenu || plusOut) {
             // the page steps back as far as the menu has come out
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = (if (p.dark) 0.42f else 0.24f) * plusReveal.value.coerceIn(0f, 1f))) })
             if (plusMenu) Box(Modifier.fillMaxSize().combinedClickableNoRipple { haptics.fall(); plusMenu = false })
@@ -1224,7 +1226,7 @@ fun BrowserScreen(
                     onPageMenu = go { haptics.rise(); scope.launch { bookmarked = t != null && app.sync.isBookmarked(t.url) }; pageMenu = true },
                     onSettings = go { showSettings = true },
                 ),
-                reveal = plusReveal.value,
+                reveal = { plusReveal.value },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
