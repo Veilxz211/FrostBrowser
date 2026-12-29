@@ -283,7 +283,7 @@ fun BrowserScreen(
         sampleJob = scope.launch {
             delay(180); capture(tabs.selected, thumbnail = false)
             // still nothing painted: look again, or the page would keep the colours of an empty one
-            repeat(8) { if (tabs.selected?.topColor == null) { delay(500L + 300L * it); capture(tabs.selected, thumbnail = false) } }
+            repeat(14) { if (tabs.selected?.topColor == null) { delay(500L + 300L * it); capture(tabs.selected, thumbnail = false) } }
         }
     }
 

@@ -200,12 +200,27 @@ fun BottomBar(
         animationSpec = if (p.reduceMotion) spring(1f, 10_000f) else spring(dampingRatio = 0.92f, stiffness = 84f),
         label = "collapse",
     )
-    // the finger pushing the capsule into the bubble (0..1), before the screen takes over
-    val hideDrag = remember { Animatable(0f) }
-    // ...and the finger pulling it back out of the bubble (0..1, swipe left from the "+")
-    val showDrag = remember { Animatable(0f) }
-    LaunchedEffect(collapsed) { if (!collapsed) hideDrag.snapTo(0f) else showDrag.snapTo(0f) }
-    fun t(): Float = minOf(maxOf(tAnim.value, hideDrag.value), 1f - showDrag.value).coerceIn(0f, 1f)
+    // a finger has hold of the bar's end: it goes where the finger goes, into the bubble or out of it
+    // (0 = all out, 1 = all in), and once let go runs on from there. [held] lasts until it has come to rest.
+    val grip = remember { Animatable(0f) }
+    val gripY = remember { Animatable(0f) }
+    var held by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    fun t(): Float = (if (held) grip.value else tAnim.value).coerceIn(0f, 1f)
+    LaunchedEffect(held, dragging, collapsed) {
+        if (!held || dragging) return@LaunchedEffect
+        val rest = if (collapsed) 1f else 0f
+        launch { gripY.animateTo(0f, spring(0.5f, 300f)) }
+        if (p.reduceMotion) grip.snapTo(rest) else grip.animateTo(rest, spring(dampingRatio = 0.9f, stiffness = 210f))
+        kotlinx.coroutines.withTimeoutOrNull(2000) { snapshotFlow { tAnim.value }.first { it == rest } }
+        held = false
+    }
+    /** The end of the bar is now at [at] (0..1), the finger [dy] px above or below where it took hold. */
+    fun follow(at: Float, dy: Float) {
+        scope.launch { grip.snapTo(at.coerceIn(0f, 1f)) }
+        scope.launch { gripY.snapTo(dy) }
+    }
+    fun take() { val from = t(); scope.launch { grip.snapTo(from); held = true }; dragging = true }
     // jelly: a short squash-and-wobble when the capsule lands in the bubble / pops out of it
     val bubbleJelly = remember { Animatable(0f) }
     val capJelly = remember { Animatable(0f) }
@@ -285,7 +300,7 @@ fun BottomBar(
     fun pull() = pullShrink().coerceIn(0f, 1f)
     // the side controls fade away when collapsed or while the bar is being pulled
     fun sides() = (1f - ramp(shrink(), 0f, 0.45f)) * (1f - ramp(pull(), 0f, 0.5f))
-    val capsuleOut by remember { derivedStateOf { t() < 0.985f } }
+    val capsuleOut by remember { derivedStateOf { held || t() < 0.985f } }
     val sidesOut by remember(pullShrink) { derivedStateOf { sides() > 0.01f } }
 
     val labelX = remember { Animatable(0f) }
@@ -328,8 +343,15 @@ fun BottomBar(
         val gapPx = with(density) { gap.toPx() }
         val capFullPx = fullPx - barPx - gapPx
         val linkPx = with(density) { linkPill.toPx() }
-        fun capW() = lerp(capFullPx, linkPx, pull())
-        fun capX() = lerp(0f, (fullPx - linkPx) / 2f, pull())
+        // where the end of the bar (at [rest] before) belongs when a finger that took hold at [from] is at [finger]:
+        // it keeps its distance at first and slips right under the finger on the way
+        val near = with(density) { 120.dp.toPx() }
+        fun under(finger: Float, from: Float, rest: Float) = finger - (from - rest) * (1f - ramp(abs(finger - from), 0f, near))
+        // how far the finger has taken the left end along
+        val travel = fullPx - barPx
+        fun taken() = if (held) t() * travel else 0f
+        fun capW() = lerp((capFullPx - taken()).coerceAtLeast(barPx), linkPx, pull())
+        fun capX() = lerp(taken(), (fullPx - linkPx) / 2f, pull())
         fun lift() = -pullUp()
         val inkA = if (private) Color(0xFF8B6CF6) else p.accent2
         val inkB = if (private) Color(0xFF5B2BD6) else p.accent
@@ -345,7 +367,6 @@ fun BottomBar(
         // left end of the capsule (the back arrow and around it): dragging from there to the right
         // tucks the capsule into the "+" bubble instead of swiping tabs
         val hideZone = with(density) { 104.dp.toPx() }
-        val travel = with(density) { (capFull * 0.55f).toPx() }
         val capXPx = rememberUpdatedState({ capX() })
 
         // ---- light behind the capsule and the bubble ----
@@ -361,11 +382,11 @@ fun BottomBar(
             drawHalo(c, r, 22.dp.toPx() + 10.dp.toPx() * charge, inkA, (0.5f * charge + 0.6f * burstLight).coerceAtMost(0.7f))
             drawSplash(c, r, s, inkB, inkA, splashDrops, if (splashDrops > 0) 1.15f else 0.8f)
             val at = t()
-            if (!capsuleHidden && at > 0.02f && at < 0.98f) stream.glow(this, at, inkA)
+            if (!capsuleHidden && at > 0.02f && at < 0.98f) stream.glow(this, at, inkA, held, gripY.value)
         }
 
         // ---- the liquid: the bar pouring into the bubble, drops thrown out of it, the menu being drawn out ----
-        val running by remember { derivedStateOf { t() in 0.004f..0.996f || splash.value in 0.001f..0.999f || plusReveal() in 0.01f..0.99f } }
+        val running by remember { derivedStateOf { (held && t() > 0.004f) || t() in 0.004f..0.996f || splash.value in 0.001f..0.999f || plusReveal() in 0.01f..0.99f } }
         if (running && !p.reduceMotion) {
             val room = with(density) { 56.dp.roundToPx() }
             val goo = remember { gooEffect(with(density) { 7.dp.toPx() }) }
@@ -384,7 +405,7 @@ fun BottomBar(
             ) {
                 translate(room.toFloat(), room.toFloat()) {
                     val at = t()
-                    if (!capsuleHidden && at in 0.004f..0.996f) stream.draw(this, at, body, inkA, inkB)
+                    if (!capsuleHidden && at in 0.004f..0.996f) stream.draw(this, at, body, inkA, inkB, held, gripY.value)
                     drawDrops(stream.c, stream.r, splash.value, splashDrops, inkA)
                     // a lip rises towards the menu that is being drawn out
                     val up = plusReveal().coerceIn(0f, 1f)
@@ -448,19 +469,19 @@ fun BottomBar(
                         onDragCancel = {
                             if (axis == 2) onPullEnd()
                             scope.launch { labelX.animateTo(0f, spring(0.7f, 400f)) }
-                            if (axis == 3) scope.launch { hideDrag.animateTo(0f, spring(0.7f, 400f)) }
+                            dragging = false
                         },
                         onDragEnd = {
                             when {
                                 axis == 3 && armed -> {
                                     haptics.confirm()
                                     byFinger = true
-                                    scope.launch { hideDrag.animateTo(1f, spring(0.9f, 300f)) }
                                     onHide()
+                                    dragging = false
                                 }
                                 axis == 3 -> {
                                     haptics.tick(0.4f)
-                                    scope.launch { hideDrag.animateTo(0f, spring(0.7f, 400f)) }
+                                    dragging = false
                                 }
                                 axis == 1 && armed -> {
                                     val dir = if (total.x < 0) 1 else -1
@@ -489,11 +510,13 @@ fun BottomBar(
                                     else -> 2
                                 }
                                 haptics.tick(0.35f)
+                                if (axis == 3) take()
                             }
                             if (axis == 3) {
                                 // measured on screen: the capsule itself moves under the finger
-                                val v = ((change.position.x + capXPx.value() - startAbs) / travel).coerceIn(0f, 0.7f)
-                                scope.launch { hideDrag.snapTo(v) }
+                                val finger = change.position.x + capXPx.value()
+                                val v = (under(finger, startAbs, barPx / 2f) - barPx / 2f) / travel
+                                follow(v, total.y)
                                 val nowArmed = v > 0.3f
                                 if (nowArmed != armed) { armed = nowArmed; if (armed) haptics.threshold() else haptics.tick() }
                             } else if (axis == 1) {
@@ -621,27 +644,25 @@ fun BottomBar(
                 .pointerInput(collapsed, travel) {
                     if (!collapsed) return@pointerInput
                     var armed = false
-                    var dx = 0f
+                    var startX = 0f
+                    var startY = 0f
                     detectHorizontalDragGestures(
-                        onDragStart = { armed = false; dx = 0f; haptics.tick(0.35f) },
+                        onDragStart = { armed = false; startX = it.x; startY = it.y; haptics.tick(0.35f); take() },
                         onDragEnd = {
                             if (armed) {
                                 haptics.confirm()
-                                scope.launch { showDrag.animateTo(1f, spring(0.9f, 300f)) }
                                 onExpand()
                             } else {
                                 haptics.tick(0.4f)
-                                scope.launch { showDrag.animateTo(0f, spring(0.7f, 400f)) }
                             }
+                            dragging = false
                         },
-                        onDragCancel = { scope.launch { showDrag.animateTo(0f, spring(0.7f, 400f)) } },
-                        onHorizontalDrag = { change, d ->
+                        onDragCancel = { dragging = false },
+                        onHorizontalDrag = { change, _ ->
                             change.consume()
-                            dx += d
-                            // rubber band past 85 %: it wants to be let go
-                            val raw = (-dx / travel).coerceAtLeast(0f)
-                            val v = if (raw < 0.85f) raw else 0.85f + (raw - 0.85f) * 0.25f
-                            scope.launch { showDrag.snapTo(v.coerceAtMost(0.97f)) }
+                            // the end of the bar sticks to the finger
+                            val v = (barPx / 2f - under(change.position.x, startX, barPx / 2f)) / travel
+                            follow(1f - v, change.position.y - startY)
                             val nowArmed = v > 0.3f
                             if (nowArmed != armed) { armed = nowArmed; if (armed) haptics.threshold() else haptics.tick() }
                         },
@@ -651,12 +672,8 @@ fun BottomBar(
                     val at = t()
                     val gulp = sin(PI.toFloat() * ramp(at, 0.3f, 1f))
                     val j = bubbleJelly.value
-                    // opens up a little as the capsule is pushed towards it…
-                    val hungry = if (collapsed) 0f else 0.08f * ramp(hideDrag.value, 0f, 0.7f)
-                    // …and is squeezed thin while the capsule is drawn out of it
-                    val pulled = 0.1f * sin(PI.toFloat() * showDrag.value.coerceIn(0f, 1f))
-                    scaleX = (1f + 0.12f * gulp + hungry - pulled + 0.12f * j) * plusPress
-                    scaleY = (1f + 0.12f * gulp + hungry + pulled * 0.5f - 0.12f * j) * plusPress
+                    scaleX = (1f + 0.12f * gulp + 0.12f * j) * plusPress
+                    scaleY = (1f + 0.12f * gulp - 0.12f * j) * plusPress
                     translationY = lift()
                 }
                 .floating(CircleShape, p, elevation = 14.dp)

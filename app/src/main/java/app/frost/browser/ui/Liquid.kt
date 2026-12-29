@@ -54,25 +54,34 @@ private val BEADS = Thin.size
  * The bar as a liquid that is poured into the bubble at [c] (radius [r]). At rest it fills the capsule
  * from [left] to [right]; with [t] going to 1 its near end runs over first, the rest is drawn after it,
  * gets thinner and tears into drops, and the tail arrives last.
+ *
+ * In a hand (`even`) it is stretched between the bubble and the finger instead: the tail is exactly where the
+ * finger has taken it ([t] of the way), a little up or down with it ([sag] px), and the rest in between.
  */
 class Stream(val left: Float, val right: Float, val r: Float, val c: Offset) {
     private val rest = (right - left - 2 * r) / (BEADS - 1)
     private val path = Path()
-    private fun u(i: Int, t: Float) = ramp(t, i * 0.052f, 0.52f + i * 0.058f)   // 0 = the end next to the bubble
-    fun x(i: Int, t: Float): Float { val from = right - r - rest * i; return from + (c.x - from) * u(i, t) }
+    private fun u(i: Int, t: Float, even: Boolean) = if (even) t else ramp(t, i * 0.052f, 0.52f + i * 0.058f)   // 0 = the end next to the bubble
+    /** In a hand it is still the bar at first, and only then begins to run. */
+    private fun soft(t: Float, even: Boolean) = if (even) ramp(t, 0.08f, 0.38f) else 1f
+    private fun x(i: Int, t: Float, even: Boolean): Float { val from = right - r - rest * i; return from + (c.x - from) * u(i, t, even) }
     /** Every bead bobs a little on the way, each a beat behind the one before. */
-    fun y(i: Int, t: Float): Float { val v = u(i, t); return c.y + r * 0.30f * sin(PI.toFloat() * v) * sin(v * 5.2f - i * 0.62f) }
-    fun radius(i: Int, t: Float): Float = r * (1f - Thin[i] * sin(PI.toFloat() * u(i, t)).coerceAtLeast(0f).pow(0.8f))
+    private fun y(i: Int, t: Float, even: Boolean, sag: Float): Float {
+        val v = u(i, t, even); val mid = sin(PI.toFloat() * v)
+        val hand = if (even) sag.coerceIn(-r, r) * 0.6f * mid * i / (BEADS - 1) else 0f
+        return c.y + r * 0.30f * mid * soft(t, even) * sin(v * 5.2f - i * 0.62f) + hand
+    }
+    private fun radius(i: Int, t: Float, even: Boolean): Float = r * (1f - Thin[i] * soft(t, even) * sin(PI.toFloat() * u(i, t, even)).coerceAtLeast(0f).pow(0.8f))
 
     /** [body] is the colour of the bar; it turns into [ink] from the bubble's side on. [deep] is its shaded underside. */
-    fun draw(scope: DrawScope, t: Float, body: Color, ink: Color, deep: Color) = with(scope) {
+    fun draw(scope: DrawScope, t: Float, body: Color, ink: Color, deep: Color, even: Boolean, sag: Float) = with(scope) {
         path.rewind()
         for (i in BEADS - 1 downTo 0) {
-            val ax = x(i, t); val ay = y(i, t); val ra = radius(i, t)
+            val ax = x(i, t, even); val ay = y(i, t, even, sag); val ra = radius(i, t, even)
             path.addOval(Rect(ax - ra, ay - ra, ax + ra, ay + ra))
             // to the bead ahead; the first one reaches for the bubble
-            val bx = if (i == 0) c.x else x(i - 1, t); val by = if (i == 0) c.y else y(i - 1, t)
-            val rb = if (i == 0) r else radius(i - 1, t)
+            val bx = if (i == 0) c.x else x(i - 1, t, even); val by = if (i == 0) c.y else y(i - 1, t, even, sag)
+            val rb = if (i == 0) r else radius(i - 1, t, even)
             val dx = bx - ax; val dy = by - ay
             val far = sqrt(dx * dx + dy * dy)
             if (far < 1f) continue
@@ -100,9 +109,9 @@ class Stream(val left: Float, val right: Float, val r: Float, val c: Offset) {
     }
 
     /** The light the stream gives off while it runs. */
-    fun glow(scope: DrawScope, t: Float, ink: Color) = with(scope) {
+    fun glow(scope: DrawScope, t: Float, ink: Color, even: Boolean, sag: Float) = with(scope) {
         val a = 0.34f * sin(PI.toFloat() * ramp(t, 0.02f, 0.98f))
-        for (i in 0 until BEADS step 2) drawHalo(Offset(x(i, t), y(i, t)), radius(i, t), 20.dp.toPx(), ink, a * sin(PI.toFloat() * u(i, t)).coerceAtLeast(0f))
+        for (i in 0 until BEADS step 2) drawHalo(Offset(x(i, t, even), y(i, t, even, sag)), radius(i, t, even), 20.dp.toPx(), ink, a * sin(PI.toFloat() * u(i, t, even)).coerceAtLeast(0f))
     }
 }
 
