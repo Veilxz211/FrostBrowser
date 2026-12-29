@@ -95,7 +95,8 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     } }
     // the strip above the page follows the colour of its top
     let mut soon = f64::MAX;
-    if let Some(id) = hand.fresh && frame.pages.iter().any(|p| p.id == id) {
+    // (one that isn't drawn yet is seen through, and has no colour of its own)
+    if let Some(id) = hand.fresh && frame.pages.iter().any(|p| p.id == id && p.alpha > 0.0) {
         if now - hand.looked.0 > 0.4 {
             hand.fresh = None;
             hand.looked.0 = now;

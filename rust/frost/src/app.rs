@@ -421,7 +421,7 @@ impl Frost {
                 let Some(t) = self.tab_mut(id) else { return };
                 t.loading = false;
                 t.error = error;
-                if error.is_some() { t.top = None; } else { t.painted = true; }
+                if error.is_some() { t.top = None; }
                 t.snap_due = Some(time + 0.9);
                 let (url, title, private) = (t.url.clone(), t.title.clone(), t.private);
                 if error.is_none() && !private { self.store.visit(&url, &title); }

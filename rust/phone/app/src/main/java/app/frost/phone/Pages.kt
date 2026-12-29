@@ -219,7 +219,12 @@ class Pages(val host: MainActivity) {
             // every session begins with an empty page of its own, which is nobody's business
             var empty = true
             override fun onPageStart(session: GeckoSession, url: String) { empty = url == "about:blank"; if (!empty) { p.failed = false; tell("Started", id) } }
-            override fun onPageStop(session: GeckoSession, ok: Boolean) { if (!p.failed && !empty) tell("Finished", id, "error" to null) }
+            override fun onPageStop(session: GeckoSession, ok: Boolean) {
+                if (p.failed || empty) return
+                tell("Finished", id, "error" to null)
+                // a page may move to another process at first, and what it leaves behind is white
+                if (ok) tell("Painted", id)
+            }
         }
         s.scrollDelegate = object : GeckoSession.ScrollDelegate {
             override fun onScrollChanged(session: GeckoSession, x: Int, y: Int) { tell("Scrolled", id, "by" to y - p.y, "y" to y); p.y = y }
