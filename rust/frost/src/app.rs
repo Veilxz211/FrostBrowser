@@ -150,6 +150,8 @@ pub struct Tab {
     pub error: Option<PageError>,
     pub snap: Option<TextureHandle>,
     snap_due: Option<f64>,
+    /// The tab it was opened from.
+    opener: Option<TabId>,
 }
 impl Tab {
     pub fn host(&self) -> String { urls::host(&self.url) }
@@ -321,7 +323,8 @@ impl Frost {
         let next = if self.selected == Some(id) {
             let deck = self.deck(self.tabs[i].private);
             let k = deck.iter().position(|x| *x == id).unwrap_or(0);
-            deck.get(k + 1).or_else(|| k.checked_sub(1).and_then(|k| deck.get(k))).copied()
+            // back to the page it came from, or else to a neighbour
+            self.tabs[i].opener.as_ref().filter(|o| deck.contains(o)).or_else(|| deck.get(k + 1)).or_else(|| k.checked_sub(1).and_then(|k| deck.get(k))).copied()
                 // the last private tab is gone: back to the ordinary ones
                 .or_else(|| self.tabs.iter().rev().find(|t| t.id != id).map(|t| t.id))
         } else { self.selected };
@@ -456,6 +459,7 @@ impl Frost {
                 let mut t = new_tab(id, String::new(), String::new(), private);
                 t.live = true;
                 t.loading = true;
+                t.opener = Some(from);
                 self.cmds.push(Cmd::Adopt { id, token, private });
                 self.dress(id);
                 self.insert(t, background);
@@ -567,6 +571,14 @@ impl Frost {
         if self.fullscreen { self.fullscreen = false; self.cmds.push(Cmd::Fullscreen(false)); return true; }
         if self.current().is_some_and(|t| t.loading) && self.form == Form::Desktop { self.on_current(|id| Cmd::Stop { id }); if let Some(id) = self.selected && let Some(t) = self.tab_mut(id) { t.loading = false; } return true; }
         false
+    }
+    /// The back gesture of a phone. False when there is nowhere left to go back to.
+    pub fn go_back(&mut self) -> bool {
+        if self.step_back() { return true; }
+        let Some(t) = self.current() else { return false };
+        let (id, from) = (t.id, t.opener.filter(|o| self.tab(*o).is_some()));
+        if t.back { self.cmds.push(Cmd::Back { id }); } else if from.is_some() { self.close(id); } else { return false; }
+        true
     }
     pub(crate) fn edit_address(&mut self) {
         self.crank.shut();
@@ -766,7 +778,7 @@ impl Frost {
 }
 
 pub(crate) fn new_tab(id: TabId, url: String, title: String, private: bool) -> Tab {
-    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None }
+    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None }
 }
 
 pub(crate) fn greeting() -> &'static str {

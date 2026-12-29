@@ -68,3 +68,37 @@ jobs:
           name: pictures
           path: rust/pictures
           retention-days: 7
+
+  # for as long as it isn't known which way of seeing through a window works
+  behind:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: windows-none
+          restore-keys: windows-${{ hashFiles('rust/Cargo.lock') }}-
+      - run: cargo build --release -p frost-windows --example behind
+      - run: |
+          Set-DisplayResolution -Width 1600 -Height 900 -Force
+          python -m pip install --quiet pillow
+          Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1 -Type DWord
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber | Format-List
+          Get-CimInstance Win32_VideoController | Select-Object Name | Format-List
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          $p = Start-Process target\release\examples\behind.exe -PassThru -NoNewWindow -RedirectStandardOutput behind.txt
+          Start-Sleep 5
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('behind.png')"
+          Start-Sleep 6
+          Get-Content behind.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: behind
+          path: rust/behind.*

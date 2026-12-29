@@ -172,7 +172,7 @@ extern "system" fn Java_app_frost_phone_Native_write(mut env: JNIEnv, _: JClass,
 extern "system" fn Java_app_frost_phone_Native_paste(mut env: JNIEnv, _: JClass, s: JString) { let s = text(&mut env, &s); brain(|b| b.events.push(egui::Event::Paste(s))); }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_app_frost_phone_Native_back(_: JNIEnv, _: JClass) -> jboolean { brain(|b| b.frost.step_back()).unwrap_or(false) as jboolean }
+extern "system" fn Java_app_frost_phone_Native_back(_: JNIEnv, _: JClass) -> jboolean { brain(|b| b.frost.go_back()).unwrap_or(false) as jboolean }
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_frost_phone_Native_open(mut env: JNIEnv, _: JClass, url: JString) { let u = text(&mut env, &url); brain(|b| b.frost.open(&u, false, false)); }
 #[unsafe(no_mangle)]
