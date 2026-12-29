@@ -67,6 +67,8 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     let Some(b) = held.as_mut().map(|b| &mut b.0) else { return std::ptr::null_mut() };
     b.scale = scale;
     b.frost.insets = (top / scale, bottom / scale);
+    // nothing but a keyboard is this tall
+    b.frost.page_keys = b.frost.insets.1 > 120.0 && !b.typing && b.frost.current().is_some();
     b.frost.system_dark = dark != 0;
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Default::default(), vec2(w as f32, h as f32) / scale)), time: Some(b.start.elapsed().as_secs_f64()), events: std::mem::take(&mut b.events), focused: true, max_texture_side: Some(4096),

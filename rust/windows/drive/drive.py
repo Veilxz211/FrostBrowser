@@ -103,7 +103,7 @@ def more():
     for i in range(12, 20): p.moveTo(x - 25 * i, y); time.sleep(.03)
     p.mouseUp(); time.sleep(1); f.shot("more-turned")
     f.film("cards", lambda: p.hotkey("ctrl", "shift", "a")); time.sleep(.6)
-    p.hotkey("ctrl", "shift", "a"); time.sleep(.8)
+    f.film("other", lambda: f.click(300, 380, wait=0)); time.sleep(.8)
     p.hotkey("ctrl", "w"); time.sleep(.8); f.film("last", lambda: p.hotkey("ctrl", "w")); time.sleep(1); f.shot("more-empty")
     p.hotkey("ctrl", "shift", "a"); time.sleep(.8); f.shot("more-still-empty")
     f.close()

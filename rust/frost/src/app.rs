@@ -190,6 +190,8 @@ pub struct Frost {
     strip: [f32; 3],
     /// Status bar and gesture bar of a phone.
     pub insets: (f32, f32),
+    /// The keyboard on the screen is up for the page: the page ends above it and the bar makes room.
+    pub page_keys: bool,
     pub maximized: bool,
     pub(crate) bar: Bar,
     pub(crate) crank: Crank,
@@ -211,7 +213,7 @@ impl Frost {
             icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent),
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
             time: 0.0, dt: 0.0, moving: false, hits: vec![], frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
-            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), maximized: false, bar: Bar::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
+            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), page_keys: false, maximized: false, bar: Bar::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
             panels: Panels::new(), popups: Popups::new(), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
         f.speak();
@@ -407,7 +409,7 @@ impl Frost {
                 self.remember();
             }
             Event::History { id, back, forward } => if let Some(t) = self.tab_mut(id) { t.back = back; t.forward = forward; },
-            Event::Started { id } => if let Some(t) = self.tab_mut(id) { t.loading = true; t.error = None; t.blocked = 0; if self.selected == Some(id) { self.bar.unfold(); } },
+            Event::Started { id } => if let Some(t) = self.tab_mut(id) { t.loading = true; t.blocked = 0; if self.selected == Some(id) { self.bar.unfold(); } },
             Event::Finished { id, error } => {
                 let Some(t) = self.tab_mut(id) else { return };
                 t.loading = false;
@@ -417,7 +419,8 @@ impl Frost {
                 if error.is_none() && !private { self.store.visit(&url, &title); }
                 if self.selected == Some(id) { self.bar.arrived(); }
             }
-            Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; },
+            // what went wrong stays in sight until there is something better to show: engines try again by themselves
+            Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; t.error = None; },
             Event::Scrolled { id, by, y } => {
                 if let Some(t) = self.tab_mut(id) { t.snap_due = Some(time + 0.8); }
                 if self.selected == Some(id) && self.store.prefs.hide_on_scroll { self.bar.scrolled(by, y); }
@@ -610,7 +613,7 @@ impl Frost {
         self.p = if self.over.private_shown(self.private()) { Palette::private() } else { Palette::new(dark, self.store.prefs.accent) };
         self.style(&ctx);
         let top = if self.fullscreen { 0.0 } else if self.form == Form::Desktop { STRIP } else { self.insets.0 };
-        self.area = Rect::from_min_max(self.screen.min + vec2(0.0, top), self.screen.max);
+        self.area = Rect::from_min_max(self.screen.min + vec2(0.0, top), self.screen.max - vec2(0.0, if self.page_keys { self.insets.1 } else { 0.0 }));
 
         if self.tabs.is_empty() && self.over.is_open() { self.over.shut(); }
         let mut o = self.over.s;
@@ -622,7 +625,7 @@ impl Frost {
         self.overview(ui);
         self.errors(ui, &pages);
         if !self.fullscreen { self.strip(ui); }
-        if !self.fullscreen { self.bar(ui); }
+        if !self.fullscreen && !self.page_keys { self.bar(ui); }
         self.find_bar(ui);
         self.search_panel(ui);
         self.panel(ui);
@@ -678,7 +681,9 @@ impl Frost {
         if out.is_empty() && let Some(id) = self.selected {
             if o > 0.0 {
                 // the page shrinks into its card
-                let hand = o < 0.999 || self.tab(id).is_some_and(|t| t.snap.is_none());
+                // and stays under its picture there: page and picture reach the screen by different ways,
+                // so swapping them at one moment would leave a hole for a frame
+                let hand = o < 0.999 || self.over.rests(id, self.private());
                 if hand { let card = self.card_rect(id); out.push(PageLayer { id, rect: lerp_rect(area, card, o), radius: 18.0 * ramp(o, 0.0, 0.3), alpha: 1.0 }); }
             } else if let Some((r, mut s)) = self.rise.take() {
                 self.run(&mut s);

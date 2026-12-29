@@ -20,7 +20,7 @@ fn yes(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); l
 macro_rules! get { ($t:ty, $f:expr) => {{ let mut v: $t = Default::default(); let _ = $f(&mut v); v }}; }
 
 /// What the handlers of one page share.
-struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64> }
+struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>> }
 
 pub struct Page { ctl: ICoreWebView2Controller, comp: ICoreWebView2CompositionController, view: ICoreWebView2, pub look: PageVisual, known: Rc<Known>, bounds: RECT, visible: bool, dark: bool, scripts: Rc<RefCell<Vec<String>>> }
 
@@ -104,7 +104,7 @@ impl Web {
     fn dress(&mut self, id: TabId, private: bool, comp: ICoreWebView2CompositionController) -> Result<ICoreWebView2> {
         let sh = self.sh.clone();
         let look = sh.scene.borrow().as_ref().ok_or(windows::core::Error::empty())?.page()?;
-        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0) });
+        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default() });
         unsafe {
             let ctl: ICoreWebView2Controller = comp.cast()?;
             let v = ctl.CoreWebView2()?;
@@ -133,8 +133,9 @@ impl Web {
                 Ok(())
             })), tok())?;
             let (h, k) = (sh.clone(), known.clone());
-            v.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |v, _| {
+            v.add_ContentLoading(&ContentLoadingEventHandler::create(Box::new(move |v, a| {
                 let Some(v) = v else { return Ok(()) };
+                if a.is_some_and(|a| yes(|b| a.IsErrorPage(b))) { return Ok(()); }
                 let uri = text(|p| v.Source(p));
                 *k.page.borrow_mut() = uri.clone();
                 if h.prefs(|p| p.block_ads) {
@@ -154,13 +155,18 @@ impl Web {
             v.add_HistoryChanged(&HistoryChangedEventHandler::create(Box::new(move |v, _| { if let Some(v) = v { h.event(Event::History { id, back: yes(|b| v.CanGoBack(b)), forward: yes(|b| v.CanGoForward(b)) }); } Ok(()) })), tok())?;
             let h = sh.clone();
             v.add_DocumentTitleChanged(&DocumentTitleChangedEventHandler::create(Box::new(move |v, _| { if let Some(v) = v { h.event(Event::Title { id, title: text(|p| v.DocumentTitle(p)) }); } Ok(()) })), tok())?;
-            let h = sh.clone();
+            let (h, k) = (sh.clone(), known.clone());
             v.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, a| {
                 let Some(a) = a else { return Ok(()) };
                 let code = a.cast::<ICoreWebView2NavigationCompletedEventArgs2>().map_or(0, |a| get!(i32, |p| a.HttpStatusCode(p)));
                 let why = get!(COREWEBVIEW2_WEB_ERROR_STATUS, |p| a.WebErrorStatus(p));
                 if h.trace { eprintln!("{:7.2} status {why:?} http {code}", h.now()); }
-                let error = if yes(|b| a.IsSuccess(b)) || code > 0 { None } else { reason(why) };
+                let error = if yes(|b| a.IsSuccess(b)) || code > 0 { None } else {
+                    // the engine tries a dead address again by itself and gives up halfway
+                    let to = k.target.borrow();
+                    reason(why).or_else(|| k.failed.borrow().as_ref().filter(|(u, _)| *u == *to).map(|(_, e)| *e))
+                };
+                *k.failed.borrow_mut() = error.map(|e| (k.target.borrow().clone(), e));
                 h.event(Event::Finished { id, error });
                 Ok(())
             })), tok())?;
