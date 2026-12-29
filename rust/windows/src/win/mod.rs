@@ -51,6 +51,8 @@ struct Shared {
     start: Instant,
     /// Tells on the error output what happens, for tests.
     trace: bool,
+    /// For the trace: pictures drawn since when, and what for.
+    tally: Cell<(f64, [u32; 5])>,
     tx: mpsc::Sender<Far>,
 }
 /// News from other threads.
@@ -188,7 +190,7 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     let (tx, rx) = mpsc::channel();
     let sh = Rc::new(Shared {
         prefs: RefCell::new(frost.store.prefs.clone()), frost: RefCell::new(frost), guard: Default::default(), scene: RefCell::new(None), hwnd: hwnd.0 as isize, queue: Default::default(), after: Default::default(),
-        wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), trace: std::env::var_os("FROST_TRACE").is_some(), tx,
+        wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), trace: std::env::var_os("FROST_TRACE").is_some(), tally: Cell::new((0.0, [0; 5])), tx,
     });
     *sh.scene.borrow_mut() = Some(Scene::new(hwnd, &gpu.swap, scale)?);
     sh.frost.borrow_mut().can_clear = sys::clear(hwnd);
@@ -259,6 +261,13 @@ impl App {
 
     /// Takes in what happened and draws the next picture.
     fn picture(&mut self) {
+        if self.sh.trace {
+            let (since, mut n) = self.sh.tally.get();
+            let now = self.sh.now();
+            let why = if !self.events.is_empty() { 1 } else if !self.sh.queue.borrow().is_empty() { 2 } else if self.sh.wake.get() { 3 } else { 4 };
+            n[0] += 1; n[why] += 1;
+            if now - since > 2.0 { eprintln!("{now:7.2} pictures {} in {:.1} s: hands {}, news {}, woken {}, moving {}", n[0], now - since, n[1], n[2], n[3], n[4]); self.sh.tally.set((now, [0; 5])); } else { self.sh.tally.set((since, n)); }
+        }
         self.sh.wake.set(false);
         self.ready = false;
         self.due = None;
@@ -305,6 +314,7 @@ impl App {
         // the keyboard goes where the eyes are
         let want = if frame.keyboard { None } else { self.web.current };
         if (want != self.focus || self.sh.refocus.take()) && unsafe { GetForegroundWindow() } == self.hwnd {
+            if self.sh.trace { eprintln!("{:7.2} keyboard to {want:?}", self.sh.now()); }
             self.focus = want;
             self.sh.outside(move |sh| match want { Some(id) => { with(|a| a.web.focus(id)); } None => { let _ = unsafe { SetFocus(Some(HWND(sh.hwnd as _))) }; } });
         }
