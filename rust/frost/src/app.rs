@@ -586,7 +586,7 @@ impl Frost {
     /// Whether a point belongs to the interface; everything else belongs to the page.
     pub fn takes(&self, at: Pos2) -> bool { self.selected.is_none() || !self.area.contains(at) || self.hits.iter().any(|r| r.contains(at)) }
     /// The strip at the top that moves the window.
-    pub fn drags(&self, at: Pos2) -> bool { self.form == Form::Desktop && !self.fullscreen && at.y < STRIP && at.x < self.screen.right() - 138.0 && !self.panels.is_open() }
+    pub fn drags(&self, at: Pos2) -> bool { self.form == Form::Desktop && !self.fullscreen && at.y < STRIP && at.x < self.screen.right() - 138.0 && !self.hits.iter().any(|r| r.contains(at)) }
 
     pub(crate) fn run(&mut self, s: &mut Spring) { if self.store.prefs.reduce_motion { s.set(s.to); } else if s.step(self.dt) { self.moving = true; } }
 

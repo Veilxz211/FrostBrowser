@@ -1,0 +1,105 @@
+"""Uses Frost as a person would, with the real mouse and keyboard, and takes pictures. Runs on Windows only.
+
+drive.py <frost.exe> <folder for pictures> [scene...]
+"""
+import ctypes, functools, http.server, os, subprocess, sys, threading, time
+from ctypes import wintypes
+ctypes.windll.shcore.SetProcessDpiAwareness(2)
+import pyautogui as p
+from PIL import ImageGrab
+
+p.FAILSAFE = False; p.PAUSE = 0.02
+exe, out, only = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3:]
+os.makedirs(out, exist_ok=True)
+site = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
+with open(os.path.join(site, "file.bin"), "wb") as z: z.write(bytes(3_000_000))
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), functools.partial(Quiet, directory=site))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+HOME = "http://127.0.0.1:8765/index.html"
+user = ctypes.windll.user32
+user.FindWindowW.restype = wintypes.HWND
+
+class Frost:
+    def __init__(self, name, *args):
+        self.data = os.path.join(os.environ["TEMP"], "frost-" + name)
+        self.env = dict(os.environ, FROST_DATA=self.data)
+        self.args = args
+        self.proc = subprocess.Popen([exe, *args], env=self.env)
+        self.hwnd = None
+        for _ in range(100):
+            time.sleep(.2)
+            self.hwnd = user.FindWindowW("FrostWindow", None)
+            if self.hwnd and user.IsWindowVisible(wintypes.HWND(self.hwnd)): break
+        assert self.hwnd, f"no window, exit code {self.proc.poll()}"
+        self.rect()
+    def rect(self):
+        r = wintypes.RECT(); user.GetClientRect(wintypes.HWND(self.hwnd), ctypes.byref(r)); a = wintypes.POINT(0, 0); user.ClientToScreen(wintypes.HWND(self.hwnd), ctypes.byref(a))
+        self.x, self.y, self.w, self.h = a.x, a.y, r.right, r.bottom
+        return self
+    def size(self, w, h, x=60, y=30):
+        user.SetWindowPos(wintypes.HWND(self.hwnd), None, x, y, w, h, 4); time.sleep(.6); return self.rect()
+    def at(self, x, y):
+        "Negative numbers count from the right and the bottom."
+        return self.x + (x if x >= 0 else self.w + x), self.y + (y if y >= 0 else self.h + y)
+    def click(self, x, y, wait=.8, **k): p.moveTo(*self.at(x, y), duration=.1); time.sleep(.1); p.click(**k); time.sleep(wait)
+    def shot(self, name, whole=False):
+        self.rect(); b = None if whole else (self.x - 10, self.y - 10, self.x + self.w + 10, self.y + self.h + 10)
+        ImageGrab.grab(b).save(os.path.join(out, name + ".png")); print("shot", name, flush=True)
+    def film(self, name, act, n=14, gap=.03):
+        t = threading.Thread(target=act); self.rect(); b = (self.x, self.y, self.x + self.w, self.y + self.h); t.start()
+        for i in range(n): ImageGrab.grab(b).resize((self.w // 2, self.h // 2)).save(os.path.join(out, f"film-{name}-{i:02}.png")); time.sleep(gap)
+        t.join()
+    def close(self):
+        user.PostMessageW(wintypes.HWND(self.hwnd), 0x10, 1, 0)
+        try: code = self.proc.wait(12)
+        except subprocess.TimeoutExpired: self.proc.kill(); code = "hung"
+        c = os.path.join(self.data, "crash.txt")
+        print("closed with", code, open(c, encoding="utf8").read() if os.path.exists(c) else "", flush=True)
+
+def type_(s): p.write(s, interval=.03)
+
+def start():
+    f = Frost("start").size(1280, 820); time.sleep(1.5); f.shot("start")
+    f.click(f.w // 2, -46); f.shot("start-bar")
+    p.press("esc"); time.sleep(.6)
+    p.hotkey("ctrl", "l"); time.sleep(.7); type_("frost"); time.sleep(1.5); f.shot("start-search")
+    f.close()
+
+def page():
+    f = Frost("page", HOME).size(1280, 820); time.sleep(5); f.shot("page")
+    p.moveTo(*f.at(600, 500)); p.scroll(-600); time.sleep(1.2); f.shot("page-scrolled")
+    p.scroll(400); time.sleep(1); f.shot("page-back")
+    p.scroll(2000); time.sleep(1)
+    p.hotkey("ctrl", "l"); time.sleep(.8); f.shot("page-search"); type_("127.0.0.1:8765/two.html"); time.sleep(.4); f.shot("page-typed"); p.press("enter"); time.sleep(2); f.shot("page-two")
+    p.hotkey("alt", "left"); time.sleep(1.5); f.shot("page-back-again")
+    p.hotkey("ctrl", "t"); time.sleep(.7); type_("127.0.0.1:8765/two.html"); p.press("enter"); time.sleep(2.5); f.shot("page-tab-two")
+    p.hotkey("ctrl", "shift", "a"); time.sleep(1.4); f.shot("page-cards")
+    p.press("esc"); time.sleep(1); f.shot("page-after-cards")
+    p.hotkey("ctrl", "tab"); time.sleep(1); f.shot("page-first-again")
+    p.click(*f.at(700, 420), button="right"); time.sleep(1); f.shot("page-menu"); p.press("esc"); time.sleep(.5)
+    p.hotkey("ctrl", "f"); time.sleep(.8); type_("Akapit"); time.sleep(1); f.shot("page-find"); p.press("esc"); time.sleep(.5)
+    p.hotkey("ctrl", ","); time.sleep(1.2); f.shot("page-settings"); p.press("esc"); time.sleep(.8)
+    f.close()
+
+def big():
+    f = Frost("page", HOME); p.hotkey("win", "up"); time.sleep(4); f.rect(); f.shot("big", True)
+    p.press("f11"); time.sleep(1.5); f.shot("big-full", True); p.press("f11"); time.sleep(1.5); f.shot("big-back", True)
+    f.close()
+
+def web():
+    f = Frost("web", "https://pl.wikipedia.org/wiki/Szron").size(1280, 820); time.sleep(9); f.shot("web-wiki")
+    p.hotkey("ctrl", "l"); time.sleep(.6); type_("youtube.com"); p.press("enter"); time.sleep(9); f.shot("web-youtube")
+    p.hotkey("ctrl", "l"); time.sleep(.6); type_("nie-ma-takiej-strony.example"); p.press("enter"); time.sleep(4); f.shot("web-missing")
+    f.close()
+
+failed = 0
+for s in [start, page, big, web]:
+    if only and s.__name__ not in only: continue
+    try: s()
+    except Exception as e:
+        failed += 1; print("FAILED", s.__name__, repr(e), flush=True)
+        ImageGrab.grab().save(os.path.join(out, f"failed-{s.__name__}.png")); subprocess.run(["taskkill", "/f", "/im", os.path.basename(exe)])
+    time.sleep(1)
+sys.exit(failed)

@@ -1,0 +1,58 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["rust/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: windows-${{ hashFiles('rust/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('rust/Cargo.lock') }}-
+
+      - name: Build
+        run: cargo build --release -p frost-windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frost-windows
+          path: rust/target/release/frost.exe
+          retention-days: 14
+
+      - name: Tests
+        run: cargo test --release -p frost -p frost-windows
+
+      # the real program on a real desktop, used with a real mouse
+      - name: Use it
+        run: |
+          Set-DisplayResolution -Width 1600 -Height 900 -Force
+          python -m pip install --quiet pyautogui pillow
+          python windows/drive/drive.py target/release/frost.exe pictures
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: rust/pictures
+          retention-days: 7
