@@ -173,8 +173,8 @@ class Pages(val host: MainActivity) {
         all[id] = p
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) = tell("Title", id, "title" to (title ?: ""))
-            override fun onFirstComposite(session: GeckoSession) = tell("Painted", id)
-            override fun onFirstContentfulPaint(session: GeckoSession) = tell("Painted", id)
+            override fun onFirstComposite(session: GeckoSession) { if (!p.failed) tell("Painted", id) }
+            override fun onFirstContentfulPaint(session: GeckoSession) { if (!p.failed) tell("Painted", id) }
             override fun onCloseRequest(session: GeckoSession) = tell("Closed", id)
             override fun onFullScreen(session: GeckoSession, on: Boolean) = tell("Fullscreen", id, "on" to on)
             override fun onCrash(session: GeckoSession) = tell("Crashed", id)

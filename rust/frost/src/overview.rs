@@ -165,9 +165,9 @@ impl Frost {
             let hov = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && self.over.open, 0.12);
             let r2 = r.expand(3.0 * hov);
             let landed = !cur || o >= 0.999;
-            if cur && !landed && !self.over.open && o > 0.5 && let Some(s) = self.tab(*id).and_then(|t| t.snap.clone()) {
+            if cur && !landed && !self.over.open && o > 0.8 && let Some(s) = self.tab(*id).and_then(|t| t.snap.clone()) {
                 // the picture lets go of the page a moment after it set off, when the page is surely there
-                draw::picture(&painter, &s, crate::math::lerp_rect(self.area, self.card_rect(*id), o), 18.0 * ramp(o, 0.0, 0.3), ramp(o, 0.55, 0.85), true);
+                draw::picture(&painter, &s, crate::math::lerp_rect(self.area, self.card_rect(*id), o), 18.0 * ramp(o, 0.0, 0.3), 1.0, true);
             }
             let at = own * fade;
             if landed || !cur { draw::shadow(&painter, r2, 18.0, 34.0 + 10.0 * hov, if p.dark { 0.42 } else { 0.15 } * at); }
