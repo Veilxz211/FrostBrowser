@@ -72,8 +72,12 @@ impl Frost {
         let o = k.clamp(0.0, 1.0);
         let p = if self.search.private { crate::theme::Palette::private() } else { self.p };
         let g = self.geo();
+        // on a computer it opens out of the address, or out of the plus for a new tab
+        let place = self.address_rect();
+        let from = match place { Some(_) if self.search.new_tab => Rect::from_center_size(g.plus, Vec2::splat(2.0 * g.r)), Some(r) => r, None => g.cap };
         let painter = ui.painter().clone();
-        painter.rect_filled(self.screen, 0.0, a(egui::Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o));
+        let dim = if place.is_some() { 0.5 } else { 1.0 };
+        painter.rect_filled(self.screen, 0.0, a(egui::Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o * dim));
         if self.search.open {
             self.hits.push(self.screen);
             self.keyboard = true;
@@ -89,10 +93,11 @@ impl Frost {
         self.search.height = h;
         let w = if self.form == Form::Phone { self.screen.width() - 24.0 } else { (self.screen.width() - 48.0).min(720.0) };
         let low = g.cap.bottom();
-        let full = Rect::from_min_max(pos2(self.screen.center().x - w / 2.0, (low - field_h - h.x).max(self.area.top() + 8.0)), pos2(self.screen.center().x + w / 2.0, low));
-        let mut r = lerp_rect(g.cap, full, o);
+        let mid = match place { Some(r) if !self.search.new_tab => (r.left() - 14.0 + w / 2.0).min(self.screen.right() - 24.0 - w / 2.0), _ => self.screen.center().x };
+        let full = Rect::from_min_max(pos2(mid - w / 2.0, (low - field_h - h.x).max(self.area.top() + 8.0)), pos2(mid + w / 2.0, low));
+        let mut r = lerp_rect(from, full, o);
         if k > 1.0 { r.min.y -= (k - 1.0) * 60.0; }
-        let rad = lerp(g.r, 26.0, o);
+        let rad = lerp(from.height() / 2.0, 26.0, o);
         let alpha = ramp(o, 0.0, 0.20);
         // light runs around the panel as it opens
         self.search.glow = crate::bar::ease(self.search.glow, if self.search.open { 0.22 } else { 0.0 }, self.dt * 0.25, &mut self.moving);

@@ -43,6 +43,22 @@ pub fn line(p: &Painter, s: &str, font: FontId, color: Color32, max: f32) -> Arc
     job.wrap = egui::text::TextWrapping { max_width: max.max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
     p.layout_job(job)
 }
+/// One line that melts away at the end when there isn't room for all of it.
+pub fn fading(p: &Painter, s: &str, font: FontId, color: Color32, max: f32) -> Arc<Galley> {
+    let short: String = s.chars().take(160).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let all = p.layout_no_wrap(short.clone(), font.clone(), color);
+    if all.size().x <= max { return all; }
+    const MELT: f32 = 26.0;
+    let mut job = egui::text::LayoutJob::default();
+    let glyphs = all.rows.first().map(|r| r.glyphs.iter().map(|g| g.pos.x).collect::<Vec<_>>()).unwrap_or_default();
+    for (c, x) in short.chars().zip(glyphs) {
+        let k = ((max - x) / MELT).clamp(0.0, 1.0);
+        if k <= 0.02 { break; }
+        job.append(c.encode_utf8(&mut [0; 4]), 0.0, egui::TextFormat::simple(font.clone(), color.gamma_multiply(k)));
+    }
+    job.wrap.max_width = f32::INFINITY;
+    p.layout_job(job)
+}
 pub fn put(p: &Painter, g: Arc<Galley>, at: Pos2, anchor: Align2) -> Rect {
     let r = anchor.anchor_size(at, g.size());
     p.galley(r.min, g, Color32::PLACEHOLDER);

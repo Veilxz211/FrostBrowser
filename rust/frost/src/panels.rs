@@ -10,6 +10,7 @@ pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, 
 impl Panels {
     pub fn new() -> Self { Panels { s: Spring::new(0.0, 0.84, 300.0), open: false, which: Which::History, scroll: Scroll::new(), search: String::new(), fresh: false, sure: None, page: 0 } }
     pub fn open(&mut self, w: Which) { self.open = true; self.which = w; self.scroll = Scroll::new(); self.search.clear(); self.fresh = true; self.sure = None; self.s.go(1.0); }
+    pub fn open_at(&mut self, w: Which, page: usize) { self.open(w); self.page = page; }
     pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
     pub fn is_open(&self) -> bool { self.open }
 }
@@ -223,8 +224,9 @@ impl Frost {
     fn settings(&mut self, ui: &mut Ui, view: Rect, al: f32) {
         let p = self.p;
         let painter = ui.painter().clone();
-        let pages = [(icon::PAINT_BRUSH, tr("Wygląd", "Look")), (icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (icon::BROWSER, tr("Strony", "Pages")), (icon::INFO, tr("O Froście", "About Frost"))];
+        let mut pages = vec![(icon::PAINT_BRUSH, tr("Wygląd", "Look")), (icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (icon::BROWSER, tr("Strony", "Pages")), (icon::INFO, tr("O Froście", "About Frost"))];
         let phone = self.form == Form::Phone;
+        if !phone { pages.insert(4, (icon::KEYBOARD, tr("Skróty", "Shortcuts"))); }
         let cur = self.panels.page.min(pages.len() - 1);
         let mut list = view;
         if phone { list.min.y += 52.0; } else { list.min.x += 196.0; }
@@ -250,7 +252,8 @@ impl Frost {
                 self.accents(&mut l, &mut pr.accent);
                 self.pick(&mut l, tr("Wielkość paska", "Size of the bar"), &mut pr.bar, &[(BarSize::Small, tr("Mały", "Small")), (BarSize::Normal, tr("Normalny", "Normal")), (BarSize::Large, tr("Duży", "Large"))]);
                 if self.can_clear { self.pick(&mut l, tr("Przezroczystość okna", "See-through window"), &mut pr.clear, &[(Clear::Off, tr("Brak", "Off")), (Clear::Soft, tr("Lekka", "Soft")), (Clear::Strong, tr("Mocna", "Strong"))]); }
-                self.flip(&mut l, tr("Chowaj pasek przy przewijaniu", "Hide the bar while scrolling"), tr("Wlewa się do plusa i wraca, gdy przewiniesz w górę", "It pours into the plus and comes back when you scroll up"), &mut pr.hide_on_scroll);
+                if !phone { self.flip(&mut l, tr("Pasek na stronie", "The bar lies on the page"), tr("Strona sięga pod pasek, a on chowa się przy przewijaniu", "The page goes on under the bar, which hides while you scroll"), &mut pr.float_bar); }
+                else { self.flip(&mut l, tr("Chowaj pasek przy przewijaniu", "Hide the bar while scrolling"), tr("Wlewa się do plusa i wraca, gdy przewiniesz w górę", "It pours into the plus and comes back when you scroll up"), &mut pr.hide_on_scroll); }
                 self.flip(&mut l, tr("Powitanie na ekranie startowym", "Greeting on the start screen"), "", &mut pr.greeting);
                 self.flip(&mut l, tr("Mniej ruchu", "Less motion"), tr("Bez płynów i sprężyn", "No liquid, no springs"), &mut pr.reduce_motion);
                 self.pick(&mut l, tr("Język", "Language"), &mut pr.language, &[(Language::System, tr("Systemowy", "System")), (Language::Polish, "Polski"), (Language::English, "English")]);
@@ -282,6 +285,14 @@ impl Frost {
                 self.flip(&mut l, tr("Pytaj, gdzie zapisać pliki", "Ask where to save files"), "", &mut pr.ask_where);
                 if self.form == Form::Desktop && self.button_row(&mut l, tr("Domyślna przeglądarka", "Default browser"), tr("Linki z innych programów otworzą się w Froście", "Links from other programs open in Frost"), tr("Ustaw", "Set")) { self.cmds.push(Cmd::MakeDefault); }
             }
+            4 if !phone => for (name, all) in crate::dock::shortcuts() {
+                self.section(&mut l, name);
+                for (k, what) in all {
+                    let Some(r) = l.row(36.0) else { continue };
+                    draw::label(&l.p, pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, what, draw::text(14.0), a(p.content, al), r.width() - 170.0);
+                    crate::dock::keys(&l.p, pos2(r.right() - 12.0, r.center().y), k, p, al);
+                }
+            },
             _ => {
                 if let Some(r) = l.row(150.0) {
                     let c = pos2(r.center().x, r.top() + 52.0);

@@ -241,7 +241,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 10] = [("clear", s_clear), ("page", s_page), ("fold", s_fold), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 11] = [("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("fold", s_fold), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -253,7 +253,48 @@ fn s_page(out: PathBuf) {
         s.to(cap.center() + vec2(180.0, 0.0));
         s.step(12);
         s.shot(if dark { "page_dark" } else { "page_light" });
-        if !dark { s.key(Key::Tab, Modifiers::CTRL); s.step(9); s.shot("page_turn"); s.step(80); s.drag(cap.center(), cap.center() - vec2(260.0, 0.0), 20, None); s.shot("page_swipe"); s.drop(); s.step(60); assert_eq!(s.frost.current().unwrap().host(), "youtube.com"); }
+        if !dark { s.key(Key::Tab, Modifiers::CTRL); s.step(9); s.shot("page_turn"); s.step(80); let q = s.frost.address_place().center(); s.drag(q, q - vec2(260.0, 0.0), 20, None); s.shot("page_swipe"); s.drop(); s.step(60); assert_eq!(s.frost.current().unwrap().host(), "youtube.com"); }
+    }
+}
+fn s_tabs(out: PathBuf) {
+    let ctrl = Modifiers::CTRL;
+    for dark in [false, true] {
+        let n = |s: &str| format!("tabs_{s}{}", if dark { "_dark" } else { "" });
+        let mut s = Stage::new(if dark { "td" } else { "tl" }, out.clone(), Form::Desktop, dark, tabs);
+        s.step(90);
+        s.key(Key::Num3, ctrl); for i in 0..4 { s.step(4); if !dark { s.shot(&n(&format!("switch{i}"))); } } s.step(80);
+        // resting on a tab shows its page
+        s.to(s.frost.tab_place(0).unwrap().center()); s.step(60); s.shot(&n("hover"));
+        s.to(pos2(30.0, 772.0)); s.step(60); s.shot(&n("tip"));
+        // a press chooses at once
+        s.click(s.frost.tab_place(1).unwrap().center()); s.step(60);
+        assert_eq!(s.frost.current().unwrap().host(), "github.com");
+        // carried by hand to another place
+        let r = s.frost.tab_place(1).unwrap();
+        s.drag(r.center(), r.center() + vec2(r.width() * 2.0, -4.0), 24, None); s.shot(&n("carry")); s.drop(); s.step(60); s.shot(&n("carried"));
+        let q = s.frost.tab_place(3).unwrap();
+        s.click(q.center()); s.step(60);
+        assert_eq!(s.frost.current().unwrap().host(), "github.com");
+        // the cross closes, the others keep their width until the mouse goes away
+        let r = s.frost.tab_place(1).unwrap(); s.to(r.center()); s.step(20);
+        s.click(pos2(r.right() - 18.0, r.center().y)); s.step(5); s.shot(&n("closing")); s.step(60);
+        assert_eq!(s.frost.tab_count(), 4);
+        // its menu
+        let r = s.frost.tab_place(2).unwrap(); s.to(r.center()); s.one(); s.button(true, PointerButton::Secondary); s.one(); s.button(false, PointerButton::Secondary); s.step(50); s.shot(&n("menu"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(30);
+        s.key(Key::K, Modifiers::ALT); s.step(9); s.shot(&n("opening")); s.step(80);
+        assert_eq!(s.frost.tab_count(), 5);
+        s.key(Key::PageUp, ctrl | Modifiers::SHIFT); s.step(60);
+        for _ in 0..9 { s.key(Key::K, Modifiers::ALT); s.step(30); }
+        s.to(pos2(400.0, 300.0)); s.step(60); s.shot(&n("many"));
+        s.key(Key::Num1, ctrl); s.step(60); s.shot(&n("many_first"));
+        s.key(Key::L, ctrl); s.step(60); s.shot(&n("address")); s.key(Key::Escape, Modifiers::NONE); s.step(60);
+        s.key(Key::B, Modifiers::ALT); s.step(20); s.shot(&n("away")); s.step(120); s.shot(&n("gone")); s.key(Key::B, Modifiers::ALT); s.step(100);
+        s.size = vec2(620.0, 560.0); s.step(60); s.shot(&n("small"));
+        s.size = vec2(1920.0, 1040.0); s.step(60); s.shot(&n("large"));
+        s.log.clear();
+        s.key(Key::W, ctrl | Modifiers::SHIFT); s.step(2);
+        assert!(s.log.contains(&Cmd::CloseWindow));
     }
 }
 fn s_clear(out: PathBuf) {
@@ -303,15 +344,15 @@ fn s_menu(out: PathBuf) {
     let (_, plus) = s.bar();
     s.drag(plus, plus - vec2(0.0, 230.0), 20, None); s.shot("menu_half");
     s.to(plus - vec2(0.0, 420.0)); s.step(6); s.drop(); s.step(60); s.shot("menu_open");
-    s.click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 8.5)); s.step(8); s.shot("menu_like");
+    s.click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 9.5)); s.step(8); s.shot("menu_like");
 }
 fn s_cards(out: PathBuf) {
     let mut s = Stage::new("cards", out, Form::Desktop, false, tabs);
     s.step(90);
     for _ in 0..4 { s.key(Key::Tab, Modifiers::CTRL); s.step(100); }
     s.key(Key::Tab, Modifiers::CTRL); s.step(100);
-    let (cap, _) = s.bar();
-    s.drag(cap.center(), cap.center() - vec2(0.0, 160.0), 20, None); s.shot("cards_lift"); s.drop(); s.step(8); s.shot("cards_mid"); s.step(100); s.shot("cards");
+    let q = s.frost.address_place().center();
+    s.drag(q, q - vec2(0.0, 160.0), 20, None); s.shot("cards_lift"); s.drop(); s.step(8); s.shot("cards_mid"); s.step(100); s.shot("cards");
     s.to(pos2(300.0, 250.0)); s.step(20);
     let r = s.frost.card_place(1).unwrap();
     s.click(pos2(r.right() - 20.0, r.top() + 20.0)); s.step(7); s.shot("cards_close"); s.step(60);
@@ -338,7 +379,7 @@ fn s_panels(out: PathBuf) {
     for (i, k) in [Key::H, Key::Comma].into_iter().enumerate() {
         let mut s = Stage::new(&format!("panel{i}"), out.clone(), Form::Desktop, i == 1, tabs);
         s.step(60); s.key(k, Modifiers::CTRL); s.step(80); s.shot(&format!("panel_{i}"));
-        if i == 1 { for p in 1..5 { s.click(pos2(320.0, 60.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(10); s.shot(&format!("panel_1{p}")); } }
+        if i == 1 { for p in 1..6 { s.click(pos2(320.0, 60.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(10); s.shot(&format!("panel_1{p}")); } }
     }
 }
 fn s_popups(out: PathBuf) {

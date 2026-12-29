@@ -31,6 +31,8 @@ impl Spring {
     pub fn bouncy(x: f32) -> Self { Spring::new(x, 0.70, 380.0) }
     /// Big moves.
     pub fn glide(x: f32) -> Self { Spring::new(x, 0.88, 210.0) }
+    /// The same place and speed, another temper.
+    pub fn tune(&mut self, ratio: f32, stiffness: f32) { self.stiffness = stiffness; self.damping = 2.0 * ratio * stiffness.sqrt(); }
     pub fn go(&mut self, to: f32) { self.to = to; }
     pub fn set(&mut self, x: f32) { self.x = x; self.to = x; self.v = 0.0; }
     /// Held by a finger: exactly here, and still able to take over the speed it had.

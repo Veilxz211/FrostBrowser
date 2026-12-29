@@ -16,18 +16,20 @@ impl Frost {
         draw::aurora(&painter, self.screen, &[p.accent, p.accent2, mix(p.accent, egui::Color32::from_rgb(0x7C, 0x4D, 0xFF), 0.7)], if self.store.prefs.reduce_motion { 0.0 } else { self.time }, if p.dark { 0.26 } else { 0.22 } * k);
         if !self.store.prefs.reduce_motion { ui.ctx().request_repaint_after_secs(1.0 / 30.0); }
 
+        // the whole window under the strip, also while the last page is still on its way out
+        let area = Rect::from_min_max(self.area.min, self.screen.max);
         let mut tiles: Vec<Link> = self.store.favorites.iter().take(16).cloned().collect();
         let mine = tiles.len();
         for l in self.store.frequent(8) { if tiles.len() < 16 { tiles.push(l); } }
-        let c = self.area.center().x;
-        let cols = ((self.area.width() - 48.0) / 104.0).floor().clamp(4.0, 8.0) as usize;
+        let c = area.center().x;
+        let cols = ((area.width() - 48.0) / 104.0).floor().clamp(4.0, 8.0) as usize;
         let rows = tiles.len().div_ceil(cols).max(1);
         let grid_h = rows as f32 * 108.0;
-        let top = (self.area.center().y - (grid_h + 90.0) / 2.0 - 30.0).max(self.area.top() + 40.0);
+        let top = (area.center().y - (grid_h + 90.0) / 2.0 - 30.0).max(area.top() + 40.0);
         let rise = |i: usize| ramp(k, 0.10 + 0.035 * i as f32, 0.52 + 0.035 * i as f32);
-        if self.store.prefs.greeting { draw::label(&painter, pos2(c, top + 24.0 + 18.0 * (1.0 - rise(0))), Align2::CENTER_CENTER, greeting(), draw::bold(38.0), a(p.content, rise(0)), self.area.width() - 40.0); }
+        if self.store.prefs.greeting { draw::label(&painter, pos2(c, top + 24.0 + 18.0 * (1.0 - rise(0))), Align2::CENTER_CENTER, greeting(), draw::bold(38.0), a(p.content, rise(0)), area.width() - 40.0); }
         if tiles.is_empty() {
-            draw::label(&painter, pos2(c, top + 74.0), Align2::CENTER_CENTER, tr("Polub stronę, a znajdziesz ją tutaj", "Pages you like will wait for you here"), draw::text(15.0), a(p.secondary, rise(2)), self.area.width() - 40.0);
+            draw::label(&painter, pos2(c, top + 74.0), Align2::CENTER_CENTER, tr("Polub stronę, a znajdziesz ją tutaj", "Pages you like will wait for you here"), draw::text(15.0), a(p.secondary, rise(2)), area.width() - 40.0);
             return;
         }
         let in_row = tiles.len().min(cols);

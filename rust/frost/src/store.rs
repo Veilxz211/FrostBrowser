@@ -19,6 +19,8 @@ pub struct Prefs {
     pub clear: Clear,
     pub reduce_motion: bool,
     pub hide_on_scroll: bool,
+    /// On a computer: the bar lies on the page and hides, instead of having a place of its own.
+    pub float_bar: bool,
     pub language: Language,
     pub engine: Engine,
     pub suggestions: bool,
@@ -37,7 +39,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
-            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, clear: Clear::Soft, reduce_motion: false, hide_on_scroll: true,
+            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, clear: Clear::Soft, reduce_motion: false, hide_on_scroll: true, float_bar: false,
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
             refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, restore: true, ask_where: false, greeting: true, tour: 0,
         }

@@ -44,6 +44,8 @@ impl Bar {
         }
     }
     fn t(&self) -> f32 { (if self.held { self.grip.x } else { self.fold.x }).clamp(0.0, 1.0) }
+    pub fn is_folded(&self) -> bool { self.folded }
+    pub fn toggle(&mut self) { if self.drag == Drag::No { self.set(!self.folded); } }
     pub fn unfold(&mut self) { if self.drag == Drag::No { self.set(false); } }
     fn set(&mut self, folded: bool) {
         self.travelled = 0.0;
@@ -72,9 +74,13 @@ fn under(finger: f32, from: f32, rest: f32) -> f32 { finger - (from - rest) * (1
 
 impl Frost {
     pub(crate) fn geo(&self) -> Geo {
-        let h = self.store.prefs.bar.height();
+        let h = self.bar_height();
         let s = self.screen;
-        let (w, up) = if self.form == Form::Phone { (s.width() - 24.0, 8.0 + self.insets.1) } else { ((s.width() - 48.0).min(640.0), 16.0) };
+        if self.form == Form::Desktop {
+            let r = self.dock_rect();
+            return Geo { cap: Rect::from_min_max(r.min, pos2(r.right() - h - 8.0, r.bottom())), plus: pos2(r.right() - h / 2.0, r.center().y), r: h / 2.0 };
+        }
+        let (w, up) = (s.width() - 24.0, 8.0 + self.insets.1);
         let left = s.center().x - w / 2.0;
         let y = s.bottom() - up - h;
         Geo { cap: Rect::from_min_size(pos2(left, y), vec2(w - h - 8.0, h)), plus: pos2(left + w - h / 2.0, y + h / 2.0), r: h / 2.0 }
@@ -113,7 +119,7 @@ impl Frost {
 
         let t = b.t();
         let away = ramp(self.search.amount(), 0.0, 0.22); // the search panel grows out of the capsule
-        let show = 1.0 - away;
+        let show = if desktop && !empty { 1.0 } else { 1.0 - away };
         let travel = g.plus.x - (g.cap.left() + g.r);
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let origin = ui.input(|i| i.pointer.press_origin());
@@ -178,13 +184,6 @@ impl Frost {
                 b.drag = Drag::No;
             }
             if r.clicked() { tapped = pointer.or(r.interact_pointer_pos()); }
-            if r.middle_clicked() && let Some(id) = self.selected { self.close(id); }
-            // the wheel over the bar leafs through the tabs
-            if over_it && self.slide.is_none() && !self.over.is_open() {
-                let w = ui.input(|i| i.smooth_scroll_delta());
-                b.travelled += if w.x.abs() > w.y.abs() { w.x } else { w.y };
-                if b.travelled.abs() > 28.0 { let step = if b.travelled < 0.0 { 1 } else { -1 }; b.travelled = 0.0; if let Some(id) = self.neighbour(step, false) { self.turn_to(id); } }
-            }
         } else { b.hover = 0.0; if !matches!(b.drag, Drag::Pull | Drag::Menu) { b.drag = Drag::No; } }
 
         let plus_rect = Rect::from_center_size(g.plus, Vec2::splat(2.0 * g.r));
@@ -234,15 +233,16 @@ impl Frost {
         if running { stream.glow(&painter, t, p.accent2); }
 
         if solid > 0.01 {
-            self.frosts.push(FrostRect { rect: cap, radius: g.r, alpha: solid });
+            if !self.docked() { self.frosts.push(FrostRect { rect: cap, radius: g.r, alpha: solid }); }
             draw::shadow(&painter, cap, g.r, 26.0, if p.dark { 0.34 } else { 0.13 } * solid);
             // over the bare start screen or the cards there is nothing to blur
-            let fill = if empty || self.over.amount() > 0.02 { mix(p.bar, p.pop, 0.75) } else { p.bar };
+            let fill = if empty || self.docked() || self.over.amount() > 0.02 { mix(p.bar, p.pop, 0.75) } else { p.bar };
             draw::panel(&painter, cap, g.r, a(fill, solid), a(p.outline, solid));
-            if b.hover > 0.01 { painter.rect_filled(cap, draw::radius(g.r), a(p.hover, solid * b.hover * 0.6)); }
+            if b.hover > 0.01 && (!desktop || empty) { painter.rect_filled(cap, draw::radius(g.r), a(p.hover, solid * b.hover * 0.6)); }
             draw::sheen(&painter, cap, g.r, b.sheen.now(), b.sheen_right, p.accent2, if p.dark { 0.24 } else { 0.42 } * solid);
             let clip = painter.with_clip_rect(cap.intersect(painter.clip_rect()));
             self.capsule(ui, &clip, b, cap, solid, pointer, tapped);
+            if desktop && !empty && self.width_now() > 0.02 { let spin = if b.spin.at < 1.0 { b.spin.now() } else { 1.0 }; self.row(ui, cap, solid, spin, b.bump.x, b.name.x); }
         } else if let Some(at) = tapped { self.capsule(ui, &painter.with_clip_rect(Rect::NOTHING), b, cap, 0.0, Some(at), Some(at)); }
 
         if running {
@@ -339,7 +339,8 @@ impl Frost {
         let live = o < 0.5;
         if alpha < 0.01 && tapped.is_none() { return; }
 
-        let Some(t) = self.current() else {
+        let Some(t) = self.current().filter(|_| !desktop) else {
+            if !self.tabs.is_empty() { if live && tapped.is_some_and(|q| self.address_place().contains(q)) { self.edit_address(); } return; }
             let g = draw::line(p, tr("Szukaj lub wpisz adres", "Search or type an address"), draw::text(15.0), a(pal.secondary, alpha), cap.width() - 80.0);
             draw::glyph(p, pos2(cap.left() + 29.0, y), icon::MAGNIFYING_GLASS, 20.0, a(pal.secondary, alpha));
             draw::put(p, g, pos2(cap.left() + 50.0, y), Align2::LEFT_CENTER);
@@ -351,8 +352,7 @@ impl Frost {
             if tapped.is_some() { self.edit_address(); }
             return;
         };
-        let (back, forward, loading, audio, muted, id) = (t.back, t.forward, t.loading, t.audio, t.muted, t.id);
-        let n = self.deck(t.private).len();
+        let (back, loading, audio, muted, id) = (t.back, t.loading, t.audio, t.muted, t.id);
 
         let slot = |x: f32| Rect::from_center_size(pos2(x, y), Vec2::splat(40.0));
         let (mut left, mut right) = (cap.left() + 8.0, cap.right() - 8.0);
@@ -360,20 +360,6 @@ impl Frost {
         let bk = slot(left + 22.0);
         button(p, bk, icon::CARET_LEFT, 21.0, lit(back), a(pal.hover, if hot(bk) && back { alpha } else { 0.0 }));
         left += 44.0;
-        let fw = slot(left + 18.0);
-        if desktop { button(p, fw, icon::CARET_RIGHT, 21.0, lit(forward), a(pal.hover, if hot(fw) && forward { alpha } else { 0.0 })); left += 40.0; }
-        let more = slot(right - 22.0);
-        let tabs = slot(right - 62.0);
-        if desktop {
-            button(p, more, icon::DOTS_THREE, 24.0, lit(true), a(pal.hover, if hot(more) { alpha } else { 0.0 }));
-            // the number of tabs in a small card
-            p.rect_filled(tabs, draw::radius(20.0), a(pal.hover, if hot(tabs) { alpha } else { 0.0 }));
-            let k = 1.0 + 0.25 * b.bump.x;
-            let card = Rect::from_center_size(tabs.center(), Vec2::splat(20.0 * k));
-            p.rect_stroke(card, draw::radius(6.0), Stroke::new(1.7, mix(lit(true), pal.ink, b.bump.x)), egui::StrokeKind::Middle);
-            p.text(card.center(), Align2::CENTER_CENTER, if n > 99 { "∞".into() } else { n.to_string() }, draw::bold(if n > 9 { 10.5 } else { 11.5 }), lit(true));
-            right -= 84.0;
-        }
         let rl = slot(right - 22.0);
         {
             let turn = std::f32::consts::TAU * { let x = b.spin.now(); if b.spin.at < 1.0 { 1.0 - (1.0 - x).powi(3) } else { 0.0 } };
@@ -436,11 +422,8 @@ impl Frost {
         if tapped.is_none() || !live { return; }
         self.cmds.push(Cmd::Tick(0.5));
         if hit(bk) { if back { self.cmds.push(Cmd::Back { id }); } }
-        else if desktop && hit(fw) { if forward { self.cmds.push(Cmd::Forward { id }); } }
-        else if desktop && hit(more) { self.crank.toggle(); }
-        else if desktop && hit(tabs) { self.toggle_overview(); }
         else if hit(rl) { if loading { self.cmds.push(Cmd::Stop { id }); if let Some(t) = self.tab_mut(id) { t.loading = false; } } else { b.spin.fire(); self.reload(false); } }
-        else if sound.is_some_and(hit) { if let Some(t) = self.tab_mut(id) { t.muted = !muted; } self.cmds.push(Cmd::Mute { id, on: !muted }); }
+        else if sound.is_some_and(hit) { self.flip_sound(id); }
         else { self.edit_address(); }
     }
 }

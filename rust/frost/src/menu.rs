@@ -3,7 +3,7 @@ use crate::{app::{Cmd, Form, Frost}, draw::{self, fill, icon}, i18n::tr, math::{
 use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo }
+pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys }
 
 pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, shine: Shot, like: Shot, hover: [f32; 12] }
 
@@ -45,10 +45,10 @@ impl Frost {
             let mut v = vec![
                 r(Act::Main, icon::CARET_LEFT, tr("Narzędzia strony", "Page tools"), ""),
                 r(Act::Zoom, icon::MAGNIFYING_GLASS_PLUS, tr("Powiększenie", "Zoom"), ""),
-                Row { on: t.is_some_and(|t| t.dark), ..r(Act::Dark, icon::MOON, tr("Ciemna strona", "Dark page"), "") },
+                Row { on: t.is_some_and(|t| t.dark), ..r(Act::Dark, icon::MOON, tr("Ciemna strona", "Dark page"), "Alt N") },
                 Row { on: t.is_some_and(|t| t.muted), ..r(Act::Mute, icon::SPEAKER_X, tr("Wycisz kartę", "Mute tab"), "Ctrl M") },
-                r(Act::Pip, icon::PICTURE_IN_PICTURE, tr("Obraz w obrazie", "Picture in picture"), ""),
-                r(Act::Copy, icon::LINK, tr("Kopiuj adres", "Copy address"), ""),
+                r(Act::Pip, icon::PICTURE_IN_PICTURE, tr("Obraz w obrazie", "Picture in picture"), "Alt P"),
+                r(Act::Copy, icon::LINK, tr("Kopiuj adres", "Copy address"), "Alt C"),
                 r(Act::Pdf, icon::FILE_PDF, tr("Zapisz jako PDF", "Save as PDF"), ""),
                 r(Act::Print, icon::PRINTER, tr("Drukuj", "Print"), "Ctrl P"),
             ];
@@ -68,6 +68,7 @@ impl Frost {
         }
         v.push(r(Act::History, icon::CLOCK_COUNTER_CLOCKWISE, tr("Historia", "History"), "Ctrl H"));
         v.push(r(Act::Downloads, icon::DOWNLOAD_SIMPLE, tr("Pobrane", "Downloads"), "Ctrl J"));
+        if self.form == Form::Desktop { v.push(r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1")); }
         v.push(r(Act::Settings, icon::GEAR_SIX, tr("Ustawienia", "Settings"), "Ctrl ,"));
         v.push(r(Act::Private, icon::DETECTIVE, tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"));
         v.push(r(Act::New, icon::PLUS, tr("Nowa karta", "New tab"), "Ctrl T"));
@@ -180,13 +181,14 @@ impl Frost {
             Act::Find => self.find_start(),
             Act::Tools | Act::Main => { self.crank.tools = act == Act::Tools; self.crank.s.x = 0.72; self.crank.s.v = 1.0; self.crank.s.go(1.0); }
             Act::Undo => self.undo_close(),
+            Act::Keys => self.panels.open_at(crate::panels::Which::Settings, 4),
             Act::Pdf => self.cmds.push(Cmd::SavePdf { id }),
             Act::Print => self.cmds.push(Cmd::Print { id }),
             Act::Pip => self.cmds.push(Cmd::Pip { id }),
             Act::Dev => self.cmds.push(Cmd::DevTools { id }),
             Act::Copy => if let Some(t) = self.tab(id) { let u = crate::urls::clean(&t.url); self.cmds.push(Cmd::CopyText(u)); self.popups.toast(icon::LINK, tr("Skopiowano adres", "Address copied")); },
             Act::Dark => if let Some(t) = self.tab_mut(id) { t.dark = !t.dark; let on = t.dark; self.cmds.push(Cmd::DarkPage { id, on }); },
-            Act::Mute => if let Some(t) = self.tab_mut(id) { t.muted = !t.muted; let on = t.muted; self.cmds.push(Cmd::Mute { id, on }); },
+            Act::Mute => self.flip_sound(id),
             Act::Zoom => {}
         }
     }

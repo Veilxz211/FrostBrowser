@@ -14,6 +14,7 @@ pub mod theme;
 pub mod urls;
 
 mod bar;
+mod dock;
 mod menu;
 mod overview;
 mod panels;

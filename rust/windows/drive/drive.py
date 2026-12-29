@@ -72,8 +72,9 @@ def page():
     time.sleep(3); p.moveTo(*f.at(600, 500)); p.moveTo(*f.at(610, 500))
     def down(n=-1, times=4):
         for _ in range(times): p.scroll(120 * n); time.sleep(.08)
-    f.film("hide", down); time.sleep(.6); f.shot("page-scrolled")
-    f.film("show", lambda: down(1, 3)); time.sleep(.6); f.shot("page-back")
+    down(); time.sleep(.6); f.shot("page-scrolled")
+    f.film("hide", lambda: p.hotkey("alt", "b")); time.sleep(.8); f.shot("page-no-bar")
+    f.film("show", lambda: p.hotkey("alt", "b")); time.sleep(.8); f.shot("page-back")
     down(1, 20); time.sleep(1)
     p.hotkey("ctrl", "l"); time.sleep(.8); f.shot("page-search"); type_("127.0.0.1:8765/two.html"); time.sleep(.4); f.shot("page-typed"); p.press("enter"); time.sleep(2); f.shot("page-two")
     p.hotkey("alt", "left"); time.sleep(1.5); f.shot("page-back-again")
@@ -94,19 +95,37 @@ def more():
     f.click(287, 350, wait=2.5); f.shot("more-new-tab")
     p.hotkey("ctrl", "tab"); time.sleep(1)
     f.click(428, 397, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
-    f.click(865, -46, wait=1); f.shot("more-menu")                    # the three dots
+    f.click(-96, -34, wait=1); f.shot("more-menu")                    # the three dots
     p.press("esc"); time.sleep(.6)
     # the bar drawn sideways to the other tab, slowly
-    x, y = f.at(560, -46); p.moveTo(x, y); p.mouseDown(); 
-    for i in range(12): p.moveTo(x - 25 * i, y); time.sleep(.03)
+    x, y = f.at(260, -34); p.moveTo(x, y); p.mouseDown(); 
+    for i in range(12): p.moveTo(x + 25 * i, y); time.sleep(.03)
     f.shot("more-turning"); 
-    for i in range(12, 20): p.moveTo(x - 25 * i, y); time.sleep(.03)
+    for i in range(12, 26): p.moveTo(x + 25 * i, y); time.sleep(.03)
     p.mouseUp(); time.sleep(1); f.shot("more-turned")
     f.film("cards", lambda: p.hotkey("ctrl", "shift", "a")); time.sleep(.6)
     f.film("other", lambda: f.click(300, 380, wait=0)); time.sleep(.8)
     p.hotkey("ctrl", "w"); time.sleep(.8); f.film("last", lambda: p.hotkey("ctrl", "w")); time.sleep(1); f.shot("more-empty")
     p.hotkey("ctrl", "shift", "a"); time.sleep(.8); f.shot("more-still-empty")
     f.close()
+
+def tabs():
+    f = Frost("tabs", HOME).size(1280, 820); time.sleep(8)
+    for i in range(4):
+        p.hotkey("ctrl", "t"); time.sleep(.7); type_(f"127.0.0.1:8765/{'two' if i % 2 == 0 else 'index'}.html?{i}"); p.press("enter"); time.sleep(2.2)
+    f.shot("tabs-five")
+    f.film("tab", lambda: f.click(470, -34, wait=0)); time.sleep(1); f.shot("tabs-first")
+    p.moveTo(*f.at(720, -34), duration=.2); time.sleep(1.2); f.shot("tabs-hover")
+    p.moveTo(*f.at(30, -34), duration=.2); time.sleep(1.2); f.shot("tabs-tip")
+    x, y = f.at(470, -34); p.moveTo(x, y); p.mouseDown()
+    for i in range(24): p.moveTo(x + 12 * i, y); time.sleep(.03)
+    f.shot("tabs-carry"); p.mouseUp(); time.sleep(.8); f.shot("tabs-carried")
+    f.film("tab-close", lambda: p.click(*f.at(560, -34), button="middle")); time.sleep(1); f.shot("tabs-four")
+    p.click(*f.at(560, -34), button="right"); time.sleep(.8); f.shot("tabs-menu"); p.press("esc"); time.sleep(.5)
+    p.hotkey("alt", "k"); time.sleep(2); f.shot("tabs-twice")
+    p.press("f1"); time.sleep(1); f.shot("tabs-keys"); p.press("esc"); time.sleep(.6)
+    p.hotkey("ctrl", "shift", "w"); time.sleep(3)
+    print("ctrl+shift+w:", f.proc.poll(), flush=True); assert f.proc.poll() == 0
 
 def dark():
     subprocess.run(["reg", "add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", "AppsUseLightTheme", "/t", "REG_DWORD", "/d", "0", "/f"], stdout=subprocess.DEVNULL)
@@ -142,7 +161,7 @@ def install():
     assert not os.path.exists(home) and not any(map(os.path.exists, links)) and listed().returncode
 
 failed = 0
-for s in [start, page, more, big, web, ads, install, dark]:
+for s in [start, page, more, tabs, big, web, ads, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:

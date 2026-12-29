@@ -2,7 +2,7 @@
 use crate::{app::{Cmd, Form, Frost, MenuItem, TabId}, draw::{self, icon}, i18n::tr, math::{Spring, lerp, ramp}, store::Download, theme::a};
 use egui::{Align2, Color32, Id, Key, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 
-struct Menu { token: u64, at: Pos2, items: Vec<MenuItem>, s: Spring, sub: Option<usize>, done: bool }
+struct Menu { token: u64, at: Pos2, items: Vec<MenuItem>, s: Spring, sub: Option<usize>, done: bool, up: bool }
 enum What { Permit { origin: String, kind: String, private: bool }, Login { host: String, name: String, password: String } }
 struct Ask { tab: TabId, token: u64, what: What, s: Spring, fresh: bool }
 enum Then { Nothing, Popup(u64), Files, }
@@ -22,11 +22,14 @@ pub(crate) struct Popups {
 impl Popups {
     pub fn new() -> Self { Popups { menu: None, asks: vec![], toast: None, find_open: false, find_fresh: false, find_text: String::new(), found: None, find: Spring::new(0.0, 0.8, 340.0) } }
     pub fn menu(&mut self, token: u64, at: Pos2, items: Vec<MenuItem>, cmds: &mut Vec<Cmd>) {
-        if let Some(m) = self.menu.take().filter(|m| !m.done) { cmds.push(Cmd::MenuDismiss { token: m.token }); }
+        if let Some(m) = self.menu.take().filter(|m| !m.done) { dismiss(m.token, cmds); }
         let mut s = Spring::new(0.0, 0.8, 520.0);
         s.go(1.0);
-        self.menu = Some(Menu { token, at, items, s, sub: None, done: false });
+        self.menu = Some(Menu { token, at, items, s, sub: None, done: false, up: false });
     }
+    /// Stands on `at` instead of hanging from it.
+    pub fn menu_up(&mut self, token: u64, at: Pos2, items: Vec<MenuItem>, cmds: &mut Vec<Cmd>) { self.menu(token, at, items, cmds); if let Some(m) = &mut self.menu { m.up = true; } }
+    pub fn menu_open(&self) -> bool { self.menu.as_ref().is_some_and(|m| !m.done) }
     pub fn toast(&mut self, icon: &'static str, text: &str) { self.say(icon, text, "", Then::Nothing, 2.4); }
     fn say(&mut self, icon: &'static str, text: &str, button: &str, then: Then, secs: f64) {
         let mut s = Spring::new(self.toast.as_ref().map_or(0.0, |t| t.s.x.min(0.6)), 0.68, 360.0);
@@ -44,14 +47,16 @@ impl Popups {
     /// Nobody is left to hear the answers.
     pub fn forget_tab(&mut self, id: TabId, cmds: &mut Vec<Cmd>) {
         self.asks.retain(|q| { if q.tab == id { cmds.push(refuse(q)); } q.tab != id });
-        if let Some(m) = self.menu.take().filter(|m| !m.done) { cmds.push(Cmd::MenuDismiss { token: m.token }); }
+        if let Some(m) = self.menu.take().filter(|m| !m.done) { dismiss(m.token, cmds); }
     }
     pub fn step_back(&mut self, cmds: &mut Vec<Cmd>) -> bool {
-        if let Some(m) = self.menu.as_mut().filter(|m| !m.done) { m.done = true; m.s.go(0.0); cmds.push(Cmd::MenuDismiss { token: m.token }); return true; }
+        if let Some(m) = self.menu.as_mut().filter(|m| !m.done) { m.done = true; m.s.go(0.0); dismiss(m.token, cmds); return true; }
         if !self.asks.is_empty() { cmds.push(refuse(&self.asks.remove(0))); return true; }
         false
     }
 }
+/// The menu of a tab is Frost's own; the platform knows nothing of it.
+fn dismiss(token: u64, cmds: &mut Vec<Cmd>) { if token != crate::dock::OWN { cmds.push(Cmd::MenuDismiss { token }); } }
 fn refuse(q: &Ask) -> Cmd { match q.what { What::Permit { .. } => Cmd::Permit { token: q.token, allow: false }, What::Login { .. } => Cmd::LoginCancel { token: q.token } } }
 
 impl Frost {
@@ -80,10 +85,10 @@ impl Frost {
         }
         let mut draw_list = |ui: &Ui, items: &[MenuItem], near: Pos2, side: Option<Rect>, o: f32, sub: Option<usize>, tag: u32| -> (Rect, Option<(usize, Rect)>) {
             let tall: f32 = items.iter().map(|i| if i.line { 9.0 } else { ROW }).sum::<f32>() + 12.0;
-            let wide = items.iter().map(|i| draw::line(&painter, &i.label, draw::text(14.0), Color32::WHITE, 320.0).size().x).fold(150.0, f32::max) + 58.0;
+            let wide = items.iter().map(|i| draw::line(&painter, &i.label, draw::text(14.0), Color32::WHITE, 320.0).size().x).fold(150.0, f32::max) + 62.0;
             let s = self.screen.shrink(8.0);
             let x = match side { Some(r) if r.right() + wide > s.right() => r.left() - wide + 4.0, Some(r) => r.right() - 4.0, None => if near.x + wide > s.right() { near.x - wide } else { near.x } };
-            let y = near.y.min(s.bottom() - tall).max(s.top());
+            let y = if m.up { near.y - tall } else { near.y.min(s.bottom() - tall) }.max(s.top());
             let full = Rect::from_min_size(pos2(x.max(s.left()), y), vec2(wide, tall));
             // it opens out of the place that was pressed
             let from = near.clamp(full.min, full.max);
@@ -114,15 +119,15 @@ impl Frost {
         if let Some(i) = m.sub {
             let lines: f32 = m.items[..i].iter().map(|x| if x.line { 9.0 } else { ROW }).sum();
             let tall: f32 = m.items.iter().map(|x| if x.line { 9.0 } else { ROW }).sum::<f32>() + 12.0;
-            let wide = m.items.iter().map(|x| draw::line(ui.painter(), &x.label, draw::text(14.0), Color32::WHITE, 320.0).size().x).fold(150.0, f32::max) + 58.0;
+            let wide = m.items.iter().map(|x| draw::line(ui.painter(), &x.label, draw::text(14.0), Color32::WHITE, 320.0).size().x).fold(150.0, f32::max) + 62.0;
             let s = self.screen.shrink(8.0);
             let left = if m.at.x + wide > s.right() { m.at.x - wide } else { m.at.x }.max(s.left());
             let top = m.at.y.min(s.bottom() - tall).max(s.top());
             let side = Rect::from_min_size(pos2(left, top + lines), vec2(wide, ROW));
             draw_list(ui, &m.items[i].items, side.left_top(), Some(side), o, None, 1);
         }
-        if let Some(item) = picked { self.cmds.push(Cmd::MenuPick { token: m.token, item }); m.done = true; m.s.go(0.0); }
-        else if out && !m.done { self.cmds.push(Cmd::MenuDismiss { token: m.token }); m.done = true; m.s.go(0.0); }
+        if let Some(item) = picked { if m.token == crate::dock::OWN { self.tab_picked(item); } else { self.cmds.push(Cmd::MenuPick { token: m.token, item }); } m.done = true; m.s.go(0.0); }
+        else if out && !m.done { dismiss(m.token, &mut self.cmds); m.done = true; m.s.go(0.0); }
         self.popups.menu = Some(m);
     }
 

@@ -1,5 +1,5 @@
 //! The state of the browser, what the platform tells it and what it wants from the platform.
-use crate::{bar::Bar, draw, i18n::{self, tr}, math::{Spring, lerp_rect, ramp}, menu::Crank, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Clear, Download, DownloadState, Language, Link, Session, Store}, theme::{Palette, ThemeMode, mix}, urls};
+use crate::{bar::Bar, dock::Dock, draw, i18n::{self, tr}, math::{Spring, lerp_rect, ramp}, menu::{Act, Crank}, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Clear, Download, DownloadState, Language, Link, Session, Store}, theme::{Palette, ThemeMode, mix}, urls};
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, TextureHandle, Ui, pos2, vec2};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
@@ -200,6 +200,7 @@ pub struct Frost {
     pub can_clear: bool,
     pub maximized: bool,
     pub(crate) bar: Bar,
+    pub(crate) dock: Dock,
     pub(crate) crank: Crank,
     pub(crate) over: Overview,
     pub(crate) search: Search,
@@ -219,7 +220,7 @@ impl Frost {
             icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent),
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
             time: 0.0, dt: 0.0, moving: false, hits: vec![], frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
-            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
+            fullscreen: false, strip: [-1.0; 3], insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
             panels: Panels::new(), popups: Popups::new(), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
         f.speak();
@@ -375,7 +376,7 @@ impl Frost {
         self.popups.toast(if on { draw::icon::HEART } else { draw::icon::HEART_BREAK }, tr(if on { "Dodano do ulubionych" } else { "Usunięto z ulubionych" }, if on { "Added to favourites" } else { "Removed from favourites" }));
     }
 
-    fn remember(&mut self) {
+    pub(crate) fn remember(&mut self) {
         let mut tabs = vec![];
         let mut selected = 0;
         for t in self.tabs.iter().filter(|t| !t.private && t.url.starts_with("http")) {
@@ -431,7 +432,7 @@ impl Frost {
             Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; t.error = None; t.snap_due = Some(time + 0.9); },
             Event::Scrolled { id, by, y } => {
                 if let Some(t) = self.tab_mut(id) { t.snap_due = Some(time + 0.8); }
-                if self.selected == Some(id) && self.store.prefs.hide_on_scroll { self.bar.scrolled(by, y); }
+                if self.selected == Some(id) && if self.form == Form::Desktop { self.store.prefs.float_bar } else { self.store.prefs.hide_on_scroll } { self.bar.scrolled(by, y); }
             }
             Event::TopColor { id, rgb } => if let Some(t) = self.tab_mut(id) { t.top = Some(Color32::from_rgb(rgb[0], rgb[1], rgb[2])); },
             Event::Icon { id, url, w, h, rgba } => {
@@ -524,8 +525,12 @@ impl Frost {
             Key::T if ctrl && m.shift => self.undo_close(),
             Key::T if ctrl => self.search.open(true, false, ""),
             Key::N if ctrl && m.shift => self.search.open(true, true, ""),
+            Key::N if ctrl => self.search.open(true, false, ""),
+            Key::W if ctrl && m.shift => self.cmds.push(Cmd::CloseWindow),
             Key::W | Key::F4 if ctrl => if let Some(id) = self.selected { self.close(id) },
             Key::Tab if ctrl => if let Some(id) = self.neighbour(if m.shift { -1 } else { 1 }, true) { self.turn_to(id) },
+            Key::PageDown if ctrl && m.shift => self.nudge_tab(1),
+            Key::PageUp if ctrl && m.shift => self.nudge_tab(-1),
             Key::PageDown if ctrl => if let Some(id) = self.neighbour(1, true) { self.turn_to(id) },
             Key::PageUp if ctrl => if let Some(id) = self.neighbour(-1, true) { self.turn_to(id) },
             Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 if ctrl && !m.alt => {
@@ -536,6 +541,15 @@ impl Frost {
             Key::L if ctrl => self.edit_address(),
             Key::D if m.alt => self.edit_address(),
             Key::F6 => self.edit_address(),
+            // with Alt, so that pages keep Ctrl+B, Ctrl+K and the like for themselves
+            Key::K if m.alt && !ctrl => if let Some(id) = self.selected { self.duplicate(id) },
+            Key::B if m.alt && !ctrl => if self.selected.is_some() && !self.over.is_open() { self.crank.shut(); self.bar.toggle(); },
+            Key::C if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Copy) },
+            Key::N if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Dark) },
+            Key::P if m.alt && !ctrl => self.on_current(|id| Cmd::Pip { id }),
+            Key::F if m.alt && !ctrl => { self.search.shut(); self.panels.shut(); self.crank.toggle(); }
+            Key::O if ctrl && m.shift => self.panels.open(crate::panels::Which::Favorites),
+            Key::F1 => self.act(Act::Keys),
             Key::D if ctrl => self.toggle_favorite(),
             Key::F if ctrl => self.find_start(),
             Key::F3 => self.find_step(if m.shift { -1 } else { 1 }),
@@ -555,7 +569,7 @@ impl Frost {
             Key::F11 => { self.fullscreen = !self.fullscreen; self.cmds.push(Cmd::Fullscreen(self.fullscreen)); }
             Key::F12 => self.on_current(|id| Cmd::DevTools { id }),
             Key::I if ctrl && m.shift => self.on_current(|id| Cmd::DevTools { id }),
-            Key::M if ctrl => if let Some(id) = self.selected { let on = !self.tab(id).is_some_and(|t| t.muted); if let Some(t) = self.tab_mut(id) { t.muted = on; } self.cmds.push(Cmd::Mute { id, on }); },
+            Key::M if ctrl => if let Some(id) = self.selected { self.flip_sound(id) },
             _ => return false,
         }
         true
@@ -632,7 +646,11 @@ impl Frost {
         if self.veil() < 1.0 { self.p.secondary = crate::theme::mix(self.p.secondary, self.p.content, 0.4); }
         self.style(&ctx);
         let top = if self.fullscreen { 0.0 } else if self.form == Form::Desktop { STRIP } else { self.insets.0 };
-        self.area = Rect::from_min_max(self.screen.min + vec2(0.0, top), self.screen.max - vec2(0.0, if self.page_keys { self.insets.1 } else { 0.0 }));
+        self.dock_step();
+        // the page ends where the bar begins, unless the bar has been put away
+        let dock = self.docked() && !self.fullscreen && !self.bar.is_folded() && (self.selected.is_some() || !self.leaving.is_empty());
+        let foot = if dock { self.dock_height() } else if self.page_keys { self.insets.1 } else { 0.0 };
+        self.area = Rect::from_min_max(self.screen.min + vec2(0.0, top), self.screen.max - vec2(0.0, foot));
 
         if self.tabs.is_empty() && self.over.is_open() { self.over.shut(); }
         let mut o = self.over.s;
@@ -644,6 +662,12 @@ impl Frost {
         self.overview(ui);
         self.errors(ui, &pages);
         if !self.fullscreen { self.strip(ui); }
+        if dock {
+            let r = Rect::from_min_max(pos2(self.screen.left(), self.area.bottom()), self.screen.max);
+            let k = (1.0 - self.over.amount()) * self.dock.wide.x.clamp(0.0, 1.0);
+            ui.painter().rect_filled(r, 0.0, crate::theme::a(self.p.base, k * if self.veil() < 1.0 { 0.35 } else { 1.0 }));
+            ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0, crate::theme::a(self.p.outline, k)));
+        }
         if !self.fullscreen && !self.page_keys { self.bar(ui); }
         self.find_bar(ui);
         self.search_panel(ui);

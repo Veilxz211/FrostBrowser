@@ -522,6 +522,8 @@ impl App {
                 self.events.push(egui::Event::Key { key, physical_key: None, pressed: down, repeat: lp.0 >> 30 & 1 != 0, modifiers: m });
                 None
             }
+            // Alt with a letter is a shortcut here; without this Windows looks for a menu and beeps
+            WM_SYSCHAR if wp.0 != 0x20 => DONE,
             WM_CHAR => {
                 let u = wp.0 as u16;
                 if (0xD800..0xDC00).contains(&u) { self.high = u; return DONE; }
