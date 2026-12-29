@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -196,7 +197,7 @@ fun BottomBar(
 
     val tAnim = animateFloatAsState(
         targetValue = if (collapsed) 1f else 0f,
-        animationSpec = if (p.reduceMotion) spring(1f, 10_000f) else spring(dampingRatio = 0.92f, stiffness = 105f),
+        animationSpec = if (p.reduceMotion) spring(1f, 10_000f) else spring(dampingRatio = 0.92f, stiffness = 84f),
         label = "collapse",
     )
     // the finger pushing the capsule into the bubble (0..1), before the screen takes over
@@ -243,7 +244,7 @@ fun BottomBar(
             snapshotFlow { t() }.first { it > 0.84f }
             // the bubble swallows it with a jiggle; more of a show when a finger did it
             wobble(bubbleJelly, if (finger) 11f else 7f)
-            flash(if (finger) 7 else 0)
+            flash(if (finger) 7 else 3)
             if (finger) haptics.softTick()
         } else {
             wobble(bubbleJelly, -7f)
@@ -280,7 +281,7 @@ fun BottomBar(
         }
     }
     // how far the words and buttons on it are gone, before it starts to run
-    fun shrink() = ramp(t(), 0f, 0.2f)
+    fun shrink() = ramp(t(), 0f, 0.15f)
     fun pull() = pullShrink().coerceIn(0f, 1f)
     // the side controls fade away when collapsed or while the bar is being pulled
     fun sides() = (1f - ramp(shrink(), 0f, 0.45f)) * (1f - ramp(pull(), 0f, 0.5f))
@@ -339,7 +340,7 @@ fun BottomBar(
             layout(w, h) { placed.place(capX().roundToInt(), 0) }
         }
         // the capsule itself only turns into liquid and back; all the running is done by the stream
-        fun solid() = 1f - ramp(t(), 0.03f, 0.2f)
+        fun solid() = 1f - ramp(t(), 0.02f, 0.14f)
 
         // left end of the capsule (the back arrow and around it): dragging from there to the right
         // tucks the capsule into the "+" bubble instead of swiping tabs
@@ -387,7 +388,7 @@ fun BottomBar(
                     drawDrops(stream.c, stream.r, splash.value, splashDrops, inkA)
                     // a lip rises towards the menu that is being drawn out
                     val up = plusReveal().coerceIn(0f, 1f)
-                    if (up > 0.01f) drawCircle(inkA, stream.r * 0.62f, stream.c - Offset(0f, stream.r * (0.35f + 0.62f * sin(PI.toFloat() * up))))
+                    if (up > 0.01f) drawCircle(inkA, stream.r * 0.62f, stream.c - Offset(0f, stream.r * (0.35f + 0.85f * sin(PI.toFloat() * up))))
                     drawCircle(inkA, stream.r * 0.96f, stream.c)
                 }
             }
@@ -406,6 +407,8 @@ fun BottomBar(
             morph
                 .graphicsLayer {
                     translationY = lift(); alpha = solid()
+                    // fades with its shadow: a layer of its own would cut that off at the edges
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     // stretches sideways and flattens as it pops out, then settles
                     val j = capJelly.value
                     scaleX = 1f + 0.05f * j; scaleY = 1f - 0.08f * j
@@ -415,8 +418,9 @@ fun BottomBar(
                 .glass(haze, CircleShape, p, blur = 30)
                 .then(if (private) Modifier.background(PrivateTint) else Modifier)
                 .drawWithContent {
+                    // under the words, so they stay easy to read
+                    drawSheen(sheen.value, sheenRight, inkA, if (p.dark) 0.26f else 0.6f)
                     drawContent()
-                    drawSheen(sheen.value, sheenRight, inkA, if (p.dark) 0.34f else 0.6f)
                 }
                 .pointerInput(collapsed) {
                     if (collapsed) return@pointerInput

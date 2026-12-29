@@ -159,7 +159,7 @@ fun DrawScope.drawSheen(s: Float, toRight: Boolean, tint: Color, strength: Float
     val x = -half + run * (if (toRight) s else 1f - s)
     val a = strength * sin(PI.toFloat() * s)
     drawRect(Brush.linearGradient(
-        0f to Color.Transparent, 0.35f to tint.copy(alpha = a * 0.55f), 0.5f to Color.White.copy(alpha = a), 0.65f to tint.copy(alpha = a * 0.55f), 1f to Color.Transparent,
+        0f to Color.Transparent, 0.28f to tint.copy(alpha = a * 0.5f), 0.5f to lerp(tint, Color.White, 0.6f).copy(alpha = a), 0.72f to tint.copy(alpha = a * 0.5f), 1f to Color.Transparent,
         start = Offset(x - half, 0f), end = Offset(x + half, size.height * 0.6f),
     ))
 }

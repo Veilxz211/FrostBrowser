@@ -128,8 +128,8 @@ fun PlusMenu(items: List<PlusMenuItem>, reveal: () -> Float, modifier: Modifier 
             .floating(shape, p, elevation = 14.dp)
             .panel(shape, p)
             .drawWithContent {
+                drawSheen(shine.value, true, p.accent2, if (p.dark) 0.14f else 0.4f)
                 drawContent()
-                drawSheen(shine.value, true, p.accent2, if (p.dark) 0.16f else 0.4f)
                 // the edge glows while the menu is on the move, brightest at its top
                 val o = open()
                 val glow = (sin(PI.toFloat() * o.coerceIn(0.04f, 1f)) * 0.95f).coerceIn(0f, 1f)
