@@ -1,0 +1,223 @@
+//! Small painting helpers: words, icons, shadows, gradients and light.
+use crate::theme::{a, mix};
+use egui::{epaint::{Mesh, RectShape, Shadow, Vertex, WHITE_UV}, Align2, Color32, CornerRadius, FontFamily, FontId, Galley, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
+use std::{f32::consts::TAU, sync::Arc};
+
+pub use egui_phosphor::{fill, regular as icon};
+
+/// Loads the fonts; `extra` are the system's own, for scripts Inter does not have.
+pub fn fonts(extra: Vec<Vec<u8>>) -> egui::FontDefinitions {
+    use egui::FontData;
+    let mut f = egui::FontDefinitions::empty();
+    let mut add = |name: &str, data: FontData| { f.font_data.insert(name.into(), Arc::new(data)); };
+    add("text", FontData::from_static(include_bytes!("../assets/Inter-450.ttf")));
+    add("semi", FontData::from_static(include_bytes!("../assets/Inter-600.ttf")));
+    add("bold", FontData::from_static(include_bytes!("../assets/Inter-720.ttf")));
+    add("icons", egui_phosphor::Variant::Regular.font_data());
+    add("filled", egui_phosphor::Variant::Fill.font_data());
+    let mut rest = vec!["icons".to_owned()];
+    for (i, data) in extra.into_iter().enumerate() {
+        let name = format!("system{i}");
+        add(&name, FontData::from_owned(data));
+        rest.push(name);
+    }
+    for (family, first) in [
+        (FontFamily::Proportional, "text"), (FontFamily::Monospace, "text"),
+        (FontFamily::Name("semi".into()), "semi"), (FontFamily::Name("bold".into()), "bold"), (FontFamily::Name("filled".into()), "filled"),
+    ] {
+        let mut v = vec![first.to_owned()];
+        v.extend(rest.iter().cloned());
+        f.families.insert(family, v);
+    }
+    f
+}
+
+pub fn text(size: f32) -> FontId { FontId::proportional(size) }
+pub fn semi(size: f32) -> FontId { FontId::new(size, FontFamily::Name("semi".into())) }
+pub fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("bold".into())) }
+pub fn filled(size: f32) -> FontId { FontId::new(size, FontFamily::Name("filled".into())) }
+
+/// One line, cut with "…" when it does not fit.
+pub fn line(p: &Painter, s: &str, font: FontId, color: Color32, max: f32) -> Arc<Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(s.replace(['\n', '\r'], " "), font, color);
+    job.wrap = egui::text::TextWrapping { max_width: max.max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    p.layout_job(job)
+}
+pub fn put(p: &Painter, g: Arc<Galley>, at: Pos2, anchor: Align2) -> Rect {
+    let r = anchor.anchor_size(at, g.size());
+    p.galley(r.min, g, Color32::PLACEHOLDER);
+    r
+}
+pub fn label(p: &Painter, at: Pos2, anchor: Align2, s: &str, font: FontId, color: Color32, max: f32) -> Rect {
+    put(p, line(p, s, font, color, max), at, anchor)
+}
+pub fn glyph(p: &Painter, c: Pos2, s: &str, size: f32, color: Color32) { p.text(c, Align2::CENTER_CENTER, s, text(size), color); }
+pub fn glyph_filled(p: &Painter, c: Pos2, s: &str, size: f32, color: Color32) { p.text(c, Align2::CENTER_CENTER, s, filled(size), color); }
+
+pub fn radius(r: f32) -> CornerRadius { CornerRadius::same(r.clamp(0.0, 255.0) as u8) }
+
+pub fn shadow(p: &Painter, r: Rect, rad: f32, size: f32, alpha: f32) {
+    if alpha <= 0.004 { return; }
+    let s = Shadow { offset: [0, (size * 0.32) as i8], blur: size as u8, spread: 0, color: Color32::from_black_alpha((255.0 * alpha) as u8) };
+    p.add(s.as_shape(r, radius(rad)));
+}
+
+/// A soft-cornered surface with a thin even edge.
+pub fn panel(p: &Painter, r: Rect, rad: f32, fill: Color32, edge: Color32) {
+    p.add(RectShape::new(r, radius(rad), fill, Stroke::new(1.0, edge), StrokeKind::Inside));
+}
+
+fn vert(pos: Pos2, color: Color32) -> Vertex { Vertex { pos, uv: WHITE_UV, color } }
+
+/// The outline of a rounded rectangle, clockwise.
+fn outline(r: Rect, rad: f32) -> Vec<Pos2> {
+    let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let n = (rad * 0.7).clamp(3.0, 20.0) as usize;
+    let mut v = Vec::with_capacity(4 * (n + 1));
+    for (c, from) in [
+        (pos2(r.right() - rad, r.top() + rad), -0.25), (pos2(r.right() - rad, r.bottom() - rad), 0.0),
+        (pos2(r.left() + rad, r.bottom() - rad), 0.25), (pos2(r.left() + rad, r.top() + rad), 0.5),
+    ] {
+        for i in 0..=n { v.push(c + Vec2::angled(TAU * (from + 0.25 * i as f32 / n as f32)) * rad); }
+    }
+    v
+}
+
+/// A round-cornered shape with a gradient from `c1` (top left) to `c2` (bottom right).
+pub fn gradient(p: &Painter, r: Rect, rad: f32, c1: Color32, c2: Color32) {
+    shaded(p, r, rad, |q| mix(c1, c2, ((q.x - r.left()) / r.width() + (q.y - r.top()) / r.height()) / 2.0));
+}
+
+/// A round-cornered shape whose colour depends on the place, with a soft edge one pixel wide.
+pub fn shaded(p: &Painter, r: Rect, rad: f32, color: impl Fn(Pos2) -> Color32) {
+    let px = 1.0 / p.pixels_per_point();
+    let inner = outline(r.shrink(px / 2.0), rad - px / 2.0);
+    let outer = outline(r.expand(px / 2.0), rad + px / 2.0);
+    let n = inner.len().min(outer.len()) as u32;
+    let mut m = Mesh::default();
+    m.vertices.push(vert(r.center(), color(r.center())));
+    for i in 0..n as usize {
+        let c = color(inner[i]);
+        m.vertices.push(vert(inner[i], c));
+        m.vertices.push(vert(outer[i], Color32::TRANSPARENT));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (a0, b0, a1, b1) = (1 + 2 * i, 2 + 2 * i, 1 + 2 * j, 2 + 2 * j);
+        m.add_triangle(0, a0, a1);
+        m.add_triangle(a0, b0, b1);
+        m.add_triangle(a0, b1, a1);
+    }
+    p.add(Shape::mesh(m));
+}
+
+/// A picture filling `r` (cut, never squeezed), with round corners.
+pub fn picture(p: &Painter, tex: &egui::TextureHandle, r: Rect, rad: f32, alpha: f32, from_top: bool) {
+    let s = tex.resolution_vec2();
+    let k = (r.width() / s.x).max(r.height() / s.y);
+    let (w, h) = (r.width() / k / s.x, r.height() / k / s.y);
+    let y = if from_top { 0.0 } else { (1.0 - h) / 2.0 };
+    let uv = Rect::from_min_size(pos2((1.0 - w) / 2.0, y), vec2(w, h));
+    p.add(RectShape::filled(r, radius(rad), a(Color32::WHITE, alpha)).with_texture(tex.id(), uv));
+}
+
+/// Soft light around a round thing.
+pub fn halo(p: &Painter, c: Pos2, inner: f32, reach: f32, color: Color32, alpha: f32) {
+    if alpha <= 0.005 { return; }
+    let rings = [(0.0, 1.0), (inner * 0.85, 1.0), (inner + reach * 0.2, 0.55), (inner + reach * 0.5, 0.2), (inner + reach, 0.0)];
+    const N: u32 = 40;
+    let mut m = Mesh::default();
+    for (r, k) in rings {
+        let col = a(color, alpha * k);
+        for i in 0..N { m.vertices.push(vert(c + Vec2::angled(TAU * i as f32 / N as f32) * r, col)); }
+    }
+    for k in 0..rings.len() as u32 - 1 {
+        for i in 0..N {
+            let j = (i + 1) % N;
+            m.add_triangle(k * N + i, (k + 1) * N + i, (k + 1) * N + j);
+            m.add_triangle(k * N + i, (k + 1) * N + j, k * N + j);
+        }
+    }
+    p.add(Shape::mesh(m));
+}
+
+/// A band of light crossing a surface; `s` from 0 to 1.
+pub fn sheen(p: &Painter, r: Rect, rad: f32, s: f32, to_right: bool, tint: Color32, strength: f32) {
+    if s <= 0.001 || s >= 0.999 { return; }
+    let half = (r.width() * 0.28).max(40.0);
+    let run = r.width() + 2.0 * half;
+    let x = r.left() - half + run * if to_right { s } else { 1.0 - s };
+    let top = strength * (std::f32::consts::PI * s).sin();
+    let core = mix(tint, Color32::WHITE, 0.6);
+    // a strip mesh keeps the band soft; the round ends are kept free of it
+    let mut m = Mesh::default();
+    const N: u32 = 24;
+    for i in 0..=N {
+        let px = lerp_x(x - half, x + half, i as f32 / N as f32).clamp(r.left(), r.right());
+        let k = (1.0 - ((px - x) / half).abs()).clamp(0.0, 1.0);
+        let col = a(mix(tint, core, k), top * k * k);
+        let edge = (px - r.left()).min(r.right() - px);
+        let dy = if edge < rad { rad - (rad * rad - (rad - edge) * (rad - edge)).max(0.0).sqrt() } else { 0.0 };
+        m.vertices.push(vert(pos2(px, r.top() + dy), col));
+        m.vertices.push(vert(pos2(px, r.bottom() - dy), col));
+    }
+    for i in 0..N {
+        m.add_triangle(2 * i, 2 * i + 1, 2 * i + 3);
+        m.add_triangle(2 * i, 2 * i + 3, 2 * i + 2);
+    }
+    p.add(Shape::mesh(m));
+}
+fn lerp_x(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// Slowly moving colours for the start screen.
+pub fn aurora(p: &Painter, r: Rect, colors: &[Color32], time: f64, strength: f32) {
+    let p = p.with_clip_rect(r);
+    let t = (time * 0.05 * std::f64::consts::TAU % (std::f64::consts::TAU * 100.0)) as f32;
+    let (w, h) = (r.width(), r.height());
+    let big = w.max(h);
+    for (i, c) in colors.iter().enumerate() {
+        let (k, phase) = (i as f32, i as f32 * 1.7);
+        let at = r.min + vec2(w * (0.5 + 0.42 * (t * (0.4 + k * 0.09) + phase).cos()), h * (0.55 + 0.45 * (t * (0.5 - k * 0.06) + phase * 1.3).sin()));
+        blob(&p, at, big * (0.42 + 0.08 * (t * 0.6 + k).sin()), *c, strength);
+    }
+}
+
+/// A round cloud of colour that fades evenly to nothing.
+pub fn blob(p: &Painter, c: Pos2, r: f32, color: Color32, alpha: f32) {
+    const N: u32 = 48;
+    const K: u32 = 12;
+    let mut m = Mesh::default();
+    for k in 0..=K {
+        let d = k as f32 / K as f32;
+        let f = (1.0 - d * d).powi(2);
+        let col = a(color, alpha * f);
+        for i in 0..N { m.vertices.push(vert(c + Vec2::angled(TAU * i as f32 / N as f32) * r * d, col)); }
+    }
+    for k in 0..K {
+        for i in 0..N {
+            let j = (i + 1) % N;
+            m.add_triangle(k * N + i, (k + 1) * N + i, (k + 1) * N + j);
+            m.add_triangle(k * N + i, (k + 1) * N + j, k * N + j);
+        }
+    }
+    p.add(Shape::mesh(m));
+}
+
+/// Three dots chasing each other while something loads.
+pub fn spinner(p: &Painter, c: Pos2, r: f32, time: f64, color: Color32) {
+    for i in 0..3 {
+        let at = (time * 5.2) as f32 - i as f32 * 0.55;
+        p.circle_filled(c + Vec2::angled(at) * r, r * (0.34 - 0.07 * i as f32), a(color, 1.0 - 0.28 * i as f32));
+    }
+}
+
+/// The site's icon, or its first letter on a colour of its own.
+pub fn favicon(p: &Painter, r: Rect, tex: Option<&egui::TextureHandle>, host: &str, alpha: f32) {
+    let rad = r.width() * 0.24;
+    if let Some(t) = tex { picture(p, t, r, rad, alpha, false); return; }
+    let h = host.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let base = Color32::from(egui::ecolor::Hsva::new((h % 360) as f32 / 360.0, 0.55, 0.78, 1.0));
+    gradient(p, r, rad, a(mix(base, Color32::WHITE, 0.18), alpha), a(mix(base, Color32::BLACK, 0.12), alpha));
+    let l = host.chars().next().unwrap_or('•').to_uppercase().to_string();
+    p.text(r.center(), Align2::CENTER_CENTER, l, bold(r.width() * 0.56), a(Color32::WHITE, alpha));
+}

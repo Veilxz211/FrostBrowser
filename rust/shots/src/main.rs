@@ -1,0 +1,353 @@
+//! Draws the interface without a screen or a GPU: `shots <folder> [scene...]`.
+//! Pages are stand-ins; the blur under the bar is a plain box blur.
+use frost::{Cmd, Config, Event, Form, Frame, Frost, egui, store::Link};
+use egui::{Color32, Context, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, epaint::{ImageData, Primitive}, pos2, vec2};
+use std::{collections::HashMap, path::PathBuf};
+
+struct Tex { w: usize, h: usize, px: Vec<Color32> }
+impl Tex {
+    fn at(&self, u: f32, v: f32) -> [f32; 4] {
+        let (x, y) = ((u * self.w as f32 - 0.5).clamp(0.0, (self.w - 1) as f32), (v * self.h as f32 - 0.5).clamp(0.0, (self.h - 1) as f32));
+        let (x0, y0) = (x as usize, y as usize);
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (fx, fy) = (x.fract(), y.fract());
+        let g = |x: usize, y: usize| self.px[y * self.w + x].to_array().map(|c| c as f32);
+        let (a, b, c, d) = (g(x0, y0), g(x1, y0), g(x0, y1), g(x1, y1));
+        std::array::from_fn(|i| (a[i] * (1.0 - fx) + b[i] * fx) * (1.0 - fy) + (c[i] * (1.0 - fx) + d[i] * fx) * fy)
+    }
+}
+
+struct Canvas { w: usize, h: usize, px: Vec<[f32; 3]>, scale: f32 }
+impl Canvas {
+    fn triangle(&mut self, v: [&egui::epaint::Vertex; 3], tex: &Tex, clip: Rect) {
+        let p = v.map(|v| (v.pos.x * self.scale, v.pos.y * self.scale));
+        let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1);
+        if area.abs() < 1e-6 { return; }
+        let c = v.map(|v| v.color.to_array().map(|c| c as f32));
+        let f = |a: [f32; 3], lo: bool| if lo { a[0].min(a[1]).min(a[2]) } else { a[0].max(a[1]).max(a[2]) };
+        let (xs, ys) = (p.map(|p| p.0), p.map(|p| p.1));
+        let x0 = f(xs, true).max(clip.left() * self.scale).max(0.0).floor() as usize;
+        let x1 = f(xs, false).min(clip.right() * self.scale).min(self.w as f32).ceil() as usize;
+        let y0 = f(ys, true).max(clip.top() * self.scale).max(0.0).floor() as usize;
+        let y1 = f(ys, false).min(clip.bottom() * self.scale).min(self.h as f32).ceil() as usize;
+        let edge = |a: (f32, f32), b: (f32, f32), q: (f32, f32)| ((b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0)) / area;
+        // shared edges belong to one side only
+        let own = |a: (f32, f32), b: (f32, f32)| { let (dx, dy) = if area > 0.0 { (b.0 - a.0, b.1 - a.1) } else { (a.0 - b.0, a.1 - b.1) }; dy < 0.0 || (dy == 0.0 && dx > 0.0) };
+        let o = [own(p[1], p[2]), own(p[2], p[0]), own(p[0], p[1])];
+        for y in y0..y1.min(self.h) {
+            for x in x0..x1.min(self.w) {
+                let q = (x as f32 + 0.5, y as f32 + 0.5);
+                if q.0 < clip.left() * self.scale || q.0 >= clip.right() * self.scale || q.1 < clip.top() * self.scale || q.1 >= clip.bottom() * self.scale { continue; }
+                let w = [edge(p[1], p[2], q), edge(p[2], p[0], q), edge(p[0], p[1], q)];
+                if (0..3).any(|i| w[i] < 0.0 || (w[i] == 0.0 && !o[i])) { continue; }
+                let mix = |k: usize| w[0] * c[0][k] + w[1] * c[1][k] + w[2] * c[2][k];
+                let u = w[0] * v[0].uv.x + w[1] * v[1].uv.x + w[2] * v[2].uv.x;
+                let t = w[0] * v[0].uv.y + w[1] * v[1].uv.y + w[2] * v[2].uv.y;
+                let t = tex.at(u, t);
+                let a = mix(3) * t[3] / 255.0;
+                let d = &mut self.px[y * self.w + x];
+                for k in 0..3 { d[k] = mix(k) * t[k] / 255.0 + d[k] * (1.0 - a / 255.0); }
+            }
+        }
+    }
+    fn inside(r: Rect, rad: f32, q: Pos2) -> f32 {
+        let d = (q - r.center()).abs() - r.size() / 2.0 + vec2(rad, rad);
+        let out = vec2(d.x.max(0.0), d.y.max(0.0)).length() + d.x.max(d.y).min(0.0) - rad;
+        (0.5 - out).clamp(0.0, 1.0)
+    }
+    fn blur(&mut self, r: Rect, rad: f32, alpha: f32) {
+        let s = self.scale;
+        let big = r.expand(4.0);
+        let (x0, y0) = ((big.left() * s).max(0.0) as usize, (big.top() * s).max(0.0) as usize);
+        let (x1, y1) = (((big.right() * s) as usize).min(self.w), ((big.bottom() * s) as usize).min(self.h));
+        let k = (18.0 * s) as i64;
+        let mut from: Vec<[f32; 3]> = self.px.clone();
+        for _ in 0..2 {
+            for side in [true, false] {
+                let src = from.clone();
+                for y in y0..y1 { for x in x0..x1 {
+                    let (mut sum, mut n) = ([0.0; 3], 0.0);
+                    let mut i = -k;
+                    while i <= k {
+                        let (xx, yy) = if side { ((x as i64 + i).clamp(0, self.w as i64 - 1), y as i64) } else { (x as i64, (y as i64 + i).clamp(0, self.h as i64 - 1)) };
+                        let c = src[yy as usize * self.w + xx as usize];
+                        for j in 0..3 { sum[j] += c[j]; }
+                        n += 1.0;
+                        i += 4;
+                    }
+                    from[y * self.w + x] = sum.map(|v| v / n);
+                } }
+            }
+        }
+        for y in y0..y1 { for x in x0..x1 {
+            let a = Self::inside(r, rad, pos2((x as f32 + 0.5) / s, (y as f32 + 0.5) / s)) * alpha;
+            let i = y * self.w + x;
+            for j in 0..3 { self.px[i][j] += (from[i][j] - self.px[i][j]) * a; }
+        } }
+    }
+    fn save(&self, path: PathBuf) {
+        let f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+        let mut e = png::Encoder::new(f, self.w as u32, self.h as u32);
+        e.set_color(png::ColorType::Rgb);
+        e.set_depth(png::BitDepth::Eight);
+        let px: Vec<u8> = self.px.iter().flat_map(|c| c.map(|v| v.clamp(0.0, 255.0) as u8)).collect();
+        e.write_header().unwrap().write_image_data(&px).unwrap();
+    }
+}
+
+/// A made-up news page: some boxes of colour and lines of grey.
+fn page(id: u32, w: usize, h: usize, dark: bool) -> Vec<u8> {
+    let bg = if dark { [24, 26, 32] } else { [255, 255, 255] };
+    let ink = if dark { [120, 126, 140] } else { [168, 174, 186] };
+    let hue = |i: u32| { let c: Color32 = egui::ecolor::Hsva::new(((id * 97 + i * 53) % 360) as f32 / 360.0, 0.62, 0.86, 1.0).into(); [c.r(), c.g(), c.b()] };
+    let mut v = Vec::with_capacity(w * h * 4);
+    let (cw, rh) = (w / 4, w / 5);
+    for y in 0..h { for x in 0..w {
+        let (fx, fy) = (x as f32 / w as f32, y as f32 / w as f32);
+        let c = if fy < 0.045 { hue(0) } else {
+            let (i, j) = (x / cw, ((fy - 0.06).max(0.0) * w as f32) as usize / rh);
+            let (u, t) = ((x % cw) as f32 / cw as f32, (((fy - 0.06).max(0.0) * w as f32) as usize % rh) as f32 / rh as f32);
+            if fy < 0.06 || !(0.05..0.95).contains(&u) { bg }
+            else if t < 0.60 { let c = hue((i + 4 * j) as u32 + 1); let k = 1.0 - 0.35 * (u + t) / 2.0; c.map(|v| (v as f32 * k) as u8) }
+            else if (0.66..0.71).contains(&t) || (0.76..0.81).contains(&t) && u < 0.7 { ink } else { bg }
+        };
+        let _ = fx;
+        v.extend_from_slice(&[c[0], c[1], c[2], 255]);
+    } }
+    v
+}
+
+struct Stage { ctx: Context, frost: Frost, tex: HashMap<TextureId, Tex>, pages: HashMap<u32, Tex>, time: f64, events: Vec<egui::Event>, size: egui::Vec2, scale: f32, out: PathBuf, last: Option<(Frame, Vec<egui::ClippedPrimitive>)>, log: Vec<Cmd>, pointer: Pos2 }
+
+impl Stage {
+    fn new(name: &str, out: PathBuf, form: Form, dark: bool, fill: impl FnOnce(&mut frost::store::Store)) -> Self {
+        let dir = std::env::temp_dir().join(format!("frost-shots-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        { let mut s = frost::store::Store::open(&dir); fill(&mut s); s.prefs.reduce_motion = false; s.touch_prefs(); s.save(); }
+        let ctx = Context::default();
+        let mut frost = Frost::new(&ctx, Config { dir, form, version: "0.1.0".into(), system_polish: true, fonts: vec![] });
+        frost.system_dark = dark;
+        if form == Form::Phone { frost.insets = (30.0, 16.0); }
+        let size = if form == Form::Phone { vec2(400.0, 860.0) } else { vec2(1280.0, 800.0) };
+        Stage { ctx, frost, tex: HashMap::new(), pages: HashMap::new(), time: 0.0, events: vec![], size, scale: if form == Form::Phone { 1.5 } else { 1.0 }, out, last: None, log: vec![], pointer: pos2(0.0, 0.0) }
+    }
+    fn step(&mut self, n: usize) { for _ in 0..n { self.one(); } }
+    fn one(&mut self) {
+        self.time += 1.0 / 60.0;
+        let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events: std::mem::take(&mut self.events), focused: true, viewports: std::iter::once((egui::ViewportId::ROOT, egui::ViewportInfo { native_pixels_per_point: Some(self.scale), ..Default::default() })).collect(), ..Default::default() };
+        let mut f = None;
+        let frost = &mut self.frost;
+        let mut out = self.ctx.run_ui(input, |ui| f = Some(frost.frame(ui)));
+        let f = f.unwrap();
+        for (id, d) in std::mem::take(&mut out.textures_delta.set) {
+            for d in &d { self.upload(id, d); }
+        }
+        for id in std::mem::take(&mut out.textures_delta.free) { self.tex.remove(&id); }
+        for c in &f.cmds { self.answer(c.clone()); }
+        self.log.extend(f.cmds.iter().cloned());
+        let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        self.last = Some((f, prims));
+    }
+    fn upload(&mut self, id: TextureId, d: &egui::epaint::ImageDelta) {
+        let ImageData::Color(i) = &d.image;
+        match d.pos {
+            None => { self.tex.insert(id, Tex { w: i.resolution()[0], h: i.resolution()[1], px: i.pixels().to_vec() }); }
+            Some([x, y]) => { let t = self.tex.get_mut(&id).unwrap(); for r in 0..i.resolution()[1] { let at = (y + r) * t.w + x; t.px[at..at + i.resolution()[0]].copy_from_slice(&i.pixels()[r * i.resolution()[0]..(r + 1) * i.resolution()[0]]); } }
+        }
+    }
+    /// A platform that does what it is asked at once.
+    fn answer(&mut self, c: Cmd) {
+        let ctx = self.ctx.clone();
+        let (w, h) = (640usize, 383usize);
+        let h = if self.size.x < 500.0 { 1300 } else { h };
+        match c {
+            Cmd::Open { id, url, .. } => {
+                let px = page(id, w, h, false);
+                self.pages.insert(id, Tex { w, h, px: px.chunks(4).map(|c| Color32::from_rgb(c[0], c[1], c[2])).collect() });
+                self.frost.event(&ctx, Event::Url { id, url: url.clone() });
+                self.frost.event(&ctx, Event::TopColor { id, rgb: [px[0], px[1], px[2]] });
+                self.frost.event(&ctx, Event::History { id, back: true, forward: false });
+                self.frost.event(&ctx, Event::Painted { id });
+                self.frost.event(&ctx, Event::Finished { id, error: None });
+            }
+            Cmd::Snap { id } => if let Some(t) = self.pages.get(&id) { let rgba = t.px.iter().flat_map(|c| c.to_array()).collect(); let (w, h) = (t.w, t.h); self.frost.event(&ctx, Event::Snapshot { id, w, h, rgba }); },
+            Cmd::Suggest { turn, .. } => self.frost.event(&ctx, Event::Suggestions { turn, words: vec!["kotlet schabowy".into(), "kot brytyjski".into(), "koty do adopcji".into()] }),
+            Cmd::Find { id, .. } => self.frost.event(&ctx, Event::Found { id, at: 3, of: 14 }),
+            _ => {}
+        }
+    }
+    fn shot(&mut self, name: &str) {
+        let (w, h) = ((self.size.x * self.scale) as usize, (self.size.y * self.scale) as usize);
+        let (f, prims) = self.last.as_ref().unwrap();
+        let b = f.base;
+        let mut c = Canvas { w, h, px: vec![[b.r() as f32, b.g() as f32, b.b() as f32]; w * h], scale: self.scale };
+        for l in &f.pages {
+            let Some(t) = self.pages.get(&l.id) else { continue };
+            for y in 0..h { for x in 0..w {
+                let q = pos2((x as f32 + 0.5) / self.scale, (y as f32 + 0.5) / self.scale);
+                let a = Canvas::inside(l.rect, l.radius, q) * l.alpha;
+                if a <= 0.0 { continue; }
+                let u = (q.x - l.rect.left()) / l.rect.width();
+                let v = (q.y - l.rect.top()) / l.rect.width() * t.w as f32 / t.h as f32;
+                let s = t.at(u, v.min(1.0));
+                let d = &mut c.px[y * w + x];
+                for k in 0..3 { d[k] += (s[k] - d[k]) * a; }
+            } }
+        }
+        for r in &f.frosts { if r.alpha > 0.02 { c.blur(r.rect, r.radius, r.alpha); } }
+        for p in prims {
+            let Primitive::Mesh(m) = &p.primitive else { continue };
+            let Some(t) = self.tex.get(&m.texture_id) else { panic!("{name}: a picture is missing") };
+            for i in m.indices.chunks(3) { c.triangle([&m.vertices[i[0] as usize], &m.vertices[i[1] as usize], &m.vertices[i[2] as usize]], t, p.clip_rect); }
+        }
+        // where the finger is
+        if self.ctx.input(|i| i.pointer.primary_down()) {
+            for k in 0..260 { let q = self.pointer + egui::Vec2::angled(k as f32 / 260.0 * std::f32::consts::TAU) * 11.0; let (x, y) = ((q.x * self.scale) as usize, (q.y * self.scale) as usize); if x < w && y < h { c.px[y * w + x] = [255.0, 40.0, 160.0]; } }
+        }
+        c.save(self.out.join(format!("{name}.png")));
+    }
+    fn to(&mut self, p: Pos2) { self.pointer = p; self.events.push(egui::Event::PointerMoved(p)); }
+    fn button(&mut self, down: bool, b: PointerButton) { self.events.push(egui::Event::PointerButton { pos: self.pointer, button: b, pressed: down, modifiers: Modifiers::NONE }); }
+    fn click(&mut self, p: Pos2) { self.to(p); self.one(); self.button(true, PointerButton::Primary); self.one(); self.button(false, PointerButton::Primary); self.one(); }
+    fn drag(&mut self, from: Pos2, to: Pos2, n: usize, name: Option<&str>) {
+        self.to(from); self.one(); self.button(true, PointerButton::Primary); self.one();
+        for i in 1..=n { self.to(from + (to - from) * i as f32 / n as f32); self.one(); if let Some(s) = name && i % 5 == 0 { self.shot(&format!("{s}_{i:02}")); } }
+    }
+    fn drop(&mut self) { self.button(false, PointerButton::Primary); self.one(); }
+    fn type_in(&mut self, t: &str) { for c in t.chars() { self.events.push(egui::Event::Text(c.into())); self.one(); } }
+    fn key(&mut self, k: Key, m: Modifiers) -> bool { self.frost.key(k, m) }
+    fn bar(&self) -> (Rect, Pos2) { self.frost.bar_place() }
+}
+
+fn some(s: &mut frost::store::Store) {
+    for (u, t) in [("https://www.youtube.com/", "YouTube"), ("https://github.com/", "GitHub"), ("https://onet.pl/", "Onet"), ("https://allegro.pl/", "Allegro"), ("https://pl.wikipedia.org/", "Wikipedia")] { s.toggle_favorite(u, t); }
+    for (u, t, n) in [("https://www.filmweb.pl/", "Filmweb – filmy takie jak Ty!", 6), ("https://kotlinlang.org/", "Kotlin Programming Language", 4), ("https://pl.wikipedia.org/wiki/Kot_domowy", "Kot domowy – Wikipedia", 2), ("https://www.rust-lang.org/", "Rust Programming Language", 9)] { for _ in 0..n { s.visit(u, t); } }
+}
+fn tabs(s: &mut frost::store::Store) {
+    some(s);
+    let l = |u: &str, t: &str| Link { url: u.into(), title: t.into() };
+    s.set_session(frost::store::Session { tabs: vec![l("https://onet.pl/", "Onet – Jesteś na bieżąco"), l("https://github.com/Veilxz211/FrostBrowser", "Veilxz211/FrostBrowser"), l("https://www.youtube.com/watch?v=1", "Lofi do nauki – YouTube"), l("https://pl.wikipedia.org/wiki/Szron", "Szron – Wikipedia"), l("https://allegro.pl/", "Allegro – atrakcyjne ceny")], selected: 0 });
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
+    std::fs::create_dir_all(&out).unwrap();
+    let only: Vec<String> = args.collect();
+    let scenes: [(&str, fn(PathBuf)); 9] = [("page", s_page), ("fold", s_fold), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
+}
+
+fn s_page(out: PathBuf) {
+    for dark in [false, true] {
+        let mut s = Stage::new(if dark { "pd" } else { "pl" }, out.clone(), Form::Desktop, dark, tabs);
+        s.step(90);
+        let (cap, _) = s.bar();
+        s.to(cap.center() + vec2(180.0, 0.0));
+        s.step(12);
+        s.shot(if dark { "page_dark" } else { "page_light" });
+        if !dark { s.key(Key::Tab, Modifiers::CTRL); s.step(9); s.shot("page_turn"); s.step(80); s.drag(cap.center(), cap.center() - vec2(260.0, 0.0), 20, None); s.shot("page_swipe"); s.drop(); s.step(60); assert_eq!(s.frost.current().unwrap().host(), "youtube.com"); }
+    }
+}
+fn s_fold(out: PathBuf) {
+    let mut s = Stage::new("fold", out, Form::Desktop, true, tabs);
+    s.step(90);
+    let (cap, plus) = s.bar();
+    let a = pos2(cap.left() + 40.0, cap.center().y);
+    s.drag(a, pos2(plus.x - 20.0, a.y), 25, Some("fold_in"));
+    s.drop(); s.step(5); s.shot("fold_in_a"); s.step(8); s.shot("fold_in_b"); s.step(120); s.shot("fold_in_c");
+    s.drag(plus, pos2(cap.left() + 60.0, a.y), 25, Some("fold_out"));
+    s.drop(); s.step(120); s.shot("fold_out_z");
+    // and once more, now that it has been pulled out by hand
+    s.drag(a, pos2(cap.center().x, a.y), 15, None); s.shot("fold_again"); s.to(a); s.step(4); s.drop(); s.step(90); s.shot("fold_back");
+    let id = s.frost.current().unwrap().id;
+    let ctx = s.ctx.clone();
+    s.to(pos2(300.0, 300.0));
+    s.frost.event(&ctx, Event::Scrolled { id, by: 80.0, y: 500.0 });
+    for i in 0..10 { s.step(6); s.shot(&format!("fold_scroll_{i}")); }
+}
+fn s_start(out: PathBuf) {
+    for dark in [false, true] {
+        let mut s = Stage::new(if dark { "sd" } else { "sl" }, out.clone(), Form::Desktop, dark, some);
+        s.step(120);
+        s.shot(if dark { "start_dark" } else { "start_light" });
+        // with no tabs there is nothing to look over
+        s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(30);
+        let (cap, _) = s.bar();
+        s.drag(cap.center(), cap.center() - vec2(0.0, 300.0), 20, None); s.drop(); s.step(30);
+        assert!(!s.frost.overview_open());
+    }
+}
+fn s_menu(out: PathBuf) {
+    let mut s = Stage::new("menu", out, Form::Desktop, true, tabs);
+    s.step(90);
+    let (_, plus) = s.bar();
+    s.drag(plus, plus - vec2(0.0, 230.0), 20, None); s.shot("menu_half");
+    s.to(plus - vec2(0.0, 420.0)); s.step(6); s.drop(); s.step(60); s.shot("menu_open");
+    s.click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 8.5)); s.step(8); s.shot("menu_like");
+}
+fn s_cards(out: PathBuf) {
+    let mut s = Stage::new("cards", out, Form::Desktop, false, tabs);
+    s.step(90);
+    for _ in 0..4 { s.key(Key::Tab, Modifiers::CTRL); s.step(100); }
+    s.key(Key::Tab, Modifiers::CTRL); s.step(100);
+    let (cap, _) = s.bar();
+    s.drag(cap.center(), cap.center() - vec2(0.0, 160.0), 20, None); s.shot("cards_lift"); s.drop(); s.step(8); s.shot("cards_mid"); s.step(100); s.shot("cards");
+    s.to(pos2(300.0, 250.0)); s.step(20);
+    let r = s.frost.card_place(1).unwrap();
+    s.click(pos2(r.right() - 20.0, r.top() + 20.0)); s.step(7); s.shot("cards_close"); s.step(60);
+    let n = s.frost.tab_count();
+    assert_eq!(n, 4);
+    s.key(Key::Escape, Modifiers::NONE); s.step(10); s.shot("cards_back"); s.step(90);
+    for _ in 0..4 { s.key(Key::W, Modifiers::CTRL); s.step(12); }
+    s.shot("cards_last"); s.step(100);
+    assert_eq!(s.frost.tab_count(), 0);
+    s.shot("cards_none");
+}
+fn s_search(out: PathBuf) {
+    let mut s = Stage::new("search", out, Form::Desktop, false, tabs);
+    s.step(90);
+    s.key(Key::T, Modifiers::CTRL); s.step(9); s.shot("search_mid"); s.step(80); s.shot("search_empty");
+    s.type_in("kot"); s.step(60); s.shot("search_typed");
+    s.events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    s.step(12); s.shot("search_rise"); s.step(90);
+    assert_eq!(s.frost.current().unwrap().url, "https://www.google.com/search?q=kot");
+    s.shot("search_done");
+    s.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT); s.step(60); s.type_in("12*(3+4)"); s.step(40); s.shot("search_private");
+}
+fn s_panels(out: PathBuf) {
+    for (i, k) in [Key::H, Key::Comma].into_iter().enumerate() {
+        let mut s = Stage::new(&format!("panel{i}"), out.clone(), Form::Desktop, i == 1, tabs);
+        s.step(60); s.key(k, Modifiers::CTRL); s.step(80); s.shot(&format!("panel_{i}"));
+        if i == 1 { for p in 1..5 { s.click(pos2(320.0, 60.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(10); s.shot(&format!("panel_1{p}")); } }
+    }
+}
+fn s_popups(out: PathBuf) {
+    let mut s = Stage::new("pop", out, Form::Desktop, false, tabs);
+    s.step(90);
+    let id = s.frost.current().unwrap().id;
+    let ctx = s.ctx.clone();
+    let it = |id, l: &str| frost::app::MenuItem { id, label: l.into(), enabled: id != 3, checked: false, line: l.is_empty(), items: vec![] };
+    let mut more = it(9, "Więcej"); more.items = vec![it(10, "Zbadaj"), it(11, "Czytaj na głos")];
+    s.frost.event(&ctx, Event::Menu { id, token: 1, at: pos2(500.0, 200.0), items: vec![it(1, "Otwórz w nowej karcie"), it(2, "Kopiuj adres linku"), it(-1, ""), it(3, "Wklej"), more] });
+    s.step(40); s.to(pos2(560.0, 200.0 + 6.0 + 36.0 * 3.5 + 9.0)); s.step(20); s.shot("pop_menu");
+    s.click(pos2(560.0, 225.0));
+    assert!(s.log.contains(&Cmd::MenuPick { token: 1, item: 1 }));
+    s.step(40);
+    s.frost.event(&ctx, Event::AskPermit { id, token: 5, origin: "https://meet.google.com".into(), kind: "camera".into() });
+    s.frost.event(&ctx, Event::PopupBlocked { from: id, token: 6, url: "https://reklama.example/x".into() });
+    s.step(60); s.shot("pop_ask"); s.key(Key::Escape, Modifiers::NONE);
+    s.step(5); assert!(s.log.contains(&Cmd::Permit { token: 5, allow: false }));
+    s.key(Key::F, Modifiers::CTRL); s.step(20); s.type_in("szron"); s.step(40); s.shot("pop_find");
+    s.key(Key::Escape, Modifiers::NONE); s.step(40);
+    s.frost.event(&ctx, Event::Finished { id, error: Some(frost::app::PageError::NotFound) }); s.step(20); s.shot("pop_error");
+}
+fn s_phone(out: PathBuf) {
+    let mut s = Stage::new("phone", out, Form::Phone, true, tabs);
+    s.step(90); s.shot("phone_page");
+    let (cap, plus) = s.bar();
+    s.drag(pos2(cap.left() + 40.0, cap.center().y), pos2(cap.center().x + 40.0, cap.center().y), 15, None); s.shot("phone_fold"); s.to(pos2(cap.left() + 40.0, cap.center().y)); s.step(5); s.drop(); s.step(60);
+    s.drag(plus, plus - vec2(0.0, 420.0), 20, None); s.drop(); s.step(60); s.shot("phone_menu"); s.key(Key::Escape, Modifiers::NONE); s.step(60);
+    s.drag(cap.center(), cap.center() - vec2(0.0, 330.0), 20, None); s.drop(); s.step(90); s.shot("phone_cards");
+    s.key(Key::Escape, Modifiers::NONE); s.step(60); s.click(cap.center()); s.step(60); s.shot("phone_search");
+}

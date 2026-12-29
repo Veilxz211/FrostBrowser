@@ -1,0 +1,92 @@
+//! Colours and motion, the same as in the Android app.
+use egui::Color32;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ThemeMode { #[default] System, Light, Dark }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Accent { #[default] Frost, Ocean, Violet, Mint, Sunset, Mono }
+
+impl Accent {
+    pub const ALL: [Accent; 6] = [Accent::Frost, Accent::Ocean, Accent::Violet, Accent::Mint, Accent::Sunset, Accent::Mono];
+    pub fn colors(self) -> (Color32, Color32) {
+        let c = Color32::from_rgb;
+        match self {
+            Accent::Frost => (c(0x2F, 0x6B, 0xFF), c(0x38, 0xBD, 0xF8)),
+            Accent::Ocean => (c(0x2F, 0x80, 0xED), c(0x56, 0xCC, 0xF2)),
+            Accent::Violet => (c(0x7C, 0x6C, 0xFF), c(0xFF, 0x7E, 0xB3)),
+            Accent::Mint => (c(0x11, 0x99, 0x8E), c(0x38, 0xEF, 0x7D)),
+            Accent::Sunset => (c(0xFF, 0x6A, 0x3D), c(0xFF, 0xC2, 0x3D)),
+            Accent::Mono => (c(0x5B, 0x5B, 0x66), c(0x9A, 0x9A, 0xA6)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum BarSize { Small, #[default] Normal, Large }
+impl BarSize {
+    pub fn height(self) -> f32 { match self { BarSize::Small => 50.0, BarSize::Normal => 58.0, BarSize::Large => 66.0 } }
+}
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub dark: bool,
+    pub content: Color32,
+    pub secondary: Color32,
+    /// Behind everything: the start screen, the cards.
+    pub base: Color32,
+    /// Lies over the blur of the bar.
+    pub bar: Color32,
+    /// Menus and questions: solid.
+    pub pop: Color32,
+    /// Fill of buttons and fields on a surface.
+    pub chip: Color32,
+    pub hover: Color32,
+    pub outline: Color32,
+    pub accent: Color32,
+    pub accent2: Color32,
+    /// The accent for icons and words, readable on this theme.
+    pub ink: Color32,
+    pub danger: Color32,
+    pub good: Color32,
+}
+
+pub fn a(c: Color32, alpha: f32) -> Color32 { c.gamma_multiply(alpha.clamp(0.0, 1.0)) }
+pub fn mix(x: Color32, y: Color32, t: f32) -> Color32 { x.lerp_to_gamma(y, t.clamp(0.0, 1.0)) }
+
+impl Palette {
+    pub fn new(dark: bool, accent: Accent) -> Self {
+        let (a1, a2) = accent.colors();
+        let navy = Color32::from_rgb(0x10, 0x20, 0x4A);
+        let w = Color32::WHITE;
+        let c = Color32::from_rgb;
+        Palette {
+            dark,
+            content: if dark { c(0xF2, 0xF4, 0xF8) } else { c(0x12, 0x15, 0x1C) },
+            secondary: if dark { c(0xA3, 0xAB, 0xBA) } else { c(0x5D, 0x65, 0x75) },
+            base: if dark { c(0x0C, 0x0E, 0x13) } else { c(0xF1, 0xF3, 0xF8) },
+            bar: if dark { a(c(0x1B, 0x1E, 0x26), 0.74) } else { a(w, 0.76) },
+            pop: if dark { c(0x23, 0x27, 0x31) } else { w },
+            chip: if dark { a(w, 0.08) } else { a(navy, 0.055) },
+            hover: if dark { a(w, 0.07) } else { a(navy, 0.05) },
+            outline: if dark { a(w, 0.09) } else { a(navy, 0.08) },
+            accent: a1,
+            accent2: a2,
+            ink: if dark { mix(a1, w, 0.42) } else { a1 },
+            danger: c(0xFF, 0x5A, 0x5F),
+            good: c(0x22, 0xB8, 0x6B),
+        }
+    }
+    /// The private deck: always dark, always violet.
+    pub fn private() -> Self {
+        let mut p = Palette::new(true, Accent::Violet);
+        p.accent = Color32::from_rgb(0x7A, 0x4D, 0xFF);
+        p.accent2 = Color32::from_rgb(0xB3, 0x8B, 0xFF);
+        p.base = Color32::from_rgb(0x12, 0x0D, 0x1F);
+        p.pop = Color32::from_rgb(0x2A, 0x23, 0x3D);
+        p.bar = a(Color32::from_rgb(0x2A, 0x20, 0x45), 0.78);
+        p.ink = Color32::from_rgb(0xC9, 0xB3, 0xFF);
+        p
+    }
+}

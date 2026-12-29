@@ -1,0 +1,220 @@
+//! The search field that grows out of the bar, with answers above it.
+use crate::{app::{Cmd, Form, Frost, TabId}, draw::{self, icon}, i18n::tr, math::{Spring, lerp, lerp_rect, ramp}, theme::a, urls};
+use egui::{Align2, Id, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
+
+#[derive(Clone, Debug, PartialEq)]
+enum Hit { Go(String), Search(String), Word(String), Jump(TabId), Page { url: String, title: String, liked: bool }, Sum(String), Short(&'static str, String) }
+
+pub(crate) struct Search {
+    s: Spring,
+    open: bool,
+    fresh: bool,
+    text: String,
+    asked: String,
+    /// Opens a new tab; otherwise the current one goes there.
+    new_tab: bool,
+    pub private: bool,
+    pub suggestions: Vec<String>,
+    pub stale: bool,
+    hits: Vec<Hit>,
+    at: usize,
+    moved: bool,
+    height: Spring,
+    glow: f32,
+}
+
+impl Search {
+    pub fn new() -> Self {
+        Search { s: Spring::new(0.0, 0.82, 330.0), open: false, fresh: false, text: String::new(), asked: String::new(), new_tab: false, private: false, suggestions: vec![], stale: false, hits: vec![], at: 0, moved: false, height: Spring::new(0.0, 0.9, 420.0), glow: 0.0 }
+    }
+    pub fn amount(&self) -> f32 { self.s.x.clamp(0.0, 1.0) }
+    pub fn is_open(&self) -> bool { self.open }
+    pub fn open(&mut self, new_tab: bool, private: bool, text: &str) {
+        self.open = true; self.fresh = true; self.new_tab = new_tab; self.private = private;
+        self.text = text.into(); self.asked = text.into(); self.suggestions.clear(); self.stale = true; self.at = 0; self.moved = false;
+        self.s.go(1.0);
+        self.glow = 1.0;
+    }
+    pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
+}
+
+const ROW: f32 = 46.0;
+
+impl Frost {
+    fn answers(&mut self) {
+        let edited = self.search.text != self.search.asked;
+        let t = self.search.text.trim().to_owned();
+        let mut v: Vec<Hit> = vec![];
+        if t.is_empty() || (!edited && !self.search.new_tab) {
+            // nothing typed yet: what was open lately
+            for h in self.store.history.iter().rev().filter(|h| !self.current().is_some_and(|c| c.url == h.url)).take(5) { v.push(Hit::Page { url: h.url.clone(), title: h.title.clone(), liked: self.store.is_favorite(&h.url) }); }
+        } else {
+            if let Some((name, url)) = urls::shortcut_of(&t) { v.push(Hit::Short(name, url)); }
+            else if let Some(u) = urls::address_of(&t) { v.push(Hit::Go(u)); v.push(Hit::Search(t.clone())); }
+            else { v.push(Hit::Search(t.clone())); }
+            if let Some(s) = urls::sum(&t) { v.insert(0, Hit::Sum(s)); }
+            let low = t.to_lowercase();
+            for x in self.tabs.iter().filter(|x| x.private == self.search.private && Some(x.id) != self.selected && (x.title.to_lowercase().contains(&low) || x.host().contains(&low))).take(2) { v.push(Hit::Jump(x.id)); }
+            for f in self.store.favorites.iter().filter(|f| f.title.to_lowercase().contains(&low) || f.url.to_lowercase().contains(&low)).take(2) { v.push(Hit::Page { url: f.url.clone(), title: f.title.clone(), liked: true }); }
+            for h in self.store.look_up(&t, 4) { if !v.iter().any(|x| matches!(x, Hit::Page { url, .. } if *url == h.url)) { v.push(Hit::Page { url: h.url.clone(), title: h.title.clone(), liked: false }); } }
+            for w in self.search.suggestions.iter().filter(|w| w.to_lowercase() != low).take(5) { v.push(Hit::Word(w.clone())); }
+            v.truncate(8);
+        }
+        self.search.hits = v;
+    }
+
+    pub(crate) fn search_panel(&mut self, ui: &mut Ui) {
+        let mut s = self.search.s;
+        self.run(&mut s);
+        self.search.s = s;
+        let k = s.x;
+        if k < 0.004 && !self.search.open { return; }
+        let o = k.clamp(0.0, 1.0);
+        let p = if self.search.private { crate::theme::Palette::private() } else { self.p };
+        let g = self.geo();
+        let painter = ui.painter().clone();
+        painter.rect_filled(self.screen, 0.0, a(egui::Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o));
+        if self.search.open {
+            self.hits.push(self.screen);
+            self.keyboard = true;
+            if ui.interact(self.screen, ui.scope_id().with("search scrim"), Sense::click()).clicked() { self.search.shut(); }
+        }
+        if self.search.stale { self.search.stale = false; self.answers(); if !self.search.moved { self.search.at = 0; } }
+        let n = self.search.hits.len();
+        let field_h = g.cap.height();
+        let want = n as f32 * ROW + if n > 0 { 14.0 } else { 0.0 };
+        let mut h = self.search.height;
+        if self.search.fresh { h.set(want); } else { h.go(want); }
+        self.run(&mut h);
+        self.search.height = h;
+        let w = if self.form == Form::Phone { self.screen.width() - 24.0 } else { (self.screen.width() - 48.0).min(720.0) };
+        let low = g.cap.bottom();
+        let full = Rect::from_min_max(pos2(self.screen.center().x - w / 2.0, (low - field_h - h.x).max(self.area.top() + 8.0)), pos2(self.screen.center().x + w / 2.0, low));
+        let mut r = lerp_rect(g.cap, full, o);
+        if k > 1.0 { r.min.y -= (k - 1.0) * 60.0; }
+        let rad = lerp(g.r, 26.0, o);
+        let alpha = ramp(o, 0.0, 0.20);
+        // light runs around the panel as it opens
+        self.search.glow = crate::bar::ease(self.search.glow, if self.search.open { 0.22 } else { 0.0 }, self.dt * 0.25, &mut self.moving);
+        draw::shadow(&painter, r, rad, 48.0, if p.dark { 0.5 } else { 0.20 } * alpha);
+        draw::panel(&painter, r, rad, a(p.pop, alpha), a(p.outline, alpha));
+        let gl = self.search.glow * alpha;
+        painter.rect_stroke(r.expand(2.5), draw::radius(rad + 2.5), egui::Stroke::new(5.0, a(p.accent2, gl * 0.22)), egui::StrokeKind::Middle);
+        painter.rect_stroke(r, draw::radius(rad), egui::Stroke::new(1.5, a(p.accent2, gl)), egui::StrokeKind::Inside);
+        let clip = painter.with_clip_rect(r);
+        let inside = ramp(o, 0.35, 0.9);
+
+        // ---- the field, exactly where the bar was
+        let field = Rect::from_min_max(pos2(r.left(), r.bottom() - field_h), r.max);
+        draw::glyph(&clip, pos2(field.left() + 30.0, field.center().y), if self.search.private { icon::DETECTIVE } else { icon::MAGNIFYING_GLASS }, 20.0, a(p.ink, ramp(o, 0.3, 0.7)));
+        if n > 0 { clip.hline(field.left() + 18.0..=field.right() - 18.0, field.top(), egui::Stroke::new(1.0, a(p.outline, inside))); }
+        let id = Id::unique("frost search");
+        let mut run = None;
+        if self.search.open {
+            let (mut up, mut down, mut enter, mut alt) = (false, false, false, false);
+            ui.input_mut(|i| {
+                up = i.consume_key(egui::Modifiers::NONE, Key::ArrowUp);
+                down = i.consume_key(egui::Modifiers::NONE, Key::ArrowDown);
+                alt = i.modifiers.alt;
+                enter = i.key_pressed(Key::Enter);
+            });
+            // answers lie above the field: up goes further away from it
+            if n > 0 && (up || down) {
+                let cur = self.search.at as i32 + if up { 1 } else { -1 };
+                self.search.at = cur.rem_euclid(n as i32) as usize;
+                self.search.moved = true;
+            }
+            let before = self.search.text.clone();
+            let hint = if self.search.private { tr("Szukaj prywatnie", "Search privately") } else { tr("Szukaj lub wpisz adres", "Search or type an address") };
+            let mut text = std::mem::take(&mut self.search.text);
+            let edit = egui::TextEdit::singleline(&mut text).id(id).frame(egui::Frame::NONE).font(draw::text(17.0)).text_color(p.content).hint_text(egui::RichText::new(hint).color(p.secondary).font(draw::text(17.0))).desired_width(f32::INFINITY).align(Align2::LEFT_CENTER).lock_focus(true);
+            let place = Rect::from_min_max(field.min + vec2(52.0, 0.0), field.max - vec2(56.0, 0.0));
+            let resp = ui.put(place, edit);
+            self.search.text = text;
+            if self.search.fresh {
+                self.search.fresh = false;
+                resp.request_focus();
+                if !self.search.text.is_empty() {
+                    let mut st = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(self.search.text.chars().count()))));
+                    st.store(ui.ctx(), id);
+                }
+            } else if !resp.has_focus() && !enter { resp.request_focus(); }
+            if self.search.text != before {
+                self.search.stale = true;
+                self.search.moved = false;
+                let t = self.search.text.clone();
+                if t.trim().is_empty() { self.search.suggestions.clear(); }
+                self.ask_suggestions(&t);
+                self.moving = true;
+            }
+            if !self.search.text.is_empty() {
+                let x = Rect::from_center_size(pos2(field.right() - 30.0, field.center().y), Vec2::splat(34.0));
+                let q = ui.interact(x, ui.scope_id().with("clear"), Sense::click());
+                crate::bar::button(&clip, x, icon::X, 16.0, p.secondary, if q.hovered() { p.hover } else { egui::Color32::TRANSPARENT });
+                if q.clicked() { self.search.text.clear(); self.search.suggestions.clear(); self.search.stale = true; resp.request_focus(); }
+            }
+            if enter {
+                if self.search.stale { self.answers(); }
+                run = if self.search.text.trim().is_empty() && !self.search.moved { None }
+                    else if !self.search.moved { Some((Hit::Go(urls::from_input(&self.search.text, self.store.prefs.engine)), alt)) }
+                    else { self.search.hits.get(self.search.at).cloned().map(|h| (h, alt)) };
+                if run.is_none() { self.search.shut(); }
+            }
+        } else {
+            let t = if self.search.text.is_empty() { String::new() } else { self.search.text.clone() };
+            draw::label(&clip, pos2(field.left() + 52.0, field.center().y), Align2::LEFT_CENTER, &t, draw::text(17.0), a(p.content, ramp(o, 0.55, 0.95)), field.width() - 110.0);
+        }
+
+        // ---- the answers, the best one next to the field
+        let hits = self.search.hits.clone();
+        for (i, hit) in hits.iter().enumerate() {
+            let e = ramp(o, 0.30 + 0.06 * i as f32, 0.62 + 0.05 * i as f32);
+            let row = Rect::from_min_size(pos2(r.left() + 8.0, field.top() - 7.0 - (i + 1) as f32 * ROW + 14.0 * (1.0 - e)), vec2(r.width() - 16.0, ROW));
+            if row.bottom() < r.top() || e <= 0.0 { continue; }
+            let q = ui.interact(row.intersect(r), ui.scope_id().with(("hit", i)), Sense::click());
+            if q.hovered() && ui.input(|i| i.pointer.is_moving()) { self.search.at = i; self.search.moved = true; }
+            let on = i == self.search.at && (self.search.moved || !self.search.text.trim().is_empty() && self.search.text != self.search.asked);
+            let lit = ui.ctx().animate_bool_with_time(q.id.with("on"), on, 0.08);
+            clip.rect_filled(row.shrink2(vec2(0.0, 1.5)), draw::radius(16.0), a(p.accent, 0.15 * lit * e));
+            let c = pos2(row.left() + 23.0, row.center().y);
+            let (g, title, sub): (&str, String, String) = match hit {
+                Hit::Go(u) => (icon::GLOBE, u.trim_start_matches("https://").trim_start_matches("http://").to_owned(), tr("Otwórz adres", "Open address").into()),
+                Hit::Search(t) => (icon::MAGNIFYING_GLASS, t.clone(), self.store.prefs.engine.label().into()),
+                Hit::Word(t) => (icon::MAGNIFYING_GLASS, t.clone(), String::new()),
+                Hit::Short(name, _) => (icon::LIGHTNING, self.search.text.trim().split_once(' ').map_or("", |x| x.1).to_owned(), (*name).into()),
+                Hit::Sum(s) => (icon::CALCULATOR, format!("= {s}"), tr("Kopiuj wynik", "Copy the result").into()),
+                Hit::Jump(id) => ("", self.tab(*id).map(|t| t.name()).unwrap_or_default(), tr("Przejdź do karty", "Switch to tab").into()),
+                Hit::Page { url, title, .. } => ("", if title.is_empty() { urls::host(url) } else { title.clone() }, urls::host(url)),
+            };
+            if g.is_empty() {
+                let host = match hit { Hit::Jump(id) => self.tab(*id).map(|t| t.host()).unwrap_or_default(), Hit::Page { url, .. } => urls::host(url), _ => String::new() };
+                let tex = self.icon(&ui.ctx().clone(), &host);
+                draw::favicon(&clip, Rect::from_center_size(c, Vec2::splat(22.0)), tex.as_ref(), &host, e);
+            } else { draw::glyph(&clip, c, g, 19.0, a(if on { p.ink } else { p.secondary }, e)); }
+            let end = draw::line(&clip, &sub, draw::text(12.5), a(if matches!(hit, Hit::Jump(_)) { p.ink } else { p.secondary }, e), row.width() * 0.36);
+            let ew = end.size().x;
+            draw::put(&clip, end, pos2(row.right() - 16.0, c.y), Align2::RIGHT_CENTER);
+            let mut x = row.left() + 46.0;
+            if matches!(hit, Hit::Page { liked: true, .. }) { draw::glyph_filled(&clip, pos2(x + 6.0, c.y), draw::fill::HEART, 13.0, a(egui::Color32::from_rgb(0xFF, 0x4D, 0x6D), e)); x += 19.0; }
+            draw::label(&clip, pos2(x, c.y), Align2::LEFT_CENTER, &title, draw::text(15.0), a(p.content, e), row.right() - x - ew - 34.0);
+            if q.clicked() { run = Some((hit.clone(), ui.input(|i| i.modifiers.command))); }
+        }
+        if let Some((hit, other)) = run { self.follow_hit(hit, other); }
+    }
+
+    fn follow_hit(&mut self, hit: Hit, other_tab: bool) {
+        self.cmds.push(Cmd::Tick(0.6));
+        let url = match hit {
+            Hit::Go(u) | Hit::Page { url: u, .. } | Hit::Short(_, u) => u,
+            Hit::Search(t) | Hit::Word(t) => self.store.prefs.engine.url(&t),
+            Hit::Jump(id) => { self.search.shut(); self.over.shut(); self.turn_to(id); return; }
+            Hit::Sum(s) => { self.search.shut(); self.cmds.push(Cmd::CopyText(s)); self.popups.toast(icon::CALCULATOR, tr("Skopiowano wynik", "Result copied")); return; }
+        };
+        let private = self.search.private;
+        let fresh = self.search.new_tab || other_tab || self.selected.is_none() || private != self.private();
+        self.search.shut();
+        self.over.shut();
+        if fresh { self.open(&url, private, false); } else { self.go(&url); }
+    }
+}

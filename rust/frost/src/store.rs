@@ -1,0 +1,235 @@
+//! What Frost remembers, in plain files on this device.
+use crate::{theme::{Accent, BarSize, ThemeMode}, urls::Engine};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Language { #[default] System, Polish, English }
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    pub theme: ThemeMode,
+    pub accent: Accent,
+    pub bar: BarSize,
+    pub reduce_motion: bool,
+    pub hide_on_scroll: bool,
+    pub language: Language,
+    pub engine: Engine,
+    pub suggestions: bool,
+    pub keep_history: bool,
+    pub block_ads: bool,
+    pub block_popups: bool,
+    pub refuse_cookies: bool,
+    pub clean_links: bool,
+    pub save_passwords: bool,
+    pub dark_pages: bool,
+    pub restore: bool,
+    pub ask_where: bool,
+    pub greeting: bool,
+    pub tour: u32,
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, reduce_motion: false, hide_on_scroll: true,
+            language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
+            refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, restore: true, ask_where: false, greeting: true, tour: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Link { pub url: String, pub title: String }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Visit { pub url: String, pub title: String, pub at: u64, pub times: u32 }
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session { pub tabs: Vec<Link>, pub selected: usize }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum DownloadState { Running, Done, Failed }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Download { pub id: u64, pub name: String, pub path: String, pub url: String, pub got: u64, pub total: u64, pub state: DownloadState, pub at: u64, #[serde(default)] pub private: bool }
+
+pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+
+const MOST_VISITS: usize = 8000;
+
+pub struct Store {
+    dir: PathBuf,
+    pub prefs: Prefs,
+    pub favorites: Vec<Link>,
+    /// Newest last.
+    pub history: Vec<Visit>,
+    pub session: Session,
+    pub downloads: Vec<Download>,
+    /// "origin kind" -> allowed?
+    pub permits: HashMap<String, bool>,
+    dirty: u8,
+}
+
+const PREFS: u8 = 1;
+const FAVORITES: u8 = 2;
+const HISTORY: u8 = 4;
+const SESSION: u8 = 8;
+const DOWNLOADS: u8 = 16;
+const PERMITS: u8 = 32;
+
+fn read<T: DeserializeOwned + Default>(dir: &Path, name: &str) -> T {
+    let path = dir.join(name);
+    let Ok(text) = fs::read(&path) else { return T::default() };
+    serde_json::from_slice(&text).unwrap_or_else(|_| {
+        // keep what can't be read, it may still be rescued by hand
+        let _ = fs::rename(&path, dir.join(format!("{name}.broken")));
+        T::default()
+    })
+}
+/// Written next to the old file first, so a crash never leaves half of it.
+fn write<T: Serialize>(dir: &Path, name: &str, what: &T) {
+    let Ok(text) = serde_json::to_vec(what) else { return };
+    let tmp = dir.join(format!("{name}.new"));
+    if fs::write(&tmp, text).is_ok() { let _ = fs::rename(&tmp, dir.join(name)); }
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> Self {
+        let _ = fs::create_dir_all(dir.join("icons"));
+        let mut downloads: Vec<Download> = read(dir, "downloads.json");
+        for d in &mut downloads { if d.state == DownloadState::Running { d.state = DownloadState::Failed; } }
+        Store {
+            prefs: read(dir, "prefs.json"), favorites: read(dir, "favorites.json"), history: read(dir, "history.json"),
+            session: read(dir, "session.json"), permits: read(dir, "permits.json"), downloads, dir: dir.into(), dirty: 0,
+        }
+    }
+    pub fn dir(&self) -> &Path { &self.dir }
+    pub fn touch_prefs(&mut self) { self.dirty |= PREFS; }
+    pub fn touch_downloads(&mut self) { self.dirty |= DOWNLOADS; }
+    pub fn dirty(&self) -> bool { self.dirty != 0 }
+
+    pub fn save(&mut self) {
+        let d = std::mem::take(&mut self.dirty);
+        if d & PREFS != 0 { write(&self.dir, "prefs.json", &self.prefs); }
+        if d & FAVORITES != 0 { write(&self.dir, "favorites.json", &self.favorites); }
+        if d & HISTORY != 0 { write(&self.dir, "history.json", &self.history); }
+        if d & SESSION != 0 { write(&self.dir, "session.json", &self.session); }
+        if d & PERMITS != 0 { write(&self.dir, "permits.json", &self.permits); }
+        if d & DOWNLOADS != 0 { write(&self.dir, "downloads.json", &self.downloads.iter().filter(|d| !d.private).collect::<Vec<_>>()); }
+    }
+
+    pub fn set_session(&mut self, s: Session) { self.session = s; self.dirty |= SESSION; }
+    pub fn permit(&mut self, origin: &str, kind: &str) -> Option<bool> { self.permits.get(&format!("{origin} {kind}")).copied() }
+    pub fn set_permit(&mut self, origin: &str, kind: &str, yes: bool) { self.permits.insert(format!("{origin} {kind}"), yes); self.dirty |= PERMITS; }
+    pub fn forget_permits(&mut self) { self.permits.clear(); self.dirty |= PERMITS; }
+
+    pub fn is_favorite(&self, url: &str) -> bool { self.favorites.iter().any(|f| f.url == url) }
+    pub fn toggle_favorite(&mut self, url: &str, title: &str) -> bool {
+        self.dirty |= FAVORITES;
+        if let Some(i) = self.favorites.iter().position(|f| f.url == url) { self.favorites.remove(i); return false; }
+        self.favorites.push(Link { url: url.into(), title: title.into() });
+        true
+    }
+
+    pub fn visit(&mut self, url: &str, title: &str) {
+        if !self.prefs.keep_history || !url.starts_with("http") { return; }
+        let mut v = match self.history.iter().rposition(|v| v.url == url) { Some(i) => self.history.remove(i), None => Visit { url: url.into(), title: String::new(), at: 0, times: 0 } };
+        v.at = now();
+        v.times += 1;
+        if !title.is_empty() { v.title = title.into(); }
+        self.history.push(v);
+        if self.history.len() > MOST_VISITS { self.history.drain(..self.history.len() - MOST_VISITS); }
+        self.dirty |= HISTORY;
+    }
+    pub fn retitle(&mut self, url: &str, title: &str) {
+        if let Some(v) = self.history.iter_mut().rev().take(20).find(|v| v.url == url) && v.title != title { v.title = title.into(); self.dirty |= HISTORY; }
+    }
+    pub fn forget(&mut self, url: &str) { self.history.retain(|v| v.url != url); self.dirty |= HISTORY; }
+    pub fn forget_history(&mut self) { self.history.clear(); self.dirty |= HISTORY; let _ = fs::remove_dir_all(self.dir.join("icons")); let _ = fs::create_dir_all(self.dir.join("icons")); }
+
+    /// Pages that answer to the words, best first: often and lately visited ones win.
+    pub fn look_up(&self, words: &str, most: usize) -> Vec<&Visit> {
+        let words: Vec<String> = words.to_lowercase().split_whitespace().map(Into::into).collect();
+        if words.is_empty() { return vec![]; }
+        let t = now();
+        let mut found: Vec<(f32, &Visit)> = self.history.iter().filter_map(|v| {
+            let (u, title) = (v.url.to_lowercase(), v.title.to_lowercase());
+            if !words.iter().all(|w| u.contains(w.as_str()) || title.contains(w.as_str())) { return None; }
+            let h = crate::urls::host(&v.url);
+            let starts = if h.starts_with(words[0].as_str()) { 6.0 } else if title.starts_with(words[0].as_str()) { 2.0 } else { 0.0 };
+            let days = t.saturating_sub(v.at) as f32 / 86400.0;
+            Some((starts + (v.times as f32).ln_1p() * 1.5 - (1.0 + days).ln() * 0.6 - v.url.len() as f32 * 0.01, v))
+        }).collect();
+        found.sort_by(|a, b| b.0.total_cmp(&a.0));
+        found.into_iter().take(most).map(|f| f.1).collect()
+    }
+
+    /// The sites opened most often, one page each, without the favourites.
+    pub fn frequent(&self, most: usize) -> Vec<Link> {
+        let mut by: HashMap<String, (u32, &Visit)> = HashMap::new();
+        for v in &self.history {
+            if crate::urls::search_query(&v.url).is_some() { continue; }
+            let e = by.entry(crate::urls::host(&v.url)).or_insert((0, v));
+            e.0 += v.times;
+            if (v.times, std::cmp::Reverse(v.url.len())) > (e.1.times, std::cmp::Reverse(e.1.url.len())) { e.1 = v; }
+        }
+        let favs: Vec<String> = self.favorites.iter().map(|f| crate::urls::host(&f.url)).collect();
+        let mut all: Vec<_> = by.into_iter().filter(|(h, (n, _))| *n >= 3 && !favs.contains(h)).collect();
+        all.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));
+        all.into_iter().take(most).map(|(h, (_, v))| Link { url: v.url.clone(), title: if v.title.is_empty() { h } else { v.title.clone() } }).collect()
+    }
+
+    fn icon_path(&self, host: &str) -> PathBuf {
+        let safe: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).take(120).collect();
+        self.dir.join("icons").join(safe + ".rgba")
+    }
+    pub fn save_icon(&self, host: &str, w: usize, rgba: &[u8]) {
+        let mut v = (w as u32).to_le_bytes().to_vec();
+        v.extend_from_slice(rgba);
+        let _ = fs::write(self.icon_path(host), v);
+    }
+    pub fn load_icon(&self, host: &str) -> Option<([usize; 2], Vec<u8>)> {
+        let v = fs::read(self.icon_path(host)).ok()?;
+        let w = u32::from_le_bytes(v.get(..4)?.try_into().ok()?) as usize;
+        let px = v[4..].to_vec();
+        (w > 0 && w <= 512 && !px.is_empty() && px.len().is_multiple_of(w * 4)).then(|| ([w, px.len() / 4 / w], px))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn store(name: &str) -> Store {
+        let d = std::env::temp_dir().join(format!("frost-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        Store::open(&d)
+    }
+    #[test]
+    fn remembers_after_a_restart() {
+        let mut s = store("restart");
+        s.visit("https://onet.pl/", "Onet");
+        s.toggle_favorite("https://onet.pl/", "Onet");
+        s.prefs.block_ads = false;
+        s.touch_prefs();
+        s.save();
+        let t = Store::open(s.dir());
+        assert_eq!(t.history.len(), 1);
+        assert!(t.is_favorite("https://onet.pl/") && !t.prefs.block_ads);
+        fs::write(s.dir().join("prefs.json"), "{ nonsense").unwrap();
+        assert!(Store::open(s.dir()).prefs.block_ads);
+        assert!(s.dir().join("prefs.json.broken").exists());
+        let _ = fs::remove_dir_all(s.dir());
+    }
+    #[test]
+    fn finds_what_is_visited_often() {
+        let mut s = store("find");
+        for _ in 0..5 { s.visit("https://onet.pl/", "Onet – Jesteś na bieżąco"); }
+        s.visit("https://pl.wikipedia.org/wiki/Onet", "Onet – Wikipedia");
+        assert_eq!(s.look_up("onet", 5)[0].url, "https://onet.pl/");
+        assert_eq!(s.look_up("onet wiki", 5).len(), 1);
+        assert_eq!(s.frequent(5).len(), 1);
+        let _ = fs::remove_dir_all(s.dir());
+    }
+}

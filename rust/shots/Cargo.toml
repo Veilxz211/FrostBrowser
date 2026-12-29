@@ -1,0 +1,12 @@
+[package]
+name = "shots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Draws the interface without a screen or a GPU, to look at it and to test it"
+
+[dependencies]
+frost = { path = "../frost" }
+egui.workspace = true
+png = "0.18"

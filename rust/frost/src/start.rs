@@ -1,0 +1,96 @@
+//! The start screen, shown when no tab is open, and what a page that did not load leaves behind.
+use crate::{app::{Cmd, Frost, PageError, PageLayer, greeting}, draw::{self, icon}, i18n::tr, math::ramp, store::Link, theme::{a, mix}};
+use egui::{Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
+
+impl Frost {
+    pub(crate) fn start_screen(&mut self, ui: &mut Ui) {
+        let mut s = self.start_in;
+        s.go(if self.selected.is_none() { 1.0 } else { 0.0 });
+        if self.selected.is_some() { s.set(0.0); }
+        self.run(&mut s);
+        self.start_in = s;
+        if self.selected.is_some() { return; }
+        let k = s.x.clamp(0.0, 1.0);
+        let p = self.p;
+        let painter = ui.painter().clone();
+        draw::aurora(&painter, self.screen, &[p.accent, p.accent2, mix(p.accent, egui::Color32::from_rgb(0x7C, 0x4D, 0xFF), 0.7)], if self.store.prefs.reduce_motion { 0.0 } else { self.time }, if p.dark { 0.26 } else { 0.22 } * k);
+        if !self.store.prefs.reduce_motion { ui.ctx().request_repaint_after_secs(1.0 / 30.0); }
+
+        let mut tiles: Vec<Link> = self.store.favorites.iter().take(16).cloned().collect();
+        let mine = tiles.len();
+        for l in self.store.frequent(8) { if tiles.len() < 16 { tiles.push(l); } }
+        let c = self.area.center().x;
+        let cols = ((self.area.width() - 48.0) / 104.0).floor().clamp(4.0, 8.0) as usize;
+        let rows = tiles.len().div_ceil(cols).max(1);
+        let grid_h = rows as f32 * 108.0;
+        let top = (self.area.center().y - (grid_h + 90.0) / 2.0 - 30.0).max(self.area.top() + 40.0);
+        let rise = |i: usize| ramp(k, 0.10 + 0.035 * i as f32, 0.52 + 0.035 * i as f32);
+        if self.store.prefs.greeting { draw::label(&painter, pos2(c, top + 24.0 + 18.0 * (1.0 - rise(0))), Align2::CENTER_CENTER, greeting(), draw::bold(38.0), a(p.content, rise(0)), self.area.width() - 40.0); }
+        if tiles.is_empty() {
+            draw::label(&painter, pos2(c, top + 74.0), Align2::CENTER_CENTER, tr("Polub stronę, a znajdziesz ją tutaj", "Pages you like will wait for you here"), draw::text(15.0), a(p.secondary, rise(2)), self.area.width() - 40.0);
+            return;
+        }
+        let in_row = tiles.len().min(cols);
+        let left = c - in_row as f32 * 104.0 / 2.0;
+        let mut go = None;
+        for (i, l) in tiles.iter().enumerate() {
+            let e = rise(i + 2);
+            let cell = Rect::from_min_size(pos2(left + (i % cols) as f32 * 104.0, top + 84.0 + (i / cols) as f32 * 108.0 + 26.0 * (1.0 - e)), vec2(104.0, 104.0));
+            let r = ui.interact(cell.shrink(4.0), ui.scope_id().with(("tile", i)), Sense::click());
+            let hov = ui.ctx().animate_bool_with_time(r.id, r.hovered(), 0.12);
+            let size = 62.0 * (0.7 + 0.3 * crate::math::pop_ease(e)) * (1.0 + 0.06 * hov) * if r.is_pointer_button_down_on() { 0.94 } else { 1.0 };
+            let tile = Rect::from_center_size(cell.center_top() + vec2(0.0, 40.0), Vec2::splat(size));
+            let host = crate::urls::host(&l.url);
+            draw::shadow(&painter, tile, 20.0, 20.0 + 10.0 * hov, if p.dark { 0.30 } else { 0.10 } * e);
+            draw::panel(&painter, tile, size * 0.32, a(if p.dark { p.pop } else { p.pop }, e), a(p.outline, e));
+            let tex = self.icon(&ui.ctx().clone(), &host);
+            draw::favicon(&painter, Rect::from_center_size(tile.center(), Vec2::splat(size * 0.52)), tex.as_ref(), &host, e);
+            if i < mine { draw::glyph_filled(&painter, tile.right_top() + vec2(-3.0, 4.0), draw::fill::HEART, 12.0, a(egui::Color32::from_rgb(0xFF, 0x4D, 0x6D), e)); }
+            draw::label(&painter, pos2(cell.center().x, tile.center().y + 46.0), Align2::CENTER_CENTER, &nice(&host), draw::text(12.5), a(p.content, 0.86 * e), 92.0);
+            if r.clicked() { go = Some(l.url.clone()); }
+        }
+        if let Some(u) = go { self.cmds.push(Cmd::Tick(0.5)); self.open(&u, false, false); }
+    }
+
+    /// Lies over the page area when a page could not be shown.
+    pub(crate) fn errors(&mut self, ui: &mut Ui, pages: &[PageLayer]) {
+        let Some((id, e)) = self.current().and_then(|t| t.error.map(|e| (t.id, e))) else { return };
+        if self.over.amount() > 0.5 { return; }
+        let Some(l) = pages.iter().find(|l| l.id == id) else { return };
+        let p = self.p;
+        let painter = ui.painter().with_clip_rect(l.rect);
+        painter.rect_filled(l.rect, draw::radius(l.radius), p.base);
+        self.hits.push(l.rect);
+        let c = pos2(l.rect.center().x, l.rect.center().y - 60.0);
+        draw::blob(&painter, c, 260.0, p.accent2, if p.dark { 0.20 } else { 0.18 });
+        let host = self.current().map(|t| t.host()).unwrap_or_default();
+        let (g, title, why) = match e {
+            PageError::Offline => (icon::WIFI_SLASH, tr("Brak internetu", "You are offline"), tr("Sprawdź połączenie. Strona wczyta się po odświeżeniu.", "Check the connection, then reload.").to_owned()),
+            PageError::NotFound => (icon::COMPASS, tr("Nie ma takiej strony", "There is no such site"), format!("{} {host}", tr("Nie udało się znaleźć adresu", "Could not find the address"))),
+            PageError::Refused => (icon::PLUGS, tr("Strona nie odpowiada", "The site does not answer"), format!("{host} {}", tr("odrzuca połączenia. Spróbuj za chwilę.", "refuses connections. Try again in a moment."))),
+            PageError::TimedOut => (icon::HOURGLASS, tr("To trwa za długo", "This takes too long"), format!("{host} {}", tr("nie odpowiedziała na czas.", "did not answer in time."))),
+            PageError::Unsafe => (icon::SHIELD_WARNING, tr("Połączenie nie jest bezpieczne", "The connection is not safe"), format!("{} {host}{}", tr("Certyfikat", "The certificate of"), tr(" jest nieprawidłowy. Ktoś może podsłuchiwać, więc Frost nie otworzył tej strony.", " is not valid. Someone may be listening in, so Frost did not open the page."))),
+            PageError::Crashed => (icon::SMILEY_X_EYES, tr("Strona się wysypała", "The page crashed"), tr("Pozostałe karty działają dalej.", "Your other tabs are fine.").to_owned()),
+            PageError::Other => (icon::CLOUD_SLASH, tr("Nie udało się wczytać strony", "The page did not load"), host),
+        };
+        draw::glyph(&painter, c, g, 58.0, p.ink);
+        draw::label(&painter, c + vec2(0.0, 66.0), Align2::CENTER_CENTER, title, draw::bold(24.0), p.content, l.rect.width() - 40.0);
+        let g = painter.layout(why, draw::text(15.0), p.secondary, (l.rect.width() - 60.0).min(420.0));
+        let at = pos2(c.x - g.size().x / 2.0, c.y + 90.0);
+        let low = at.y + g.size().y;
+        painter.galley(at, g, p.secondary);
+        let b = Rect::from_center_size(pos2(c.x, low + 40.0), vec2(168.0, 44.0));
+        let r = ui.interact(b, ui.scope_id().with("retry"), Sense::click());
+        draw::gradient(&painter, if r.hovered() { b.expand(1.5) } else { b }, 22.0, p.accent2, p.accent);
+        draw::label(&painter, b.center(), Align2::CENTER_CENTER, tr("Spróbuj ponownie", "Try again"), draw::semi(15.0), egui::Color32::WHITE, 160.0);
+        if r.clicked() { self.reload(false); }
+    }
+}
+
+/// "docs.google.com" -> "Docs.google", "onet.pl" -> "Onet"
+pub(crate) fn nice(host: &str) -> String {
+    let base = host.rsplit_once('.').map_or(host, |x| x.0);
+    let base = base.strip_suffix(".com").or(base.strip_suffix(".co")).unwrap_or(base);
+    let mut c = base.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}

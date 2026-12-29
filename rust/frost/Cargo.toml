@@ -1,0 +1,13 @@
+[package]
+name = "frost"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Everything the two Frosts share: tabs, history, search, and the whole interface"
+
+[dependencies]
+egui.workspace = true
+egui-phosphor = { version = "0.15", default-features = false, features = ["regular", "fill"] }
+serde.workspace = true
+serde_json.workspace = true
+url = "2"
