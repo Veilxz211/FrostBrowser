@@ -628,6 +628,8 @@ impl Frost {
         self.frosts.clear();
         let dark = match self.store.prefs.theme { ThemeMode::System => self.system_dark, ThemeMode::Light => false, ThemeMode::Dark => true };
         self.p = if self.over.private_shown(self.private()) { Palette::private() } else { Palette::new(dark, self.store.prefs.accent) };
+        // whatever happens to lie behind the window, the quieter words stay readable
+        if self.veil() < 1.0 { self.p.secondary = crate::theme::mix(self.p.secondary, self.p.content, 0.4); }
         self.style(&ctx);
         let top = if self.fullscreen { 0.0 } else if self.form == Form::Desktop { STRIP } else { self.insets.0 };
         self.area = Rect::from_min_max(self.screen.min + vec2(0.0, top), self.screen.max - vec2(0.0, if self.page_keys { self.insets.1 } else { 0.0 }));
@@ -668,7 +670,7 @@ impl Frost {
     }
     fn veil(&self) -> f32 {
         if !self.can_clear || self.fullscreen { return 1.0; }
-        match (self.store.prefs.clear, self.p.dark) { (Clear::Off, _) => 1.0, (Clear::Soft, false) => 0.66, (Clear::Soft, true) => 0.62, (Clear::Strong, false) => 0.42, (Clear::Strong, true) => 0.36 }
+        match (self.store.prefs.clear, self.p.dark) { (Clear::Off, _) => 1.0, (Clear::Soft, false) => 0.72, (Clear::Soft, true) => 0.68, (Clear::Strong, false) => 0.5, (Clear::Strong, true) => 0.44 }
     }
     pub fn is_moving(&self) -> bool { self.moving }
     /// Writes down everything; for when the window closes.

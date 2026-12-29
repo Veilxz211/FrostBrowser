@@ -181,7 +181,6 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     let fonts = ["segoeui.ttf", "seguisym.ttf"].iter().filter_map(|f| std::fs::read(std::path::Path::new(r"C:\Windows\Fonts").join(f)).ok()).collect();
     let mut frost = Frost::new(&ctx, Config { dir: dir.clone(), form: Form::Desktop, version: VERSION.into(), system_polish: sys::polish(), fonts });
     frost.system_dark = sys::dark();
-    frost.can_clear = sys::clear(hwnd);
     if let Some(u) = url { frost.open(&u, false, false); }
     let gpu = Gpu::new(size.0, size.1)?;
     let (tx, rx) = mpsc::channel();
@@ -190,6 +189,7 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
         wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), trace: std::env::var_os("FROST_TRACE").is_some(), tx,
     });
     *sh.scene.borrow_mut() = Some(Scene::new(hwnd, &gpu.swap, scale)?);
+    sh.frost.borrow_mut().can_clear = sys::clear(hwnd);
 
     // what blocks ads: last time's at once, fresh lists in the background
     let lists = dir.join("Lists");

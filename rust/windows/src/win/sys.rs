@@ -63,14 +63,17 @@ fn read(root: HKEY, path: &str, name: PCWSTR) -> Option<u32> {
 }
 pub fn dark() -> bool { read(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", w!("AppsUseLightTheme")) == Some(0) }
 
-/// Whether Windows lets the desktop show through this window: from Windows 11 on, unless its owner turned such effects off
-/// or the battery is being saved.
+/// Whether Windows lets the desktop show through this window: from Windows 11 on, unless its owner turned such effects off,
+/// the battery is being saved, or there is no graphics chip to do it; the place would be black then.
+/// Needs a compositor on this thread.
 pub fn clear(hwnd: HWND) -> bool {
+    use windows::UI::{Composition::CompositionCapabilities, ViewManagement::UISettings};
     let on = windows::core::BOOL(1);
     let can = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4) }.is_ok();
-    let on = windows::UI::ViewManagement::UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(false);
-    if std::env::var_os("FROST_TRACE").is_some() { eprintln!("see-through: possible {can}, wanted {on}"); }
-    can && on
+    let wanted = UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(false);
+    let fast = CompositionCapabilities::GetForCurrentView().and_then(|c| c.AreEffectsFast());
+    if std::env::var_os("FROST_TRACE").is_some() { eprintln!("see-through: possible {can}, wanted {wanted}, fast {fast:?}"); }
+    can && wanted && fast.unwrap_or(false)
 }
 
 fn write(path: &str, name: Option<&str>, value: &str) -> Result<()> {
