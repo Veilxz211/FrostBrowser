@@ -44,6 +44,7 @@ class Frost:
         "Negative numbers count from the right and the bottom."
         return self.x + (x if x >= 0 else self.w + x), self.y + (y if y >= 0 else self.h + y)
     def click(self, x, y, wait=.8, **k): p.moveTo(*self.at(x, y), duration=.1); time.sleep(.1); p.click(**k); time.sleep(wait)
+    def press(self, x, y, wait=1): p.moveTo(*self.at(x, y), duration=.1); p.mouseDown(); time.sleep(.15); p.mouseUp(); time.sleep(wait)
     def shot(self, name, whole=False):
         self.rect(); b = None if whole else (self.x - 10, self.y - 10, self.x + self.w + 10, self.y + self.h + 10)
         ImageGrab.grab(b).save(os.path.join(out, name + ".png")); print("shot", name, flush=True)
@@ -96,6 +97,7 @@ def more():
     p.hotkey("ctrl", "tab"); time.sleep(1)
     f.click(428, 397, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
     f.click(-96, -34, wait=1); f.shot("more-menu")                    # the three dots
+    f.press(-120, -232); f.shot("more-menu-picked")                     # Shortcuts, clicked no faster than a person does
     p.press("esc"); time.sleep(.6)
     # the bar drawn sideways to the other tab, slowly
     x, y = f.at(260, -34); p.moveTo(x, y); p.mouseDown(); 
@@ -121,7 +123,7 @@ def tabs():
     for i in range(24): p.moveTo(x + 12 * i, y); time.sleep(.03)
     f.shot("tabs-carry"); p.mouseUp(); time.sleep(.8); f.shot("tabs-carried")
     f.film("tab-close", lambda: p.click(*f.at(560, -34), button="middle")); time.sleep(1); f.shot("tabs-four")
-    p.click(*f.at(560, -34), button="right"); time.sleep(.8); f.shot("tabs-menu"); p.press("esc"); time.sleep(.5)
+    p.click(*f.at(560, -34), button="right"); time.sleep(.8); f.shot("tabs-menu"); f.press(600, -92); f.shot("tabs-back-again"); p.hotkey("ctrl", "w"); time.sleep(.8)
     p.hotkey("alt", "k"); time.sleep(2); f.shot("tabs-twice")
     p.press("f1"); time.sleep(1); f.shot("tabs-keys"); p.press("esc"); time.sleep(.6)
     p.hotkey("ctrl", "shift", "w"); time.sleep(3)

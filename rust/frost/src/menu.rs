@@ -106,6 +106,8 @@ impl Frost {
         let height = (h * o * (1.0 + over * 0.25)).max(24.0);
         let r = Rect::from_min_max(pos2(foot.x - width, foot.y - height), foot);
         let alpha = ramp(o, 0.0, 0.08);
+        // presses on the menu stay with it: a row only listens to clicks, and the drag would go to what lies outside
+        if self.crank.open { ui.interact(r, ui.scope_id().with("crank body"), Sense::click_and_drag()); }
         let painter = ui.painter().clone();
         let rad = 24.0;
         draw::shadow(&painter, r, rad, 40.0, if p.dark { 0.46 } else { 0.17 } * alpha);

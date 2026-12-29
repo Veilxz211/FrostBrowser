@@ -96,6 +96,8 @@ impl Frost {
             let al = ramp(o, 0.0, 0.6);
             draw::shadow(&painter, r, 18.0, 36.0, if p.dark { 0.5 } else { 0.2 } * al);
             draw::panel(&painter, r, 18.0, a(p.pop, al), a(p.outline, al));
+            // presses on the menu stay with it, and don't count as presses beside it
+            ui.interact(full, ui.scope_id().with(("menu body", tag)), Sense::click_and_drag());
             let clip = painter.with_clip_rect(r);
             let mut y = full.top() + 6.0;
             let mut hot = None;

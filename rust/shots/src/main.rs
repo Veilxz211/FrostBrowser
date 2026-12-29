@@ -216,6 +216,8 @@ impl Stage {
     fn to(&mut self, p: Pos2) { self.pointer = p; self.events.push(egui::Event::PointerMoved(p)); }
     fn button(&mut self, down: bool, b: PointerButton) { self.events.push(egui::Event::PointerButton { pos: self.pointer, button: b, pressed: down, modifiers: Modifiers::NONE }); }
     fn click(&mut self, p: Pos2) { self.to(p); self.one(); self.button(true, PointerButton::Primary); self.one(); self.button(false, PointerButton::Primary); self.one(); }
+    /// A click as a person makes it: the button stays down for a moment.
+    fn slow_click(&mut self, p: Pos2) { self.to(p); self.step(3); self.button(true, PointerButton::Primary); self.step(9); self.button(false, PointerButton::Primary); self.step(2); }
     fn drag(&mut self, from: Pos2, to: Pos2, n: usize, name: Option<&str>) {
         self.to(from); self.one(); self.button(true, PointerButton::Primary); self.one();
         for i in 1..=n { self.to(from + (to - from) * i as f32 / n as f32); self.one(); if let Some(s) = name && i % 5 == 0 { self.shot(&format!("{s}_{i:02}")); } }
@@ -285,7 +287,10 @@ fn s_tabs(out: PathBuf) {
         assert_eq!(s.frost.tab_count(), 4);
         // its menu
         let r = s.frost.tab_place(2).unwrap(); s.to(r.center()); s.one(); s.button(true, PointerButton::Secondary); s.one(); s.button(false, PointerButton::Secondary); s.step(50); s.shot(&n("menu"));
-        s.key(Key::Escape, Modifiers::NONE); s.step(30);
+        let r = s.frost.tab_place(2).unwrap();
+        s.slow_click(pos2(r.center().x + 30.0, r.top() - 15.0 - 6.0 - 18.0)); s.step(60);
+        assert_eq!(s.frost.tab_count(), 5, "reopened from the menu of a tab");
+        s.key(Key::W, ctrl); s.step(60);
         s.key(Key::K, Modifiers::ALT); s.step(9); s.shot(&n("opening")); s.step(80);
         assert_eq!(s.frost.tab_count(), 5);
         s.key(Key::PageUp, ctrl | Modifiers::SHIFT); s.step(60);
@@ -349,6 +354,10 @@ fn s_menu(out: PathBuf) {
     s.drag(plus, plus - vec2(0.0, 230.0), 20, None); s.shot("menu_half");
     s.to(plus - vec2(0.0, 420.0)); s.step(6); s.drop(); s.step(60); s.shot("menu_open");
     s.click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 9.5)); s.step(8); s.shot("menu_like");
+    s.step(40);
+    let was = s.frost.store.is_favorite("https://onet.pl/");
+    s.slow_click(plus - vec2(80.0, 29.0 + 10.0 + 8.0 + 44.0 * 9.5)); s.step(30);
+    assert_ne!(was, s.frost.store.is_favorite("https://onet.pl/"), "a slow click in the menu is lost");
 }
 fn s_cards(out: PathBuf) {
     let mut s = Stage::new("cards", out, Form::Desktop, false, tabs);
@@ -395,8 +404,9 @@ fn s_popups(out: PathBuf) {
     let mut more = it(9, "Więcej"); more.items = vec![it(10, "Zbadaj"), it(11, "Czytaj na głos")];
     s.frost.event(&ctx, Event::Menu { id, token: 1, at: pos2(500.0, 200.0), items: vec![it(1, "Otwórz w nowej karcie"), it(2, "Kopiuj adres linku"), it(-1, ""), it(3, "Wklej"), more] });
     s.step(40); s.to(pos2(560.0, 200.0 + 6.0 + 36.0 * 3.5 + 9.0)); s.step(20); s.shot("pop_menu");
-    s.click(pos2(560.0, 225.0));
+    s.slow_click(pos2(560.0, 225.0));
     assert!(s.log.contains(&Cmd::MenuPick { token: 1, item: 1 }));
+    assert!(!s.log.contains(&Cmd::MenuDismiss { token: 1 }));
     s.step(40);
     s.frost.event(&ctx, Event::AskPermit { id, token: 5, origin: "https://meet.google.com".into(), kind: "camera".into() });
     s.frost.event(&ctx, Event::PopupBlocked { from: id, token: 6, url: "https://reklama.example/x".into() });
