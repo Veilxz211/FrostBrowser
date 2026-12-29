@@ -1,0 +1,7 @@
+build/
+build-test/
+gfx/gen/
+cia/icon.png
+cia/banner.png
+cia/audio.wav
+__pycache__/

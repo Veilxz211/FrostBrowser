@@ -1,0 +1,5 @@
+__pycache__/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+pc/target/
