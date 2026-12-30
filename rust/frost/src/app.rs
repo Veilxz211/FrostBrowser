@@ -294,7 +294,7 @@ impl Frost {
         self.wake(id);
         if background { self.bar.bump(); } else {
             self.bring(id);
-            let mut s = Spring::new(0.0, 0.9, 170.0);
+            let mut s = if self.form == Form::Desktop { Spring::new(0.0, 1.0, 700.0) } else { Spring::new(0.0, 0.9, 170.0) };
             s.go(1.0);
             self.slide = None;
             self.rise = Some((id, s));
@@ -320,7 +320,7 @@ impl Frost {
         let dir = if ix(id) > ix(from) { 1.0 } else { -1.0 };
         self.bring(id);
         if self.over.amount() > 0.01 || self.form == Form::Desktop && self.store.prefs.turn == Turn::Off { return; }
-        let mut s = Spring::new(0.0, 0.95, if self.form == Form::Desktop && self.store.prefs.turn == Turn::Fade { 420.0 } else { 260.0 });
+        let mut s = if self.form == Form::Desktop && self.store.prefs.turn == Turn::Fade { Spring::new(0.0, 1.0, 620.0) } else { Spring::new(0.0, 0.95, 260.0) };
         s.go(1.0);
         self.rise = None;
         self.slide = Some(Slide { a: from, b: Some(id), dir, s, held: false });
@@ -355,7 +355,7 @@ impl Frost {
             self.rise = None;
             self.selected = None;
             if t.live && self.over.amount() < 0.01 {
-                let mut s = Spring::new(0.0, 1.0, 190.0);
+                let mut s = Spring::new(0.0, 1.0, if self.form == Form::Desktop { 700.0 } else { 190.0 });
                 s.go(1.0);
                 self.leaving.push((id, s));
             } else if t.live { self.cmds.push(Cmd::Close { id }); }
@@ -653,6 +653,16 @@ impl Frost {
 
     pub(crate) fn run(&mut self, s: &mut Spring) { if self.store.prefs.reduce_motion { s.set(s.to); } else if s.step(self.dt * self.store.prefs.pace / 100.0) { self.moving = true; } }
 
+    /// For what appears and goes away. On a computer it only fades, right where it lies: from here on
+    /// everything in `ui` is as faint as `s` says, and the shape is the final one at once.
+    pub(crate) fn appear(&mut self, ui: &mut Ui, s: &mut Spring) -> f32 {
+        if self.form == Form::Phone { self.run(s); return s.x; }
+        s.tune(1.0, 620.0);
+        self.run(s);
+        ui.set_opacity(s.x.clamp(0.0, 1.0));
+        1.0
+    }
+
     /// Draws everything into `ui`. Ask for the next frame while [`Frost::is_moving`].
     pub fn frame(&mut self, ui: &mut Ui) -> Frame {
         let ctx = ui.ctx().clone();
@@ -678,6 +688,7 @@ impl Frost {
 
         if self.tabs.is_empty() && self.over.is_open() { self.over.shut(); }
         let mut o = self.over.s;
+        if self.form == Form::Desktop { o.tune(1.0, 520.0); }
         self.run(&mut o);
         self.over.s = o;
 
@@ -690,8 +701,11 @@ impl Frost {
         else if self.form == Form::Desktop { self.dock(ui); }
         else if !self.page_keys { self.bar(ui); }
         self.find_bar(ui);
+        ui.set_opacity(1.0);
         self.search_panel(ui);
+        ui.set_opacity(1.0);
         self.panel(ui);
+        ui.set_opacity(1.0);
         self.popups_ui(ui);
 
         // pictures of pages for the overview, once they have come to rest
@@ -779,8 +793,8 @@ impl Frost {
             if !done || s.held {
                 if desktop && self.store.prefs.turn == Turn::Fade {
                     let v = v.clamp(0.0, 1.0);
-                    out.push(full(s.a, way(-s.dir * 14.0 * v), if clear { 1.0 - ramp(v, 0.0, 0.55) } else { 1.0 }));
-                    if let Some(b) = s.b { out.push(full(b, way(s.dir * 26.0 * (1.0 - v)), ramp(v, if clear { 0.25 } else { 0.0 }, 0.9))); }
+                    out.push(full(s.a, vec2(0.0, 0.0), if clear { 1.0 - ramp(v, 0.0, 0.55) } else { 1.0 }));
+                    if let Some(b) = s.b { out.push(full(b, vec2(0.0, 0.0), ramp(v, if clear { 0.25 } else { 0.0 }, 0.9))); }
                 } else {
                     let w = if up { area.height() } else { area.width() } + GAP;
                     out.push(full(s.a, way(-s.dir * v * w), 1.0));
@@ -796,17 +810,19 @@ impl Frost {
                 // so swapping them at one moment would leave a hole for a frame
                 let hand = o < 0.999 || self.over.rests(id, self.private());
                 let solid = if clear { lerp(rest, 1.0, ramp(o, 0.0, 0.5)) } else { 0.0 };
-                if hand { let card = self.card_rect(id); out.push(PageLayer { rect: lerp_rect(area, card, o), radius: lerp(round, 18.0, ramp(o, 0.0, 0.3)), solid, ..full(id, vec2(0.0, 0.0), 1.0) }); }
+                // on a computer it only fades away where it is, and the cards appear in its place
+                if hand && desktop { out.push(full(id, vec2(0.0, 0.0), 1.0 - o.min(1.0))); }
+                else if hand { let card = self.card_rect(id); out.push(PageLayer { rect: lerp_rect(area, card, o), radius: lerp(round, 18.0, ramp(o, 0.0, 0.3)), solid, ..full(id, vec2(0.0, 0.0), 1.0) }); }
             } else if let Some((r, mut s)) = self.rise.take() {
                 self.run(&mut s);
                 let under = self.neighbour(-1, false).filter(|_| r == id);
                 if s.moving() && r == id {
                     if let Some(u) = under && self.tab(u).is_some_and(|t| t.live) { out.push(full(u, vec2(0.0, 0.0), if clear { 1.0 - ramp(s.x, 0.0, 0.4) } else { 1.0 })); }
-                    // on a computer it only comes a little closer; a whole window flying up is too much
-                    let (small, far) = if desktop { (0.035, 0.03) } else { (0.10, 0.22) };
+                    // on a computer it only appears; a whole window flying up is too much
+                    let (small, far) = if desktop { (0.0, 0.0) } else { (0.10, 0.22) };
                     let size = area.size() * (1.0 - small + small * s.x);
                     let rect = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top() + (1.0 - s.x) * area.height() * far), size);
-                    out.push(PageLayer { rect, radius: lerp(22.0, round, ramp(s.x, 0.8, 1.0)), ..full(id, vec2(0.0, 0.0), ramp(s.x, 0.0, 0.45)) });
+                    out.push(PageLayer { rect, radius: if desktop { round } else { lerp(22.0, round, ramp(s.x, 0.8, 1.0)) }, ..full(id, vec2(0.0, 0.0), ramp(s.x, 0.0, if desktop { 0.95 } else { 0.45 })) });
                     self.rise = Some((r, s));
                 } else { out.push(full(id, vec2(0.0, 0.0), 1.0)); }
             } else { out.push(full(id, vec2(0.0, 0.0), 1.0)); }
@@ -815,12 +831,12 @@ impl Frost {
         for (id, mut s) in std::mem::take(&mut self.leaving) {
             self.run(&mut s);
             if s.moving() {
-                let (small, far) = if desktop { (0.05, 0.06) } else { (0.14, 0.9) };
+                let (small, far) = if desktop { (0.0, 0.0) } else { (0.14, 0.9) };
                 if clear { for l in &mut out { l.alpha *= ramp(s.x, 0.15, 0.7); } }
                 let size = area.size() * (1.0 - small * s.x);
                 let rect = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top() + s.x * area.height() * far), size);
-                let gone = if desktop { ramp(s.x, 0.0, 0.6) } else { ramp(s.x, 0.45, 0.95) };
-                out.push(PageLayer { rect, radius: lerp(round, 22.0, ramp(s.x, 0.0, 0.1)), ..full(id, vec2(0.0, 0.0), 1.0 - gone) });
+                let gone = if desktop { ramp(s.x, 0.0, 0.95) } else { ramp(s.x, 0.45, 0.95) };
+                out.push(PageLayer { rect, radius: if desktop { round } else { lerp(round, 22.0, ramp(s.x, 0.0, 0.1)) }, ..full(id, vec2(0.0, 0.0), 1.0 - gone) });
                 stay.push((id, s));
             } else { self.cmds.push(Cmd::Close { id }); }
         }

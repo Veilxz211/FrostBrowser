@@ -20,13 +20,11 @@ pub(crate) struct Search {
     at: usize,
     moved: bool,
     height: Spring,
-    /// What it grows out of, if not out of the bar.
-    pub from: Option<Rect>,
 }
 
 impl Search {
     pub fn new() -> Self {
-        Search { s: Spring::new(0.0, 0.82, 330.0), open: false, fresh: false, text: String::new(), asked: String::new(), new_tab: false, private: false, suggestions: vec![], stale: false, hits: vec![], at: 0, moved: false, height: Spring::new(0.0, 0.9, 420.0), from: None }
+        Search { s: Spring::new(0.0, 0.82, 330.0), open: false, fresh: false, text: String::new(), asked: String::new(), new_tab: false, private: false, suggestions: vec![], stale: false, hits: vec![], at: 0, moved: false, height: Spring::new(0.0, 0.9, 420.0) }
     }
     pub fn amount(&self) -> f32 { self.s.x.clamp(0.0, 1.0) }
     pub fn is_open(&self) -> bool { self.open }
@@ -34,7 +32,6 @@ impl Search {
         self.open = true; self.fresh = true; self.new_tab = new_tab; self.private = private;
         self.text = text.into(); self.asked = text.into(); self.suggestions.clear(); self.stale = true; self.at = 0; self.moved = false;
         self.s.go(1.0);
-        self.from = None;
     }
     pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
 }
@@ -66,15 +63,14 @@ impl Frost {
 
     pub(crate) fn search_panel(&mut self, ui: &mut Ui) {
         let mut s = self.search.s;
-        self.run(&mut s);
+        let k = self.appear(ui, &mut s);
         self.search.s = s;
-        let k = s.x;
-        if k < 0.004 && !self.search.open { return; }
+        if s.x < 0.004 && !self.search.open { return; }
         let o = k.clamp(0.0, 1.0);
         let p = if self.search.private { crate::theme::Palette::private() } else { self.p };
         let desktop = self.form == Form::Desktop;
-        // on a computer it opens out of the address, or out of the plus for a new tab, and comes to the middle
-        let from = if !desktop { self.geo().cap } else if self.search.new_tab && self.selected.is_some() { self.dock.plus } else { self.search.from.or(self.address_rect()).unwrap_or(self.dock.plus) };
+        // on a phone it opens out of the bar, on a computer it appears in the middle
+        let from = if desktop { self.screen } else { self.geo().cap };
         let painter = ui.painter().clone();
         let dim = if desktop { 0.6 } else { 1.0 };
         painter.rect_filled(self.screen, 0.0, a(egui::Color32::BLACK, if p.dark { 0.46 } else { 0.26 } * o * dim));
@@ -88,6 +84,7 @@ impl Frost {
         let field_h = if desktop { 60.0 } else { from.height() };
         let want = n as f32 * ROW + if n > 0 { 14.0 } else { 0.0 };
         let mut h = self.search.height;
+        if desktop { h.tune(1.0, 900.0); }
         if self.search.fresh { h.set(want); } else { h.go(want); }
         self.run(&mut h);
         self.search.height = h;

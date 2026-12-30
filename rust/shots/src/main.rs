@@ -253,7 +253,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 12] = [("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 13] = [("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -279,6 +279,17 @@ fn s_looks(out: PathBuf) {
     for dark in [false, true] {
         let mut s = Stage::new(if dark { "ld" } else { "ll" }, out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = true; if dark { st.prefs.side = Side::Right; } });
         s.step(100); s.to(s.frost.tab_place(1).unwrap().center()); s.step(60); s.shot(if dark { "looks_slim_dark" } else { "looks_slim" });
+    }
+}
+/// How things appear, picture after picture: they fade where they are.
+fn s_calm(out: PathBuf) {
+    let (ctrl, none) = (Modifiers::CTRL, Modifiers::NONE);
+    let mut s = Stage::new("calm", out, Form::Desktop, true, tabs);
+    s.step(90);
+    for (name, k, m) in [("search", Key::T, ctrl), ("settings", Key::Comma, ctrl), ("menu", Key::F, Modifiers::ALT), ("cards", Key::A, ctrl | Modifiers::SHIFT), ("find", Key::F, ctrl), ("turn", Key::Tab, ctrl)] {
+        s.key(k, m);
+        for i in 0..3 { s.step(if i == 0 { 2 } else { 3 }); s.shot(&format!("calm_{name}{i}")); }
+        s.step(60); s.key(Key::Escape, none); s.step(4); s.shot(&format!("calm_{name}3")); s.step(60);
     }
 }
 /// The bar along the top, and the window without it.

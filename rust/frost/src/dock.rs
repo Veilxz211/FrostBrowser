@@ -65,8 +65,8 @@ impl Dock {
     pub fn new() -> Self {
         let r = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
         Dock {
-            rect: r, home: r, from: r, glide: Spring::new(1.0, 0.86, 210.0), shape: None, views: vec![], scroll: Spring::new(0.0, 1.0, 260.0), left: Spring::new(0.0, 0.8, 300.0), right: Spring::new(0.0, 0.8, 300.0),
-            chosen: None, knob: None, frozen: None, count: 0, held: None, row: r, hot: None, now: None, card: Spring::new(0.0, 0.8, 420.0), card_at: Spring::new(0.0, 0.85, 340.0), shown: None, under: None, menu_of: 0,
+            rect: r, home: r, from: r, glide: Spring::new(1.0, 1.0, 420.0), shape: None, views: vec![], scroll: Spring::new(0.0, 1.0, 260.0), left: Spring::new(0.0, 1.0, 800.0), right: Spring::new(0.0, 1.0, 800.0),
+            chosen: None, knob: None, frozen: None, count: 0, held: None, row: r, hot: None, now: None, card: Spring::new(0.0, 1.0, 900.0), card_at: Spring::new(0.0, 1.0, 800.0), shown: None, under: None, menu_of: 0,
             address: Rect::NOTHING, address_hover: 0.0, plus: r, more: r, max: Rect::NOTHING, pulling: None,
         }
     }
@@ -122,8 +122,6 @@ impl Frost {
         if r.height() < 40.0 { r.max.y = r.min.y + 40.0; }
         self.area = r;
     }
-    /// Where the search panel grows from.
-    pub(crate) fn address_rect(&self) -> Option<Rect> { (self.form == Form::Desktop && self.dock.address.is_positive()).then_some(self.dock.address) }
 
     /// The whole panel.
     pub(crate) fn dock(&mut self, ui: &mut Ui) {
@@ -227,7 +225,7 @@ impl Frost {
         let n = self.deck(self.private()).len();
         let on = n > 0;
         let go = self.tap(ui, painter, d, r, Key { name: "cards", on, says: (tr("Wszystkie karty", "All tabs"), "Ctrl ⇧ A") });
-        let c = Rect::from_center_size(r.center(), Vec2::splat(18.0 * (1.0 + 0.25 * bump)));
+        let c = Rect::from_center_size(r.center(), Vec2::splat(18.0));
         let ink = mix(self.lit(on), self.p.ink, bump);
         painter.rect_stroke(c, draw::radius(5.5), Stroke::new(1.5, ink), StrokeKind::Middle);
         painter.text(c.center(), Align2::CENTER_CENTER, if n > 99 { "∞".into() } else { n.to_string() }, draw::bold(if n > 9 { 9.5 } else { 10.5 }), ink);
@@ -492,7 +490,7 @@ impl Frost {
             painter.rect_filled(b2, draw::radius(rad), a(p.chip, 1.0 + 0.9 * v));
             if host == here { painter.rect_stroke(b2, draw::radius(rad), Stroke::new(1.4, a(p.accent, 0.75)), StrokeKind::Inside); }
             let tex = self.icon(&ui.ctx().clone(), &host);
-            draw::favicon(painter, Rect::from_center_size(b.center(), Vec2::splat(20.0 + 2.0 * v)), tex.as_ref(), &host, 1.0);
+            draw::favicon(painter, Rect::from_center_size(b.center(), Vec2::splat(20.0)), tex.as_ref(), &host, 1.0);
             if open.is_some() && host != here { painter.circle_filled(pos2(b.center().x, b.bottom() - 5.0), 1.8, p.ink); }
             if q.hovered() { d.now = Some((Hot::Link(i), b)); }
             // a page that is open already isn't opened twice
@@ -597,7 +595,6 @@ impl Frost {
             if q.hovered() { d.now = Some((Hot::Tip(tr("Adres i szukanie", "Address and search"), "Ctrl L"), r)); }
         } else {
             let shown = 1.0 - name.abs().min(1.0);
-            let dx = name * 22.0;
             draw::glyph(painter, pos2(r.left() + 20.0, c), g, 15.0, ink);
             let hearty = some && (liked || d.address_hover > 0.01);
             let end = r.right() - if hearty { 37.0 } else { 12.0 };
@@ -605,8 +602,8 @@ impl Frost {
             let clip = painter.with_clip_rect(Rect::from_min_max(pos2(left - 3.0, r.top()), pos2(end, r.bottom())).intersect(painter.clip_rect()));
             let g = draw::line(&clip, &words, if some { draw::semi(14.0) } else { draw::text(13.5) }, a(if some { p.content } else { p.secondary }, shown), end - left);
             let w = g.size().x;
-            draw::put(&clip, g, pos2(left + dx, c), Align2::LEFT_CENTER);
-            if !rest.is_empty() && end - left - w > 24.0 { let g = draw::fading(&clip, &rest, draw::text(14.0), a(p.secondary, shown * 0.9), end - left - w); draw::put(&clip, g, pos2(left + w + dx, c), Align2::LEFT_CENTER); }
+            draw::put(&clip, g, pos2(left, c), Align2::LEFT_CENTER);
+            if !rest.is_empty() && end - left - w > 24.0 { let g = draw::fading(&clip, &rest, draw::text(14.0), a(p.secondary, shown * 0.9), end - left - w); draw::put(&clip, g, pos2(left + w, c), Align2::LEFT_CENTER); }
             if hearty {
                 let q = ui.interact(heart, ui.scope_id().with("dock heart"), Sense::click());
                 if q.hovered() { painter.rect_filled(heart, draw::radius(14.0), a(p.hover, 1.7)); }
@@ -658,13 +655,12 @@ impl Frost {
         for (i, mut v) in old.into_iter().enumerate() {
             if deck.contains(&v.id) { have.push(v); } else { if !v.gone { v.gone = true; v.w.go(0.0); v.seen.go(0.0); } gone.push((i, v)); }
         }
-        for (i, id) in deck.iter().enumerate() {
+        for id in &deck {
             match have.iter().position(|v| v.id == *id) {
                 Some(k) => d.views.push(have.swap_remove(k)),
                 None => {
-                    let mut v = View { id: *id, w: Spring::new(if fresh { each } else { 0.0 }, 0.86, 330.0), shift: Spring::new(0.0, 0.80, 400.0), seen: Spring::new(0.0, 0.9, 260.0), base: 0.0, gone: false, hover: 0.0, cross: 0.0, host: String::new(), name: String::new() };
+                    let mut v = View { id: *id, w: Spring::new(if fresh { each } else { 0.0 }, 1.0, 700.0), shift: Spring::new(0.0, 1.0, 700.0), seen: Spring::new(0.0, 1.0, 600.0), base: 0.0, gone: false, hover: 0.0, cross: 0.0, host: String::new(), name: String::new() };
                     v.seen.go(1.0);
-                    if fresh { v.shift.x = 16.0 + 7.0 * i.min(12) as f32; }
                     d.views.push(v);
                 }
             }
@@ -726,15 +722,12 @@ impl Frost {
         let place = |from: f32, to: f32| if up { Rect::from_min_max(pos2(all.left(), start + from - shift), pos2(all.right(), start + to - shift)) } else { Rect::from_min_max(pos2(start + from - shift, all.top()), pos2(start + to - shift, all.bottom())) };
         let round = |r: Rect| pr.tab_round.min(r.width() / 2.0).min(r.height() / 2.0);
 
-        // ---- the light under the chosen one: its edges run at different speeds, so it stretches like a drop
+        // ---- the light under the chosen one glides from tab to tab
         let edges = |id: TabId| d.views.iter().find(|v| v.id == id).map(|v| (v.base + v.shift.x, v.base + v.shift.x + v.w.x));
         let mut knob = None;
         if let Some((l, r)) = edges(cur) {
             if d.chosen != Some(cur) {
                 if let Some((ol, or)) = d.knob {
-                    let fwd = l > ol;
-                    d.left.tune(0.80, if fwd { 170.0 } else { 420.0 });
-                    d.right.tune(0.80, if fwd { 420.0 } else { 170.0 });
                     d.left.x = ol - l; d.right.x = or - r;
                     d.left.go(0.0); d.right.go(0.0);
                 }
@@ -750,9 +743,6 @@ impl Frost {
         let clip = painter.with_clip_rect(all.expand2(if most > 0.0 { Vec2::ZERO } else { vec2(2.0, 2.0) }).intersect(painter.clip_rect()));
         let lamp = if p.dark { mix(p.pop, p.accent, 0.34) } else { mix(p.pop, p.accent, 0.13) };
         if let Some(k) = knob {
-            let pace = ((d.left.x - d.right.x).abs() / 120.0).min(1.0);
-            // it gets thinner the more it is drawn out
-            let k = k.shrink2(if up { vec2(3.0 * pace, 0.0) } else { vec2(0.0, 3.0 * pace) });
             let rad = round(k);
             match pr.tab_look {
                 TabLook::Soft => { clip.rect_filled(k, draw::radius(rad), lamp); clip.rect_stroke(k, draw::radius(rad), Stroke::new(1.0, a(p.accent, 0.32)), StrokeKind::Inside); }
@@ -803,11 +793,9 @@ impl Frost {
             if v.hover > 0.0 && near < 0.99 { clip.rect_filled(r, draw::radius(rad), a(p.hover, 1.6 * k * v.hover * (1.0 - near))); }
             let bright = pr.tab_look == TabLook::Color && !held;
             let ink = |c: Color32| if bright { mix(c, WHITE, near) } else { c };
-            // it comes in from the side and leaves the same way
-            let off = (1.0 - k) * if v.gone { -10.0 } else { 18.0 };
-            let c = pos2(if up { off } else { 0.0 }, r.center().y + if up { 0.0 } else { off });
+            let c = r.center();
             let inner = clip.with_clip_rect(r.intersect(clip.clip_rect()));
-            let ic = pos2(if slim { r.center().x } else { r.left() + 21.0 + c.x }, c.y);
+            let ic = pos2(if slim { r.center().x } else { r.left() + 21.0 }, c.y);
             if busy { draw::spinner(&inner, ic, 7.5, self.time, a(ink(p.ink), k)); self.moving = true; } else {
                 let host = v.host.clone();
                 let tex = self.icon(&ctx, &host);
@@ -842,7 +830,7 @@ impl Frost {
                 end = s.left() - 2.0;
             }
             v.hover = ease(v.hover, if over && d.held.is_none() { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
-            let left = r.left() + 39.0 + c.x;
+            let left = r.left() + 39.0;
             let words = inner.with_clip_rect(Rect::from_min_max(pos2(left, r.top()), pos2(end, r.bottom())).intersect(inner.clip_rect()));
             // cut for the width it is going to have, so the words don't flicker on the way
             let more = if up { 0.0 } else if v.gone { 200.0 } else { (v.w.to - v.w.x).max(0.0) };
@@ -979,7 +967,7 @@ impl Frost {
         let p = self.p;
         let o = ramp(d.card.x, 0.0, 0.8);
         let painter = ui.painter().clone();
-        let (cap, s, at, away) = (d.under.unwrap_or(d.rect), self.screen.shrink(8.0), d.card_at.x, 10.0 - 10.0 * (1.0 - d.card.x));
+        let (cap, s, at, away) = (d.under.unwrap_or(d.rect), self.screen.shrink(8.0), d.card_at.x, 10.0);
         let fit = |w: f32, h: f32| {
             let c = |x: f32, half: f32, lo: f32, hi: f32| x.clamp(lo + half, (hi - half).max(lo + half));
             match side {

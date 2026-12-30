@@ -62,18 +62,22 @@ fn refuse(q: &Ask) -> Cmd { match q.what { What::Permit { .. } => Cmd::Permit { 
 impl Frost {
     pub(crate) fn popups_ui(&mut self, ui: &mut Ui) {
         self.crank_ui(ui);
+        ui.set_opacity(1.0);
         self.question(ui);
+        ui.set_opacity(1.0);
         self.page_menu(ui);
+        ui.set_opacity(1.0);
         self.toast_ui(ui);
+        ui.set_opacity(1.0);
     }
 
     // ---------------------------------------------------------------- the page's menu
 
     fn page_menu(&mut self, ui: &mut Ui) {
         let Some(mut m) = self.popups.menu.take() else { return };
-        self.run(&mut m.s);
+        let o = self.appear(ui, &mut m.s).clamp(0.0, 1.0);
         if m.done && m.s.x < 0.01 { return; }
-        let o = m.s.x.clamp(0.0, 1.0);
+        let ready = m.s.x > 0.3;
         let p = self.p;
         let painter = ui.painter().clone();
         const ROW: f32 = 36.0;
@@ -112,7 +116,7 @@ impl Frost {
                 draw::label(&clip, pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, &it.label, draw::text(14.0), a(if it.enabled { p.content } else { p.secondary }, al * if it.enabled { 1.0 } else { 0.55 }), wide - 60.0);
                 if it.checked { draw::glyph(&clip, pos2(row.right() - 16.0, row.center().y), icon::CHECK, 15.0, a(p.ink, al)); }
                 if !it.items.is_empty() { draw::glyph(&clip, pos2(row.right() - 16.0, row.center().y), icon::CARET_RIGHT, 13.0, a(p.secondary, al)); }
-                if q.clicked() && it.enabled && it.items.is_empty() && o > 0.3 { picked = Some(it.id); }
+                if q.clicked() && it.enabled && it.items.is_empty() && ready { picked = Some(it.id); }
             }
             (full, hot)
         };
@@ -139,8 +143,8 @@ impl Frost {
         // only questions of the page that is in sight
         let Some(i) = self.popups.asks.iter().position(|q| Some(q.tab) == self.selected) else { return };
         let mut q = self.popups.asks.remove(i);
-        self.run(&mut q.s);
-        let o = q.s.x;
+        let o = self.appear(ui, &mut q.s);
+        let ready = q.s.x > 0.9;
         let p = self.p;
         let painter = ui.painter().clone();
         let login = matches!(q.what, What::Login { .. });
@@ -198,7 +202,7 @@ impl Frost {
             if i == 1 { draw::gradient(&painter, if resp.hovered() { b.expand(1.0) } else { b }, 21.0, a(p.accent2, al), a(p.accent, al)); } else { painter.rect_filled(b, draw::radius(21.0), a(p.chip, if resp.hovered() { al * 1.3 } else { al })); }
             draw::label(&painter, b.center(), Align2::CENTER_CENTER, name, draw::semi(14.5), a(if i == 1 { Color32::WHITE } else { p.content }, al), half - 16.0);
             // a question that has only just come up can't be answered by a click meant for the page
-            if resp.clicked() && o > 0.9 { answer = Some(i == 1); }
+            if resp.clicked() && ready { answer = Some(i == 1); }
         }
         match answer {
             None => self.popups.asks.insert(i, q),
@@ -215,11 +219,10 @@ impl Frost {
     pub(crate) fn find_bar(&mut self, ui: &mut Ui) {
         let mut s = self.popups.find;
         s.go(if self.popups.find_open { 1.0 } else { 0.0 });
-        self.run(&mut s);
+        let o = self.appear(ui, &mut s);
         self.popups.find = s;
         if s.x < 0.01 { return; }
         let p = self.p;
-        let o = s.x;
         let painter = ui.painter().clone();
         let low = self.foot();
         let w = 420.0f32.min(self.screen.width() - 24.0);
@@ -256,10 +259,9 @@ impl Frost {
         let Some(mut t) = self.popups.toast.take() else { return };
         if t.until < 0.0 { t.until = self.time - t.until; }
         if self.time > t.until { t.s.go(0.0); }
-        self.run(&mut t.s);
+        let o = self.appear(ui, &mut t.s);
         if t.s.to == 0.0 && t.s.x < 0.01 { if let Then::Popup(token) = t.then { self.cmds.push(Cmd::PopupDrop { token }); } return; }
         let p = self.p;
-        let o = t.s.x;
         let painter = ui.painter().clone();
         let al = ramp(o, 0.0, 0.5);
         let phone = self.form == Form::Phone;
@@ -267,7 +269,7 @@ impl Frost {
         let b = draw::line(&painter, &t.button, draw::semi(13.5), a(p.ink, al), 100.0);
         let bw = if t.button.is_empty() { 18.0 } else { b.size().x + 42.0 };
         let w = 46.0 + g.size().x + bw;
-        // it drops out of the strip at the top
+        // on a phone it drops out of the strip at the top
         let c = pos2(self.middle(), self.area.top() + if phone { 38.0 } else { 34.0 } - 70.0 * (1.0 - o));
         let r = Rect::from_center_size(c, vec2(w * lerp(0.7, 1.0, o), 44.0));
         draw::shadow(&painter, r, 22.0, 34.0, if p.dark { 0.5 } else { 0.18 } * al);

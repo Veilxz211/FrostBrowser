@@ -137,7 +137,9 @@ impl Frost {
         self.over.scroll = scroll;
         let bg = ui.interact(self.area, ui.scope_id().with("cards bg"), Sense::click());
         if bg.clicked() && self.over.open { self.over.shut(); }
-        let alpha = ramp(o, 0.52, 0.95);
+        // on a computer the cards appear where they are; on a phone the page shrinks into its own
+        let desktop = self.form == Form::Desktop;
+        let alpha = if desktop { o.min(1.0) } else { ramp(o, 0.52, 0.95) };
         if deck.is_empty() {
             let c = pos2(self.area.center().x, self.area.center().y - 40.0);
             draw::glyph(&painter, c, icon::DETECTIVE, 54.0, a(p.ink, 0.8 * alpha));
@@ -159,15 +161,15 @@ impl Frost {
             let mut r = Rect::from_min_size(pos2(sx.x, sy.x - self.over.scroll.at), size);
             let cur = self.selected == Some(*id);
             // the others come up a little behind
-            let own = if cur { 1.0 } else { alpha };
-            if !cur { r = Rect::from_center_size(r.center() + vec2(0.0, 26.0 * (1.0 - alpha)), r.size() * lerp(0.93, 1.0, alpha)); }
+            let own = if cur && !desktop { 1.0 } else { alpha };
+            if !cur && !desktop { r = Rect::from_center_size(r.center() + vec2(0.0, 26.0 * (1.0 - alpha)), r.size() * lerp(0.93, 1.0, alpha)); }
             let mut fade = 1.0;
             if let Some((_, d)) = self.over.drag.filter(|x| x.0 == *id) { r = r.translate(vec2(d.x * 0.15, d.y)); fade = 1.0 - ramp(d.y.abs(), 60.0, 320.0) * 0.7; }
             if !r.expand(60.0).intersects(self.area) { continue; }
             let resp = ui.interact(r.union(Rect::from_min_size(r.left_bottom(), vec2(r.width(), TITLE))), ui.scope_id().with(("card", id)), Sense::click_and_drag());
             let hov = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && self.over.open, 0.12);
             let r2 = r.expand(3.0 * hov);
-            let landed = !cur || o >= 0.999;
+            let landed = !cur || desktop || o >= 0.999;
             if cur && !landed && !self.over.open && o > 0.8 && let Some(s) = self.tab(*id).and_then(|t| t.snap.clone()) {
                 // the picture lets go of the page a moment after it set off, when the page is surely there
                 draw::picture(&painter, &s, crate::math::lerp_rect(self.area, self.card_rect(*id), o), 18.0 * ramp(o, 0.0, 0.3), 1.0, true);
@@ -180,13 +182,13 @@ impl Frost {
                 if snap.is_some() { painter.rect_filled(r2, draw::radius(18.0), a(self.tab(*id).and_then(|t| t.ground).unwrap_or(p.pop), at)); }
                 match &snap {
                     Some(s) => draw::picture(&painter, s, r2, 18.0, at, true),
-                    None => if !cur || !self.tab(*id).is_some_and(|t| t.live) {
+                    None => if !cur || desktop || !self.tab(*id).is_some_and(|t| t.live) {
                         painter.rect_filled(r2, draw::radius(18.0), a(top.unwrap_or(p.pop), at));
                         let tex = self.icon(&ui.ctx().clone(), &host);
                         draw::favicon(&painter, Rect::from_center_size(r2.center(), Vec2::splat(52.0)), tex.as_ref(), &host, at);
                     },
                 }
-                let line = if cur { a(p.accent2, 0.9 * ramp(o, 0.8, 1.0)) } else { a(p.outline, at) };
+                let line = if cur { a(p.accent2, 0.9 * if desktop { at } else { ramp(o, 0.8, 1.0) }) } else { a(p.outline, at) };
                 painter.rect_stroke(if cur { r2.expand(2.5) } else { r2 }, draw::radius(if cur { 20.5 } else { 18.0 }), Stroke::new(if cur { 2.2 } else { 1.0 }, line), if cur { egui::StrokeKind::Middle } else { egui::StrokeKind::Inside });
             }
             let ty = r2.bottom() + TITLE / 2.0 + 1.0;
@@ -226,14 +228,14 @@ impl Frost {
         gone.retain_mut(|(r, tex, s)| {
             self.run(s);
             if !s.moving() { return false; }
-            let q = Rect::from_center_size(r.center() - vec2(0.0, 220.0 * s.x), r.size() * (1.0 - 0.12 * s.x));
+            let q = if desktop { *r } else { Rect::from_center_size(r.center() - vec2(0.0, 220.0 * s.x), r.size() * (1.0 - 0.12 * s.x)) };
             let al = 1.0 - ramp(s.x, 0.0, 0.85);
             match tex { Some(t) => draw::picture(&painter, t, q, 18.0, al, true), None => { painter.rect_filled(q, draw::radius(18.0), a(p.pop, al)); } }
             true
         });
         self.over.gone = gone;
         if let Some((id, r, tex)) = close {
-            let mut s = Spring::new(0.0, 1.0, 200.0);
+            let mut s = Spring::new(0.0, 1.0, if desktop { 700.0 } else { 200.0 });
             s.go(1.0);
             self.over.gone.push((r, tex, s));
             self.cmds.push(Cmd::Tick(0.7));

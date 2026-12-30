@@ -1,5 +1,5 @@
 //! History, downloads, favourites and settings: a card in the middle on a computer, a sheet on a phone.
-use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, lerp, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Language, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
+use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Language, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,10 +34,10 @@ enum Do { Open(String), Forget(String), ClearHistory, File(String), Show(String)
 impl Frost {
     pub(crate) fn panel(&mut self, ui: &mut Ui) {
         let mut s = self.panels.s;
-        self.run(&mut s);
+        let k = self.appear(ui, &mut s);
         self.panels.s = s;
         if s.x < 0.004 && !self.panels.open { return; }
-        let o = s.x.clamp(0.0, 1.0);
+        let o = k.clamp(0.0, 1.0);
         let p = self.p;
         let painter = ui.painter().clone();
         let phone = self.form == Form::Phone;
@@ -51,13 +51,13 @@ impl Frost {
             if ui.interact(self.screen, ui.scope_id().with("panel scrim"), Sense::click()).clicked() { self.panels.shut(); }
         }
         let size = if phone { vec2(self.screen.width(), self.screen.height() - self.insets.0 - 24.0) } else { vec2((self.screen.width() - 48.0).min(if self.panels.which == Which::Settings { 880.0 } else { 720.0 }), (self.screen.height() - 90.0).min(720.0)) };
-        let at = if phone { pos2(self.screen.center().x, self.screen.bottom() - size.y / 2.0 + size.y * (1.0 - s.x)) } else {
+        let at = if phone { pos2(self.screen.center().x, self.screen.bottom() - size.y / 2.0 + size.y * (1.0 - k)) } else {
             // beside the bar, so that what is being changed there can be seen
             let half = size.x / 2.0 + 8.0;
             let x = self.middle().clamp(self.screen.left() + half, (self.screen.right() - half).max(self.screen.left() + half));
-            pos2(x, self.screen.center().y + 46.0 * (1.0 - s.x))
+            pos2(x, self.screen.center().y)
         };
-        let r = Rect::from_center_size(at, size * if phone { 1.0 } else { lerp(0.94, 1.0, s.x) });
+        let r = Rect::from_center_size(at, size);
         let al = ramp(o, 0.0, 0.5);
         ui.interact(r, ui.scope_id().with("panel body"), Sense::click());
         draw::shadow(&painter, r, 28.0, 60.0, if p.dark { 0.55 } else { 0.22 } * al);

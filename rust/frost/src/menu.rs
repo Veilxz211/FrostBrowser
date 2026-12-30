@@ -79,11 +79,10 @@ impl Frost {
     /// Called with the popups, so it lies above everything of the page.
     pub(crate) fn crank_ui(&mut self, ui: &mut Ui) {
         let mut s = self.crank.s;
-        if !self.crank.held { self.run(&mut s); }
+        let k = if self.crank.held { s.x } else { self.appear(ui, &mut s) };
         self.crank.s = s;
         if self.crank.like.step(self.dt) { self.moving = true; }
-        let k = s.x;
-        if k < 0.004 && !self.crank.is_open() { self.crank.tools = false; return; }
+        if s.x < 0.004 && !self.crank.is_open() { self.crank.tools = false; return; }
         let p = self.p;
         let desktop = self.form == Form::Desktop;
         // it grows out of its button: up or down, to the left or to the right, wherever there is room
@@ -126,18 +125,18 @@ impl Frost {
             let pop = pop_ease(e);
             let place = Rect::from_min_size(pos2(if to_left { foot.x - w } else { foot.x } + PAD, if up { foot.y - PAD - (n - i) as f32 * ROW + (1.0 - pop) * 16.0 } else { foot.y + PAD + i as f32 * ROW - (1.0 - pop) * 16.0 }), vec2(w - 2.0 * PAD, ROW));
             let resp = ui.interact(place.intersect(r), ui.scope_id().with(("crank", i, self.crank.tools)), Sense::click());
-            let live = self.crank.open && o > 0.8;
+            let live = self.crank.open && s.x > 0.8;
             let v = crate::bar::ease(self.crank.hover[i.min(11)], if resp.hovered() && live { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
             self.crank.hover[i.min(11)] = v;
             if v > 0.0 { clip.rect_filled(place.shrink2(vec2(0.0, 1.0)), draw::radius(16.0), a(p.hover, v)); }
             let c = if row.on { p.ink } else { p.content };
             let dot = pos2(place.left() + 24.0, place.center().y);
             let like = self.crank.like.now();
-            let beat = if row.act == Act::Like && self.crank.like.at < 1.0 { 1.0 + 0.45 * (std::f32::consts::PI * like).sin() * (1.0 - like) } else { 1.0 };
+            let beat = if row.act == Act::Like && self.crank.like.at < 1.0 && !desktop { 1.0 + 0.45 * (std::f32::consts::PI * like).sin() * (1.0 - like) } else { 1.0 };
             let size = 20.0 * (0.5 + 0.5 * pop) * beat;
             if row.act == Act::Like && row.on {
                 draw::glyph_filled(&clip, dot, fill::HEART, size, a(Color32::from_rgb(0xFF, 0x4D, 0x6D), e));
-                draw::splash(&painter, dot, 9.0, if self.crank.like.at < 1.0 { like } else { 1.0 }, Color32::from_rgb(0xFF, 0x4D, 0x6D), Color32::from_rgb(0xFF, 0xA3, 0xB5), 7, 0.8);
+                draw::splash(&painter, dot, 9.0, if self.crank.like.at < 1.0 && !desktop { like } else { 1.0 }, Color32::from_rgb(0xFF, 0x4D, 0x6D), Color32::from_rgb(0xFF, 0xA3, 0xB5), 7, 0.8);
             } else { draw::glyph(&clip, dot, row.icon, size, a(mix(c, p.ink, v), e)); }
             let bold = row.act == Act::Main;
             draw::label(&clip, pos2(place.left() + 48.0, place.center().y), Align2::LEFT_CENTER, row.label, if bold { draw::semi(14.5) } else { draw::text(14.5) }, a(c, e), place.width() - 110.0);
