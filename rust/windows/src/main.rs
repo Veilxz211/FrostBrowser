@@ -3,6 +3,8 @@
 #[cfg_attr(not(windows), allow(dead_code))]
 mod guard;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod icon;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod scriptlets;
 #[cfg(windows)]
 mod win;

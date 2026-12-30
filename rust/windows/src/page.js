@@ -18,6 +18,23 @@
   }, { capture: true, passive: true });
   addEventListener("wheel", () => { const t = document.scrollingElement; if (t && !last.has(t)) last.set(t, t.scrollTop); }, { capture: true, passive: true, once: true });
 
+  // ---- a page with a place of its own stays there: a link to another site opens beside it ----
+  let own = false;
+  w.addEventListener("message", (e) => { if (e.data && e.data.frost === "own") own = !!e.data.on; });
+  send({ k: "own" });
+  const bare_host = (h) => h.replace(/^(www|m)\./, "");
+  addEventListener("click", (e) => {
+    if (!own || e.defaultPrevented || !e.isTrusted || e.button || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+    const l = e.composedPath().find((x) => x.matches && x.matches("a[href],area[href]"));
+    if (!l || typeof l.href !== "string" || l.hasAttribute("download") || !/^(_self|_top|_parent)?$/i.test(l.target)) return;
+    let u; try { u = new URL(l.href); } catch (x) { return; }
+    // signing in comes back to where it began
+    if (!/^https?:$/.test(u.protocol) || bare_host(u.hostname) === bare_host(location.hostname) || /^(accounts?|login|logowanie|auth\d*|signin|sso|id|konto|oauth)\./.test(u.hostname)) return;
+    const was = l.getAttribute("target");
+    l.target = "_blank";
+    setTimeout(() => { if (was === null) l.removeAttribute("target"); else l.setAttribute("target", was); }, 0);
+  });
+
   // ---- the colour along its top ----
   const parse = (s) => { const m = /^rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?/.exec(s || ""); return m && (m[4] === undefined || +m[4] > 0.9) ? [m[1], m[2], m[3]].map((v) => Math.round(+v)) : null; };
   let told = "", timer = 0;
@@ -371,7 +388,20 @@
   };
   const more = () => { if (!names) names = setTimeout(gather, known.size ? 700 : 60); };
 
+  // ---- a picture of the site that is sharp on a large tile: the smallest that is large enough ----
+  const portrait = () => {
+    const all = [];
+    for (const l of document.querySelectorAll("link[rel][href]")) {
+      const r = l.rel.toLowerCase(), touch = r.startsWith("apple-touch-icon");
+      if (!touch && !/(^| )icon( |$)/.test(r) || /svg/.test(l.type) || /\.svg([?#]|$)/i.test(l.href) || !/^https?:/.test(l.href)) continue;
+      const n = Math.max(0, ...(l.getAttribute("sizes") || "").split(/\s+/).map((s) => parseInt(s) || 0)) || (touch ? 180 : 0);
+      all.push({ u: l.href, n, touch });
+    }
+    const big = all.filter((i) => i.n >= 48).sort((a, b) => a.touch - b.touch || (a.n < 96) - (b.n < 96) || a.n - b.n)[0];
+    send({ k: "icon", u: big ? big.u : all.length && /\.ico([?#]|$)/i.test(all[0].u) ? all[0].u : location.origin + "/favicon.ico" });
+  };
   const begin = () => {
+    portrait();
     settle();
     if (clear) show(true); else measure();
     top();

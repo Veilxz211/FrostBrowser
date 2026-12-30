@@ -36,6 +36,8 @@ type Outside = Box<dyn FnOnce(&Rc<Shared>)>;
 
 /// What handlers of pages can reach at any moment.
 struct Shared {
+    /// Sites whose own picture was asked for since the start.
+    pictured: RefCell<std::collections::HashSet<String>>,
     frost: RefCell<Frost>,
     prefs: RefCell<Prefs>,
     guard: RefCell<Guard>,
@@ -193,6 +195,7 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     let gpu = Gpu::new(size.0, size.1)?;
     let (tx, rx) = mpsc::channel();
     let sh = Rc::new(Shared {
+        pictured: Default::default(),
         prefs: RefCell::new(frost.store.prefs.clone()), frost: RefCell::new(frost), guard: Default::default(), safe: keys::Safe::open(&dir), scene: RefCell::new(None), hwnd: hwnd.0 as isize, queue: Default::default(), after: Default::default(),
         wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), trace: std::env::var_os("FROST_TRACE").is_some(), tally: Cell::new((0.0, [0; 5])), tx,
     });
@@ -312,6 +315,7 @@ impl App {
         for c in cmds { self.command(c); }
         let mut lost = false;
         for (id, ds) in std::mem::take(&mut out.textures_delta.set) { for d in &ds { lost |= self.gpu.upload(id, d).is_err(); } }
+        for s in &mut out.shapes { frost::draw::even(&mut s.shape, out.pixels_per_point); }
         let prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
         self.web.set_clear(frame.clear);
         self.web.set_dark(frame.dark);

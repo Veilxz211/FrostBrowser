@@ -1,5 +1,5 @@
 //! History, downloads, favourites and settings: a card in the middle on a computer, a sheet on a phone.
-use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Glow, Language, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
+use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Glow, Language, Plus, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -295,7 +295,7 @@ impl Frost {
                 self.slide(&mut l, tr("Wysokość kart", "Height of tabs"), &mut pr.tab_height, 30.0, 54.0, 1.0, "px");
                 self.slide(&mut l, tr("Zaokrąglenie kart i przycisków", "Roundness of tabs and buttons"), &mut pr.tab_round, 0.0, 27.0, 1.0, "px");
                 self.pick(&mut l, tr("Przejście między kartami", "From one tab to another"), &mut pr.turn, &[(Turn::Fade, tr("Przenikanie", "Fade")), (Turn::Slide, tr("Przesuwanie", "Slide")), (Turn::Off, tr("Od razu", "At once"))]);
-                self.flip(&mut l, tr("Nowa karta nad kartami", "New tab above the tabs"), tr("Wyłączone: przycisk leży pod ostatnią kartą", "Off: the button lies under the last tab"), &mut pr.new_first);
+                self.pick(&mut l, tr("Przycisk nowej karty", "Button of a new tab"), &mut pr.plus, &[(Plus::End, tr("Na końcu", "At the end")), (Plus::First, tr("Przed kartami", "Before the tabs")), (Plus::Last, tr("Za kartami", "After the tabs")), (Plus::Off, tr("Brak", "None"))]);
                 self.flip(&mut l, tr("Krzyżyk zawsze widoczny", "The cross is always there"), tr("Wyłączone: pojawia się pod myszą", "Off: it comes up under the mouse"), &mut pr.cross_always);
                 self.flip(&mut l, tr("Podgląd karty pod myszą", "Preview under the mouse"), "", &mut pr.previews);
                 self.flip(&mut l, tr("Otwieraj karty z ostatniego razu", "Open the tabs from last time"), "", &mut pr.restore);

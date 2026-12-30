@@ -4,7 +4,7 @@ use crate::{app::{Cmd, Frost, Gone, MenuItem, Tab, TabId, new_tab}, bar::ease, d
 use egui::{Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 /// What is seen of one of them.
-pub(crate) struct PinView { id: u32, base: Pos2, dx: Spring, dy: Spring, hover: f32, cross: f32 }
+pub(crate) struct PinView { id: u32, base: Pos2, dx: Spring, dy: Spring, hover: f32 }
 
 /// The first number of their menu; smaller ones belong to the menu of a tab.
 pub(crate) const MENU: i32 = 100;
@@ -18,9 +18,8 @@ impl Frost {
         self.over.shut();
         let Some(p) = self.store.pin(pin).cloned() else { return };
         match self.pin_page(pin) {
-            // pressed again after its page led to another site: back to where it belongs
-            Some(id) if self.selected == Some(id) => if self.current().is_some_and(|t| t.host() != urls::host(&p.url)) { self.go(&p.url); },
-            Some(id) => self.turn_to(id),
+            // the one in sight stays as it is; the way back to its first page is in its menu
+            Some(id) => if self.selected != Some(id) { self.turn_to(id); },
             None => {
                 let id = self.id();
                 self.tabs.insert(0, Tab { pin: Some(pin), ..new_tab(id, p.url, p.title, false) });
@@ -79,7 +78,18 @@ impl Frost {
     pub(crate) fn pins(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, r: Rect, cols: usize, up: bool) -> f32 {
         let all = self.store.pins.clone();
         d.pins = Rect::from_min_size(r.min, Vec2::ZERO);
-        if all.is_empty() { d.pin_views.clear(); return if up { r.top() } else { r.left() }; }
+        if all.is_empty() {
+            d.pin_views.clear();
+            // a tab in the hand is shown where the first of them would lie
+            if up && d.held.is_some() && !self.private() && r.top() - d.rect.top() > 44.0 {
+                let b = Rect::from_min_max(pos2(r.left(), r.top() - 44.0), pos2(r.right(), r.top() - 4.0));
+                let rad = self.store.prefs.tab_round.min(20.0);
+                draw::panel(painter, b, rad, self.p.pop, self.p.accent);
+                draw::glyph(painter, b.center(), icon::PUSH_PIN, 17.0, self.p.accent);
+                (d.pins, d.pin_size) = (b, (if cols == 1 { b.width() } else { 60.0 }, 40.0));
+            }
+            return if up { r.top() } else { r.left() };
+        }
         let p = self.p;
         let cols = if up { cols } else { all.len() };
         let (w, h) = if up { ((r.width() - GAP * (cols - 1) as f32) / cols as f32, if cols == 1 { 40.0 } else { 42.0 }) } else { (r.height(), r.height()) };
@@ -124,14 +134,14 @@ impl Frost {
             match d.pin_views.iter_mut().find(|v| v.id == l.id) {
                 // the whole panel may have moved; only a new place among the others is a way to go
                 Some(v) => { let was = v.base; v.base = at - view.min.to_vec2(); let by = was - v.base; if by != Vec2::ZERO && d.pin_size == (w, h) { v.dx.x += by.x; v.dy.x += by.y; v.dx.go(0.0); v.dy.go(0.0); } }
-                None => d.pin_views.push(PinView { id: l.id, base: at - view.min.to_vec2(), dx: Spring::new(0.0, 1.0, 700.0), dy: Spring::new(0.0, 1.0, 700.0), hover: 0.0, cross: 0.0 }),
+                None => d.pin_views.push(PinView { id: l.id, base: at - view.min.to_vec2(), dx: Spring::new(0.0, 1.0, 700.0), dy: Spring::new(0.0, 1.0, 700.0), hover: 0.0 }),
             }
         }
         d.pin_size = (w, h);
 
         let clip = painter.with_clip_rect(if most > 0.0 { view } else { view.expand(2.0) }.intersect(painter.clip_rect()));
         let rad = self.store.prefs.tab_round.min(h / 2.0).min(w / 2.0);
-        let (mut open, mut shut, mut drop, mut menu, mut copy) = (None, None, None, None, None);
+        let (mut open, mut shut, mut menu, mut copy) = (None, None, None, None);
         // the one in the hand lies over the others
         let mut order: Vec<_> = all.iter().collect();
         if let Some((id, _)) = d.pin_held { order.sort_by_key(|p| p.id == id); }
@@ -147,7 +157,7 @@ impl Frost {
             let seen = place.intersect(view);
             self.grips.push(seen);
             let q = ui.interact(seen, ui.scope_id().with(("dock pin", l.id)), Sense::click_and_drag());
-            let mut over = q.hovered();
+            let over = q.hovered();
             if q.clicked() { if ui.input(|i| i.modifiers.command) { copy = Some(l.url.clone()); } else { open = Some(l.id); } }
             if q.middle_clicked() { shut = page; }
             if q.secondary_clicked() { menu = Some((l.id, finger.unwrap_or(place.center()))); }
@@ -176,12 +186,6 @@ impl Frost {
             } else { draw_one(&clip, if q.is_pointer_button_down_on() { place.shrink(1.5) } else { place }, 1.0); }
             if busy { self.moving = true; }
             if (audio || muted) && !held { let c = place.right_bottom() + vec2(-8.0, -8.0); clip.circle_filled(c, 7.0, p.pop); draw::glyph(&clip, c, if muted { icon::SPEAKER_X } else { icon::SPEAKER_HIGH }, 10.0, p.ink); }
-            // the cross in the corner
-            if d.pin_held.is_none() && (hover > 0.01 || over) {
-                let mut c = d.pin_views[k].cross;
-                if self.corner_cross(ui, &clip, place, view, ("pin", l.id), hover, &mut over, &mut c) { drop = Some(l.id); open = None; }
-                d.pin_views[k].cross = c;
-            }
             let v = ease(hover, if over && d.pin_held.is_none() && !self.busy() { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
             d.pin_views[k].hover = v;
         }
@@ -202,12 +206,17 @@ impl Frost {
             }
         }
 
-        if let Some(id) = drop { d.hot = None; d.now = None; self.drop_pin(id); }
-        else if let Some(url) = copy { let back = self.selected.is_some(); self.open(&url, false, back); }
+        // a thin line between them and the tabs
+        if up && self.selected.is_some() { painter.hline(r.left() + 4.0..=r.right() - 4.0, view.bottom() + 8.0, Stroke::new(1.0, p.outline)); return self.pin_done(d, open, shut, menu, copy, view.bottom() + 17.0); }
+        self.pin_done(d, open, shut, menu, copy, if up { view.bottom() } else { view.right() } + 12.0)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn pin_done(&mut self, d: &mut Dock, open: Option<u32>, shut: Option<TabId>, menu: Option<(u32, Pos2)>, copy: Option<String>, end: f32) -> f32 {
+        if let Some(url) = copy { let back = self.selected.is_some(); self.open(&url, false, back); }
         else if let Some(id) = open { self.open_pin(id); }
         else if let Some(id) = shut { self.close(id); }
         else if let Some((id, at)) = menu { d.menu_of = id; self.dock.menu_of = id; self.pin_menu(id, at); }
-        (if up { view.bottom() } else { view.right() }) + 12.0
+        end
     }
 
     /// The little cross in the corner of something that has no room for more.
@@ -265,6 +274,7 @@ impl Frost {
     }
 
     // for tests
+    pub fn pick_pin(&mut self, pin: u32, item: i32) { self.dock.menu_of = pin; self.pin_picked(MENU + item); }
     pub fn pin_place(&self, i: usize) -> Option<Rect> {
         let v = self.dock.pin_views.iter().find(|v| self.store.pins.get(i).is_some_and(|p| p.id == v.id))?;
         Some(Rect::from_min_size(self.dock.pins.min + v.base.to_vec2(), self.dock.pin_size.into()))

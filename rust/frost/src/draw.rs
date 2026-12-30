@@ -83,12 +83,27 @@ pub fn panel(p: &Painter, r: Rect, rad: f32, fill: Color32, edge: Color32) {
     p.add(RectShape::new(r, radius(rad), fill, Stroke::new(1.0, edge), StrokeKind::Inside));
 }
 
+/// A line a little thinner than a pixel is folded over at its bends and leaves bright dots there. Made a touch
+/// thinner still, it is drawn another way and stays even.
+pub fn even(s: &mut egui::Shape, scale: f32) {
+    let px = 1.0 / scale;
+    let thin = |w: &mut f32| if *w > 0.89 * px && *w < 1.01 * px { *w = 0.89 * px; };
+    match s {
+        egui::Shape::Vec(v) => v.iter_mut().for_each(|s| even(s, scale)),
+        egui::Shape::Rect(r) => thin(&mut r.stroke.width),
+        egui::Shape::Circle(c) => thin(&mut c.stroke.width),
+        egui::Shape::Ellipse(c) => thin(&mut c.stroke.width),
+        egui::Shape::Path(p) => thin(&mut p.stroke.width),
+        egui::Shape::LineSegment { stroke, .. } => thin(&mut stroke.width),
+        _ => {}
+    }
+}
+
 fn vert(pos: Pos2, color: Color32) -> Vertex { Vertex { pos, uv: WHITE_UV, color } }
 
-/// The outline of a rounded rectangle, clockwise.
-fn outline(r: Rect, rad: f32) -> Vec<Pos2> {
+/// The outline of a rounded rectangle, clockwise, each corner in `n` steps.
+fn outline(r: Rect, rad: f32, n: usize) -> Vec<Pos2> {
     let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
-    let n = (rad * 0.7).clamp(3.0, 20.0) as usize;
     let mut v = Vec::with_capacity(4 * (n + 1));
     for (c, from) in [
         (pos2(r.right() - rad, r.top() + rad), -0.25), (pos2(r.right() - rad, r.bottom() - rad), 0.0),
@@ -139,8 +154,9 @@ pub fn gradient(p: &Painter, r: Rect, rad: f32, c1: Color32, c2: Color32) {
 /// A round-cornered shape whose colour depends on the place, with a soft edge one pixel wide.
 pub fn shaded(p: &Painter, r: Rect, rad: f32, color: impl Fn(Pos2) -> Color32) {
     let px = 1.0 / p.pixels_per_point();
-    let inner = outline(r.shrink(px / 2.0), rad - px / 2.0);
-    let outer = outline(r.expand(px / 2.0), rad + px / 2.0);
+    let steps = (rad / px * 0.8).clamp(4.0, 24.0) as usize;
+    let inner = outline(r.shrink(px / 2.0), rad - px / 2.0, steps);
+    let outer = outline(r.expand(px / 2.0), rad + px / 2.0, steps);
     let n = inner.len().min(outer.len()) as u32;
     let mut m = Mesh::default();
     m.vertices.push(vert(r.center(), color(r.center())));
@@ -281,5 +297,40 @@ pub fn splash(p: &Painter, c: Pos2, r: f32, b: f32, a1: Color32, a2: Color32, be
         let far = r + (16.0 + 20.0 * ((i * 7) % 5) as f32 / 4.0) * e * power;
         let q = c + Vec2::angled(at) * far + Vec2::new(0.0, 10.0 * b * b);
         p.circle_filled(q, (3.4 - (i % 3) as f32 * 0.7) * left, a(if i % 2 == 0 { a2 } else { a1 }, left));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// How many triangles cover each pixel, by the rule graphics chips follow: corners on a grid of 1/256, top and left edges in.
+    pub(super) fn cover(m: &Mesh, w: usize, h: usize) -> Vec<u8> {
+        let mut n = vec![0u8; w * h];
+        for t in m.indices.chunks(3) {
+            let q = |i: u32| { let v = m.vertices[i as usize].pos; ((v.x * 256.0).round() as i64, (v.y * 256.0).round() as i64) };
+            let (a, mut b, mut c) = (q(t[0]), q(t[1]), q(t[2]));
+            let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+            if area == 0 { continue; }
+            if area < 0 { std::mem::swap(&mut b, &mut c); }
+            for y in 0..h { for x in 0..w {
+                let p = (x as i64 * 256 + 128, y as i64 * 256 + 128);
+                if [(a, b), (b, c), (c, a)].iter().all(|(s, e)| { let d = (e.0 - s.0, e.1 - s.1); let k = d.0 * (p.1 - s.1) - d.1 * (p.0 - s.0); k > 0 || k == 0 && (d.1 < 0 || d.1 == 0 && d.0 > 0) }) { n[y * w + x] += 1; }
+            } }
+        }
+        n
+    }
+    #[test]
+    fn no_pixel_is_painted_twice() {
+        let twice = |even: bool, scale: f32, x: f32| {
+            let r = Rect::from_min_size(pos2(5.0 + x, 5.0), vec2(58.0, 58.0));
+            let mut s = egui::Shape::Rect(RectShape::new(r, radius(18.0), Color32::BLACK, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside));
+            if even { super::even(&mut s, scale); }
+            let mut m = Mesh::default();
+            egui::epaint::Tessellator::new(scale, Default::default(), [1, 1], vec![]).tessellate_shape(s, &mut m);
+            for v in &mut m.vertices { v.pos = pos2(v.pos.x * scale, v.pos.y * scale); }
+            cover(&m, 90, 90).iter().filter(|c| **c > 1).count()
+        };
+        assert!(twice(false, 0.95, 0.0) > 0, "this is what it is about");
+        for scale in [0.85, 0.9, 0.95, 0.98, 1.0, 1.05, 1.1, 1.25] { for x in 0..5 { assert_eq!(twice(true, scale, x as f32 * 0.23), 0, "{scale} {x}"); } }
     }
 }

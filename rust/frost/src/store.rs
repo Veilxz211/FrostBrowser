@@ -20,6 +20,10 @@ pub enum Style { #[default] Over, Cards, Plain }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum TabLook { #[default] Soft, Color, Line, Outline }
 
+/// Where the button of a new tab lies: away from the tabs at the end of the panel, before them, right behind them, or nowhere.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Plus { #[default] End, First, Last, Off }
+
 /// How one page gives way to another.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Turn { #[default] Fade, Slide, Off }
@@ -114,7 +118,7 @@ pub struct Prefs {
     pub cross_always: bool,
     pub previews: bool,
     /// The button for a new tab lies above the tabs.
-    pub new_first: bool,
+    pub plus: Plus,
     pub turn: Turn,
 
     // ---- the start screen
@@ -167,7 +171,7 @@ impl Default for Prefs {
             glass: 40.0, page_glass: 30.0, blur: 24.0,
             side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, top_bar: true, address: 680.0, corner: false, brand: true, tiles: 8, pin_cols: 4, foot: None, foot_slim: None, top_tools: vec![], glow: Glow::Address,
             whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_phone: true,
-            tab_height: 40.0, tab_round: 14.0, tab_look: TabLook::Soft, cross_always: false, previews: true, new_first: true, turn: Turn::Fade,
+            tab_height: 40.0, tab_round: 14.0, tab_look: TabLook::Soft, cross_always: false, previews: true, plus: Plus::End, turn: Turn::Fade,
             start_search: true, start_tiles: true, start_phone: true, aurora: 60.0, hue: 210.0, pace: 100.0, size: 100.0,
         }
     }

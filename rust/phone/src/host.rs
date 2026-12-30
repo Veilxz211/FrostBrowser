@@ -83,6 +83,7 @@ extern "system" fn Java_app_frost_phone_Native_frame(env: JNIEnv, _: JClass, w: 
     let typing = out.platform_output.ime.is_some();
     b.typing = typing;
     let next = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(f64::MAX, |v| v.repaint_delay.as_secs_f64());
+    for s in &mut out.shapes { frost::draw::even(&mut s.shape, out.pixels_per_point); }
     let prims = ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
     // pictures of pages are taken here, where the pages are
     let (snaps, cmds): (Vec<Cmd>, Vec<Cmd>) = frame.cmds.iter().cloned().partition(|c| matches!(c, Cmd::Snap { .. }));

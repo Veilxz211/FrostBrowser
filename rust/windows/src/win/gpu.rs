@@ -120,10 +120,14 @@ impl Gpu {
                 return Ok(());
             }
             let (mut tex, mut view) = (None, None);
-            let desc = D3D11_TEXTURE2D_DESC { Width: w as u32, Height: h as u32, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_R8G8B8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, ..Default::default() };
-            self.dev.CreateTexture2D(&desc, Some(&D3D11_SUBRESOURCE_DATA { pSysMem: px.as_ptr() as _, SysMemPitch: row, SysMemSlicePitch: 0 }), Some(&mut tex))?;
+            // shown much smaller than they are, these need smaller versions of themselves
+            let soft = d.options.mipmap_mode.is_some();
+            let desc = D3D11_TEXTURE2D_DESC { Width: w as u32, Height: h as u32, MipLevels: if soft { 0 } else { 1 }, ArraySize: 1, Format: DXGI_FORMAT_R8G8B8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | if soft { D3D11_BIND_RENDER_TARGET.0 } else { 0 }) as u32, MiscFlags: if soft { D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32 } else { 0 }, ..Default::default() };
+            let first = D3D11_SUBRESOURCE_DATA { pSysMem: px.as_ptr() as _, SysMemPitch: row, SysMemSlicePitch: 0 };
+            self.dev.CreateTexture2D(&desc, (!soft).then_some(&first as *const _), Some(&mut tex))?;
             let tex: ID3D11Texture2D = tex.unwrap();
             self.dev.CreateShaderResourceView(&tex, None, Some(&mut view))?;
+            if soft && let Some(v) = &view { self.ctx.UpdateSubresource(&tex, 0, None, px.as_ptr() as _, row, 0); self.ctx.GenerateMips(v); }
             self.tex.insert(id, Tex { tex, view: view.unwrap(), near: d.options.magnification == TextureFilter::Nearest });
         }
         Ok(())

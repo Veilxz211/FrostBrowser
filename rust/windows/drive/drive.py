@@ -66,7 +66,7 @@ class Frost:
         c = os.path.join(self.data, "crash.txt")
         print("closed with", code, open(c, encoding="utf8").read() if os.path.exists(c) else "", flush=True)
 
-TABS = lambda i: (138, 166 + 44 * i)   # where a tab lies on the panel; there are no favourites here
+TABS = lambda i: (138, 122 + 44 * i)   # where a tab lies on the panel; there are no favourites here
 
 def type_(s): p.write(s, interval=.03)
 
@@ -76,6 +76,14 @@ def start():
     p.press("esc"); time.sleep(.6)
     p.hotkey("ctrl", "l"); time.sleep(.7); type_("frost"); time.sleep(1.5); f.shot("start-search")
     f.close()
+    # a little smaller than usual, thin lines once had bright dots at their bends
+    data = os.path.join(os.environ["TEMP"], "frost-small"); os.makedirs(data, exist_ok=True)
+    with open(os.path.join(data, "prefs.json"), "w") as z: z.write('{"size":95,"theme":"Dark"}')
+    with open(os.path.join(data, "favorites.json"), "w") as z: json.dump([{"url": f"https://{h}/", "title": h} for h in ["github.com", "youtube.com", "google.com", "onet.pl"]], z)
+    f = Frost("small", clear="1").size(1280, 820); time.sleep(3); f.shot("start-small")
+    for u in ["https://github.com/", "https://www.youtube.com/", "https://www.google.com/"]: p.hotkey("ctrl", "t"); time.sleep(.7); type_(u); p.press("enter"); time.sleep(6)
+    for _ in range(3): p.hotkey("ctrl", "w"); time.sleep(.6)
+    time.sleep(1.5); f.shot("start-icons"); f.close()
 
 def page():
     f = Frost("page", HOME).size(1280, 820); time.sleep(5); f.shot("page")
@@ -142,15 +150,20 @@ def pins():
     corner = lambda n: ImageGrab.grab((f.x + 60, f.y + 40, f.x + 140, f.y + 90)).resize((1280, 800), 0).save(os.path.join(out, n + ".png"))
     corner("pins-corner")
     p.hotkey("ctrl", "t"); time.sleep(.7); type_("127.0.0.1:8765/two.html"); p.press("enter"); time.sleep(2.5)
-    tab = lambda i: (41, 166 + 44 * i)
+    tab = lambda i: (41, 122 + 44 * i)
     p.moveTo(*f.at(*tab(0)), duration=.2); time.sleep(.6); f.shot("pins-cross")
-    p.click(button="right"); time.sleep(.8); f.shot("pins-menu"); f.press(41 + 60, 166 + 6 + 36 * 4 + 18 + 18); f.shot("pins-one")
+    p.click(button="right"); time.sleep(.8); f.shot("pins-menu"); f.press(41 + 60, 122 + 6 + 36 * 4 + 18 + 18); f.shot("pins-one")
     time.sleep(1.5); assert [x["url"] for x in kept()] == [HOME], kept()
     f.click(41, 120); time.sleep(.6); f.shot("pins-open")
     p.hotkey("ctrl", "w"); time.sleep(1); f.shot("pins-asleep"); f.click(41, 120); time.sleep(3); f.shot("pins-awake")
     p.hotkey("ctrl", "l"); time.sleep(.5); type_("127.0.0.1:8765/two.html?slow"); f.film("search-go", lambda: p.press("enter"), 10)
     for i in range(3): time.sleep(.3); f.shot(f"pins-glow{i}")
-    time.sleep(5); p.hotkey("alt", "1"); time.sleep(.5); f.close()
+    time.sleep(5); p.hotkey("alt", "1"); time.sleep(.5)
+    # a link to another site leaves it alone and opens in the row
+    p.hotkey("ctrl", "l"); time.sleep(.5); type_("127.0.0.1:8765/index.html"); p.press("enter"); time.sleep(2.5); f.click(300, 700)
+    for _ in range(4): p.press("tab"); time.sleep(.1)
+    p.press("enter"); time.sleep(3); f.shot("pins-other-site"); p.hotkey("alt", "1"); time.sleep(1); f.shot("pins-stays"); f.close()
+    s = open(os.path.join(data, "session.json"), encoding="utf8").read(); print(s, flush=True); assert "localhost:8765/two.html" in s
     f = Frost("pins").size(1280, 820); time.sleep(5); f.shot("pins-again"); assert len(kept()) == 1; f.close()
     f = Frost("pins", clear="1").size(1280, 820); time.sleep(5); corner("pins-corner-clear"); f.close()
 

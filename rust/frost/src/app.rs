@@ -31,6 +31,8 @@ pub enum Cmd {
     Print { id: TabId },
     SavePdf { id: TabId },
     Mute { id: TabId, on: bool },
+    /// It has a place of its own: a link to another site opens beside it.
+    Keep { id: TabId, on: bool },
     DarkPage { id: TabId, on: bool },
     Pip { id: TabId },
     DevTools { id: TabId },
@@ -191,6 +193,8 @@ pub struct Tab {
     pub(crate) snap_due: Option<f64>,
     /// The tab it was opened from.
     pub(crate) opener: Option<TabId>,
+    /// The platform knows that it has a place of its own.
+    pub(crate) kept: bool,
     /// The place at the top of the panel it belongs to; it isn't in the row of tabs then.
     pub pin: Option<u32>,
     /// When it was last brought to the front.
@@ -308,7 +312,7 @@ impl Frost {
     fn wake(&mut self, id: TabId) {
         let Some(t) = self.tab_mut(id) else { return };
         if t.live { return; }
-        t.live = true;
+        t.live = true; t.kept = false;
         t.loading = true;
         let (url, private) = (t.url.clone(), t.private);
         self.cmds.push(Cmd::Open { id, url, private });
@@ -469,7 +473,7 @@ impl Frost {
 
     pub(crate) fn icon(&mut self, ctx: &Context, host: &str) -> Option<TextureHandle> {
         if let Some(i) = self.icons.get(host) { return i.clone(); }
-        let t = self.store.load_icon(host).map(|(size, px)| ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied(size, &px), egui::TextureOptions::LINEAR));
+        let t = self.store.load_icon(host).map(|(size, px)| ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied(size, &px), ICON));
         self.icons.insert(host.into(), t.clone());
         t
     }
@@ -518,8 +522,11 @@ impl Frost {
                 if w == 0 || h == 0 || w > 512 || rgba.len() != w * h * 4 { return; }
                 let host = urls::host(&url);
                 let private = self.tab(id).is_some_and(|t| t.private);
-                if !private && self.icons_asked.insert(host.clone()) { self.store.save_icon(&host, w, &rgba); }
-                let t = ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), egui::TextureOptions::LINEAR);
+                // the small one from the engine doesn't push out a sharper one
+                let t = self.icon(ctx, &host).filter(|t| t.resolution()[0] > w).unwrap_or_else(|| {
+                    if !private && (w > 32 || self.icons_asked.insert(host.clone())) { self.store.save_icon(&host, w, &rgba); }
+                    ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), ICON)
+                });
                 // a page with a place at the top may lead somewhere else at once, and would stay without a picture
                 if let Some(own) = self.tab(id).and_then(|t| t.pin).and_then(|p| self.store.pin(p)).map(|p| urls::host(&p.url)).filter(|h| *h != host) && self.icon(ctx, &own).is_none() { self.store.save_icon(&own, w, &rgba); self.icons.insert(own, Some(t.clone())); }
                 self.icons.insert(host, Some(t));
@@ -539,7 +546,7 @@ impl Frost {
                 let private = self.tab(from).is_some_and(|t| t.private);
                 let id = self.id();
                 let mut t = new_tab(id, String::new(), String::new(), private);
-                t.live = true;
+                t.live = true; t.kept = false;
                 t.loading = true;
                 t.opener = Some(from);
                 self.cmds.push(Cmd::Adopt { id, token, private });
@@ -809,7 +816,7 @@ impl Frost {
         let (base, veil) = self.floor();
         Frame {
             veil, clear: self.clear_pages(), blur: self.store.prefs.blur,
-            cmds: std::mem::take(&mut self.cmds), pages, frosts: std::mem::take(&mut self.frosts), base, area: self.area, keyboard: self.keyboard, dark,
+            cmds: { for t in &mut self.tabs { if t.live && t.kept != t.pin.is_some() { t.kept = !t.kept; self.cmds.push(Cmd::Keep { id: t.id, on: t.kept }); } } std::mem::take(&mut self.cmds) }, pages, frosts: std::mem::take(&mut self.frosts), base, area: self.area, keyboard: self.keyboard, dark,
             title: self.current().filter(|t| !t.private).map(|t| t.name()).unwrap_or_default(),
         }
     }
@@ -972,8 +979,11 @@ impl Frost {
     }
 }
 
+/// Pictures of sites are drawn at many sizes.
+const ICON: egui::TextureOptions = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+
 pub(crate) fn new_tab(id: TabId, url: String, title: String, private: bool) -> Tab {
-    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, ground: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None, pin: None, used: 0.0 }
+    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, ground: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None, pin: None, kept: false, used: 0.0 }
 }
 
 pub(crate) fn greeting() -> &'static str {

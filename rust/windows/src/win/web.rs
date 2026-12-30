@@ -21,7 +21,7 @@ fn yes(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); l
 macro_rules! get { ($t:ty, $f:expr) => {{ let mut v: $t = Default::default(); let _ = $f(&mut v); v }}; }
 
 /// What the handlers of one page share.
-struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>>, forced: Cell<bool>, offers: RefCell<Vec<Offer>>, typed: RefCell<Option<Typed>>, user: RefCell<(String, f64)> }
+struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>>, forced: Cell<bool>, own: Cell<bool>, offers: RefCell<Vec<Offer>>, typed: RefCell<Option<Typed>>, user: RefCell<(String, f64)> }
 /// What somebody has just signed in with; it is asked about once it turns out to be right.
 struct Typed { url: String, name: String, password: String, at: f64 }
 
@@ -111,7 +111,7 @@ impl Web {
     fn dress(&mut self, id: TabId, private: bool, comp: ICoreWebView2CompositionController) -> Result<ICoreWebView2> {
         let sh = self.sh.clone();
         let look = sh.scene.borrow().as_ref().ok_or(windows::core::Error::empty())?.page()?;
-        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default(), forced: Cell::new(false), offers: Default::default(), typed: Default::default(), user: Default::default() });
+        let known = Rc::new(Known { private, own: Cell::new(false), page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default(), forced: Cell::new(false), offers: Default::default(), typed: Default::default(), user: Default::default() });
         unsafe {
             let ctl: ICoreWebView2Controller = comp.cast()?;
             let v = ctl.CoreWebView2()?;
@@ -198,6 +198,14 @@ impl Web {
                 let n = |x: &serde_json::Value| x.as_f64().unwrap_or(0.0) as f32;
                 match m["k"].as_str() {
                     Some("scroll") => h.event(Event::Scrolled { id, by: n(&m["by"]), y: n(&m["y"]) }),
+                    Some("icon") if !k.private => {
+                        let (url, from) = (text(|p| a.Source(p)), m["u"].as_str().unwrap_or("").to_string());
+                        if from.starts_with("http") && from.len() < 2000 && h.pictured.borrow_mut().insert(frost::urls::host(&url)) {
+                            let line = h.far();
+                            std::thread::spawn(move || if let Some((w, h, rgba)) = super::sys::get(&from).and_then(|b| crate::icon::read(&b)) { line.send(Event::Icon { id, url, w, h, rgba }); });
+                        }
+                    }
+                    Some("own") => if k.own.get() { own(&v, true); },
                     Some("top") => { let c = |i: usize| n(&m["c"][i]).clamp(0.0, 255.0) as u8; h.event(Event::TopColor { id, rgb: [c(0), c(1), c(2)] }); }
                     Some("ground") => {
                         let c = |i: usize| n(&m["c"][i]).clamp(0.0, 255.0) as u8;
@@ -377,7 +385,7 @@ impl Web {
                     if text(|p| v.FaviconUri(p)).is_empty() { return Ok(()); }
                     let (h, url) = (h.clone(), text(|p| v.Source(p)));
                     v.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &GetFaviconCompletedHandler::create(Box::new(move |_, s| {
-                        if let Some(b) = s.and_then(|s| bytes(&s)) && let Some((w, hh, rgba)) = picture(&b) { h.event(Event::Icon { id, url, w, h: hh, rgba }); }
+                        if let Some(b) = s.and_then(|s| bytes(&s)) && let Some((w, hh, rgba)) = crate::icon::png(&b) { h.event(Event::Icon { id, url, w, h: hh, rgba }); }
                         Ok(())
                     })))
                 })), tok())?;
@@ -492,6 +500,7 @@ impl Web {
                 Cmd::Print { id } => { if let Ok(v) = page(&id).view.cast::<ICoreWebView2_16>() { let _ = v.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER); } }
                 Cmd::SavePdf { id } => self.pdf(id),
                 Cmd::Mute { id, on } => { if let Ok(v) = page(&id).view.cast::<ICoreWebView2_8>() { let _ = v.SetIsMuted(on); } }
+                Cmd::Keep { id, on } => { let p = page(&id); p.known.own.set(on); own(&p.view, on); }
                 Cmd::DarkPage { id, on } => { if let Some(p) = self.pages.get_mut(&id) { p.dark = on; } self.colours(id); }
                 Cmd::Pip { id } => { let _ = page(&id).view.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(serde_json::json!({ "userGesture": true, "expression": "(()=>{if(document.pictureInPictureElement)return document.exitPictureInPicture();const v=[...document.querySelectorAll('video')].filter(v=>v.readyState>0).sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0];if(v){v.disablePictureInPicture=false;v.requestPictureInPicture()}})()" }).to_string()), None); }
                 Cmd::DevTools { id } => { let _ = page(&id).view.OpenDevToolsWindow(); }
@@ -563,7 +572,7 @@ impl Web {
             let (tx, kept) = (self.sh.far(), s.clone());
             let _ = p.view.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &s, &CapturePreviewCompletedHandler::create(Box::new(move |r| {
                 if r.is_ok() && let Some(b) = bytes(&kept) {
-                    std::thread::spawn(move || if let Some((w, h, rgba)) = picture(&b) { let (w, h, rgba) = halve(w, h, rgba, 760); tx.send(Event::Snapshot { id, w, h, rgba }); });
+                    std::thread::spawn(move || if let Some((w, h, rgba)) = crate::icon::png(&b) { let (w, h, rgba) = halve(w, h, rgba, 760); tx.send(Event::Snapshot { id, w, h, rgba }); });
                 }
                 Ok(())
             })));
@@ -666,10 +675,13 @@ impl Web {
 const PRIVATE: i32 = -101;
 const SEARCH: i32 = -102;
 
+/// Tells the page whether links to other sites leave it alone.
+fn own(v: &ICoreWebView2, on: bool) { let _ = unsafe { v.PostWebMessageAsJson(&HSTRING::from(format!(r#"{{"frost":"own","on":{on}}}"#))) }; }
+
 fn about(c: &Cmd) -> Option<TabId> {
     Some(match c {
         Cmd::Open { id, .. } | Cmd::Adopt { id, .. } | Cmd::Close { id } | Cmd::Go { id, .. } | Cmd::Back { id } | Cmd::Forward { id } | Cmd::Reload { id, .. } | Cmd::Stop { id } | Cmd::Snap { id } | Cmd::Find { id, .. }
-        | Cmd::FindEnd { id } | Cmd::Zoom { id, .. } | Cmd::Print { id } | Cmd::SavePdf { id } | Cmd::Mute { id, .. } | Cmd::DarkPage { id, .. } | Cmd::Pip { id } | Cmd::DevTools { id } | Cmd::Fill { id, .. } => *id,
+        | Cmd::FindEnd { id } | Cmd::Zoom { id, .. } | Cmd::Print { id } | Cmd::SavePdf { id } | Cmd::Mute { id, .. } | Cmd::Keep { id, .. } | Cmd::DarkPage { id, .. } | Cmd::Pip { id } | Cmd::DevTools { id } | Cmd::Fill { id, .. } => *id,
         _ => return None,
     })
 }
@@ -732,16 +744,6 @@ fn bytes(s: &IStream) -> Option<Vec<u8>> {
         b.truncate(n);
         (n > 0).then_some(b)
     }
-}
-fn picture(b: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
-    let mut d = png::Decoder::new(std::io::Cursor::new(b));
-    d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
-    let mut r = d.read_info().ok()?;
-    let mut px = vec![0; r.output_buffer_size()?];
-    let i = r.next_frame(&mut px).ok()?;
-    px.truncate(i.buffer_size());
-    let rgba = match i.color_type { png::ColorType::Rgba => px, png::ColorType::GrayscaleAlpha => px.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(), png::ColorType::Rgb => px.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(), _ => return None };
-    Some((i.width as usize, i.height as usize, rgba))
 }
 /// Half the size, as many times as it takes: small pictures of pages stay smooth this way.
 fn halve(mut w: usize, mut h: usize, mut px: Vec<u8>, most: usize) -> (usize, usize, Vec<u8>) {

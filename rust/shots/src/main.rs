@@ -145,6 +145,7 @@ impl Stage {
         for id in std::mem::take(&mut out.textures_delta.free) { self.tex.remove(&id); }
         for c in &f.cmds { self.answer(c.clone()); }
         self.log.extend(f.cmds.iter().cloned());
+        for s in &mut out.shapes { frost::draw::even(&mut s.shape, out.pixels_per_point); }
         let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         self.last = Some((f, prims));
     }
@@ -509,8 +510,16 @@ fn s_pins(out: PathBuf) {
         // its menu
         let r = s.frost.pin_place(1).unwrap(); s.to(r.center()); s.step(30); s.shot(&n("hover")); s.button(true, PointerButton::Secondary); s.one(); s.button(false, PointerButton::Secondary); s.step(50); s.shot(&n("menu"));
         s.key(Key::Escape, Modifiers::NONE); s.step(30);
-        // the cross takes it away, and it can come back
-        let r = s.frost.pin_place(1).unwrap(); s.to(r.center()); s.step(20); s.click(r.right_top() + vec2(-7.0, 7.0)); s.step(40); s.shot(&n("gone"));
+        // pressed again it changes nothing, not even in its corner
+        let r = s.frost.pin_place(1).unwrap(); s.click(r.center()); s.step(30);
+        let id = s.frost.current().unwrap().id;
+        s.click(r.right_top() + vec2(-7.0, 7.0)); s.step(40);
+        assert!(s.frost.current().unwrap().id == id && s.frost.store.pins.len() == kept);
+        // the plus lies away from them
+        assert!(!up || s.frost.new_place().top() > s.frost.pin_place(kept - 1).unwrap().bottom() + 200.0);
+        // its menu takes it away, and it can come back
+        let id = s.frost.store.pins[1].id;
+        s.frost.pick_pin(id, 9); s.step(40); s.shot(&n("gone"));
         assert_eq!(s.frost.store.pins.len(), kept - 1);
         s.key(Key::T, ctrl | Modifiers::SHIFT); s.step(60);
         assert_eq!((s.frost.store.pins.len(), s.frost.store.pins[1].url.as_str()), (kept, "https://github.com/"));
@@ -526,6 +535,15 @@ fn s_pins(out: PathBuf) {
         for i in 0..14 { s.frost.store.keep(&format!("https://strona{i}.example/"), "Strona", usize::MAX); }
         s.to(pos2(700.0, 500.0)); s.step(60); s.shot(&n("many"));
         if up { s.size = vec2(700.0, 480.0); s.step(60); s.shot(&n("small")); }
+    }
+    // the first of them: a tab is carried to the top of a panel that has none yet
+    for slim in [true, false] {
+        let mut s = Stage::new(&format!("pins_first_{slim}"), out.clone(), Form::Desktop, true, |st| { tabs(st); st.pins.clear(); st.touch_pins(); st.prefs.slim = slim; });
+        s.step(60); let row = s.frost.row_count();
+        let a = s.frost.tab_place(1).unwrap(); let top = s.frost.tab_place(0).unwrap().top();
+        s.drag(a.center(), pos2(a.center().x, top - 24.0), 20, None); s.step(3); s.shot(&format!("pins_first_{slim}")); s.drop(); s.step(60);
+        assert_eq!((s.frost.store.pins.len(), s.frost.row_count()), (1, row - 1));
+        s.shot(&format!("pins_first_{slim}_in"));
     }
     // everything is there after a restart
 }

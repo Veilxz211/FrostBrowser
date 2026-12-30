@@ -1,6 +1,6 @@
 //! The bar of a computer: a panel that is always there, on any side of the window. It holds the address,
 //! the buttons, the favourites and every open tab.
-use crate::{app::{Cmd, Form, Frost, MenuItem, STRIP, TabId}, bar::{button, ease}, draw::{self, fill, icon}, i18n::tr, math::{Spring, ramp}, menu::Act, store::{Glow, Side, Style, TabLook, Tool}, theme::{a, mix}, urls};
+use crate::{app::{Cmd, Form, Frost, MenuItem, STRIP, TabId}, bar::{button, ease}, draw::{self, fill, icon}, i18n::tr, math::{Spring, ramp}, menu::Act, store::{Glow, Plus, Side, Style, TabLook, Tool}, theme::{a, mix}, urls};
 use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 /// What the menu of a tab is known by; the platform's menus never have this number.
@@ -411,9 +411,10 @@ impl Frost {
         foot -= 6.0;
         }
 
-        // ---- the pages with a place of their own; the tabs keep at least half of what is left
+        // ---- the pages with a place of their own; the tabs keep what they need, up to half of what is left
         let space = foot - y;
-        if space > 150.0 { y = self.pins(ui, painter, d, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + (space * 0.5).max(48.0))), if slim { 1 } else { pr.pin_cols as usize }, true); } else { d.pins = Rect::NOTHING; }
+        let want = (self.deck(self.private()).len() as f32 * (pr.tab_height + GAP) + pr.tab_height + 40.0).min(space * 0.5);
+        if space > 150.0 { y = self.pins(ui, painter, d, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + (space - want).max(48.0))), if slim { 1 } else { pr.pin_cols as usize }, true); } else { d.pins = Rect::NOTHING; }
 
         // ---- ordinary and private tabs side by side, once there are both
         let (n, m) = (self.deck(false).len(), self.deck(true).len());
@@ -425,12 +426,17 @@ impl Frost {
 
         // ---- a new tab, and the tabs
         let fresh = |y: f32| Rect::from_min_size(pos2(r.left(), y), vec2(r.width(), pr.tab_height.min(42.0)));
-        if pr.new_first { let b = fresh(y); self.new_row(ui, painter, d, b); y = b.bottom() + GAP; }
-        let low = if pr.new_first { foot } else { foot - fresh(0.0).height() - GAP };
+        d.plus = Rect::NOTHING;
+        match pr.plus {
+            Plus::First => { let b = fresh(y); self.new_row(ui, painter, d, b); y = b.bottom() + GAP; }
+            Plus::End => { let b = fresh(foot - fresh(0.0).height()); self.new_row(ui, painter, d, b); foot = b.top() - GAP; }
+            _ => {}
+        }
+        let low = if pr.plus == Plus::Last { foot - fresh(0.0).height() - GAP } else { foot };
         let all = Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), low.max(y + 1.0)));
         let mut end = y;
         if self.selected.is_some() { self.tab_row(ui, painter, d, all, true); end = (y + d.views.iter().map(|v| v.w.x + GAP * v.seen.x.clamp(0.0, 1.0)).sum::<f32>()).min(all.bottom()); }
-        if !pr.new_first { let b = fresh(end); self.new_row(ui, painter, d, b); end = b.bottom(); }
+        if pr.plus == Plus::Last { let b = fresh(end); self.new_row(ui, painter, d, b); end = b.bottom(); }
         // the empty place under the tabs moves the window too
         if foot - end > 12.0 {
             self.holds.push(Rect::from_min_max(pos2(d.rect.left(), end), pos2(d.rect.right(), foot)));
@@ -527,11 +533,16 @@ impl Frost {
         // ---- the pages with a place of their own
         if right - x > 200.0 { x = self.pins(ui, painter, d, Rect::from_min_max(pos2(x, y - size / 2.0), pos2(x + (right - x) * 0.4, y + size / 2.0)), 1, false); } else { d.pins = Rect::NOTHING; }
 
-        // ---- the tabs, and the plus right behind them
-        let all = Rect::from_min_max(pos2(x, y - size / 2.0), pos2(right - 8.0 - size, y + size / 2.0));
+        // ---- the tabs, and the plus
+        let plus = |x: f32| Rect::from_min_size(pos2(x, y - size / 2.0), Vec2::splat(size));
+        d.plus = Rect::NOTHING;
+        if pr.plus == Plus::First { self.new_key(ui, painter, d, plus(x)); x += size + GAP; }
+        let all = Rect::from_min_max(pos2(x, y - size / 2.0), pos2(right - 8.0 - if matches!(pr.plus, Plus::Last | Plus::End) { size } else { 0.0 }, y + size / 2.0));
         let mut end = x;
         if self.selected.is_some() && all.width() > 24.0 { self.tab_row(ui, painter, d, all, false); end = (x + d.views.iter().map(|v| v.w.x + GAP * v.seen.x.clamp(0.0, 1.0)).sum::<f32>()).min(all.right() + GAP); }
-        let q = Rect::from_min_size(pos2(end, y - size / 2.0), Vec2::splat(size));
+        match pr.plus { Plus::Last => self.new_key(ui, painter, d, plus(end)), Plus::End => self.new_key(ui, painter, d, plus(all.right())), _ => {} }
+    }
+    fn new_key(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, q: Rect) {
         d.plus = q;
         let go = self.tap(ui, painter, d, q, Key { name: "new", on: true, says: (tr("Nowa karta", "New tab"), "Ctrl T") });
         draw::glyph(painter, q.center(), icon::PLUS, 17.0, self.lit(true));
