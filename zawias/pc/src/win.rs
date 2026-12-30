@@ -42,7 +42,7 @@ fn from_w(s: &[u16]) -> String {
 fn reg_text(root: HKEY, key: &str, value: &str) -> Option<String> {
     let mut b = vec![0u16; 2048];
     let mut n = (b.len() * 2) as u32;
-    let r = unsafe { RegGetValueW(root, w(key).as_ptr(), w(value).as_ptr(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, null_mut(), b.as_mut_ptr().cast(), &mut n) };
+    let r = unsafe { RegGetValueW(root, w(key).as_ptr(), w(value).as_ptr(), RRF_RT_REG_SZ, null_mut(), b.as_mut_ptr().cast(), &mut n) };
     (r == 0).then(|| from_w(&b)).filter(|s| !s.is_empty())
 }
 

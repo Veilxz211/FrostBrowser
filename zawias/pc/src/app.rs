@@ -41,10 +41,11 @@ pub struct App {
 impl App {
     pub fn new(os: Box<dyn Os>, file: PathBuf) -> Arc<App> {
         let mut s: State = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        if s.device.is_empty() {
-            s.device = format!("pc-{:016x}", os.random());
-        }
-        Arc::new(App { os, file, state: Mutex::new(s), live: Mutex::new(Live { dirty: true, ..Default::default() }), wake: Condvar::new() })
+        let fresh = s.device.is_empty();
+        if fresh { s.device = format!("pc-{:016x}", os.random()) }
+        let app = Arc::new(App { os, file, state: Mutex::new(s), live: Mutex::new(Live { dirty: true, ..Default::default() }), wake: Condvar::new() });
+        if fresh { app.save(&app.state()) }
+        app
     }
 
     pub fn now(&self) -> i64 {

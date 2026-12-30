@@ -91,7 +91,7 @@ object Hub {
 
     fun waitFor(kind: String) {
         justEnded.value = null
-        update { it.copy(waiting = Waiting(kind, nowSeconds())) }
+        update { it.copy(waiting = Waiting(kind, nowSeconds()), prefs = it.prefs.copy(onboarded = true)) }
         LinkService.refresh(app)
     }
 

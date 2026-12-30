@@ -38,6 +38,7 @@ Każda wiadomość to jedna linia JSON zakończona `\n`, a telefon na każdą od
 - `exact: true` znaczy, że lista gier pochodzi z historii systemu (3DS) albo ze Steama (PC). Czas gry to wtedy suma gier. Przy `false` liczy się czas od startu do końca.
 - `iconType`: `rgb565-48` (surowe 48×48, little-endian) albo `image` (JPEG/PNG).
 - Wiadomości można powtarzać. Ta sama sesja wysłana dwa razy zapisze się raz.
+- Komputer dodaje w `hello` pole `mac`. Dzięki niemu telefon może go obudzić (Wake-on-LAN).
 - `waiting` mówi, na co telefon czeka: `"3ds"`, `"pc"` albo brak pola.
 
 ## Parowanie
@@ -50,3 +51,7 @@ Nowe urządzenie dostaje `token`, gdy telefon czeka na sygnał, gdy ma otwarty e
 {"v":1,"type":"play","token":"9c…"}
 {"ok":true,"launcher":"Orbit"}
 ```
+
+Komputer odpowiada `ok` także wtedy, gdy launcher już działał, i wysuwa jego okno na wierzch. Bez launchera odpowiada `{"ok":false,"error":"launcher"}`.
+
+Zapora Windows potrafi blokować to połączenie. Dlatego komputer, do którego telefon nigdy się nie dostał, sam zagląda do telefonu co 20 s i otwiera launcher, gdy w odpowiedzi zobaczy `"waiting":"pc"`.
