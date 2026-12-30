@@ -55,6 +55,8 @@ It's still young and not fully polished. Some things will be rough around the ed
 
 **Together with your PC.** Connect Frost on Windows once, by comparing six digits, and the two share open tabs, history, favourites and the clipboard, and send pages to each other. Straight over your own Wi-Fi, encrypted, with no account and no server ([how it works](docs/link.md)).
 
+**On a computer (Windows).** Tabs in a floating panel on any side, with keepers at the top: pages with a place of their own that are tabs themselves. Right-click a tab or drag it there. Search unfolds from the address, a light runs around it while a page loads, and the icons on the bar can be dragged into any order in the settings.
+
 **Moving in from Zen or Firefox (Windows).** Settings, Moving in: passwords, e-mail and postal addresses, bookmarks, pinned tabs and history come over in one go, also from behind a primary password. They stay on the computer, sealed by Windows for your account; Frost offers them under the fields of a page and asks before it keeps a new one.
 
 **And also**

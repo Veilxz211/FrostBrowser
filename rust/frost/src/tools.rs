@@ -26,7 +26,7 @@ fn short(t: Tool) -> &'static str {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Zone { Foot, Top, Off }
 
-const W: f32 = 68.0;
+const W: f32 = 72.0;
 const H: f32 = 62.0;
 
 impl Frost {
@@ -108,7 +108,7 @@ impl Frost {
     fn tool_chip(&self, p: &egui::Painter, r: Rect, t: Tool, hov: f32, al: f32) {
         if hov > 0.0 { p.rect_filled(r, draw::radius(14.0), a(self.p.hover, 1.5 * hov * al)); }
         draw::glyph(p, pos2(r.center().x, r.top() + 22.0), about(t).0, 20.0, a(mix(self.p.content, self.p.ink, hov), al));
-        draw::label(p, pos2(r.center().x, r.bottom() - 12.0), Align2::CENTER_CENTER, short(t), draw::text(11.5), a(self.p.secondary, al), r.width() - 6.0);
+        draw::label(p, pos2(r.center().x, r.bottom() - 12.0), Align2::CENTER_CENTER, short(t), draw::text(11.5), a(self.p.secondary, al), r.width());
     }
 }
 
