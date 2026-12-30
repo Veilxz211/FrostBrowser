@@ -55,7 +55,7 @@
             android:launchMode="singleTask"
             android:taskAffinity="app.zawias.bramka"
             android:theme="@style/Zawias.Bramka"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <service
             android:name=".guard.GuardService"

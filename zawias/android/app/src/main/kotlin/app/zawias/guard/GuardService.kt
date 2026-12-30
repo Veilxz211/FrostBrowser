@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import app.zawias.core.Hub
 import app.zawias.core.nowSeconds
 import app.zawias.link.LinkServer
+import app.zawias.link.LinkService
 
 /**
  * Patrzy tylko na YouTube i TikToka. System nie przysyła tu zdarzeń z innych aplikacji (res/xml/straz.xml).
@@ -58,6 +59,7 @@ class GuardService : AccessibilityService() {
         curtain = Curtain(this)
         live = this
         LinkServer.start()
+        LinkService.refresh(this)
         ContextCompat.registerReceiver(this, screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply {
             addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_OFF)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)

@@ -34,6 +34,8 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,10 @@ fun GateScreen(
     var text by rememberSaveable(round) { mutableStateOf(if (gate == Gate.FAILED) query else "") }
     val typing = WindowInsets.isImeVisible
     val c = LocalColors.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Klawiatura z TikToka nie może zasłonić wyboru.
+    LaunchedEffect(round) { withFrameMillis { }; focus.clearFocus(true); keyboard?.hide() }
     Box(Modifier.fillMaxSize().background(PlumLow), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 14.dp)) {
             Spacer(Modifier.height(8.dp))
