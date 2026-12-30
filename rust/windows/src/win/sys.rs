@@ -7,7 +7,7 @@ use windows::{
         Globalization::GetUserDefaultUILanguage,
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile},
-            DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData},
+            DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData, GetClipboardSequenceNumber, RegisterClipboardFormatW},
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
             Ole::CF_UNICODETEXT,
             Registry::*,
@@ -33,6 +33,26 @@ pub fn copy(hwnd: HWND, text: &str) {
         let _ = CloseClipboard();
     }
 }
+/// The same for a password: Windows is asked to keep it out of its history and away from other devices.
+/// Gives the number the clipboard has now.
+pub fn copy_secret(hwnd: HWND, text: &str) -> Option<u32> {
+    unsafe {
+        OpenClipboard(Some(hwnd)).ok()?;
+        let _ = EmptyClipboard();
+        let put = |format: u32, b: &[u8]| {
+            let Ok(m) = GlobalAlloc(GMEM_MOVEABLE, b.len()) else { return };
+            let p = GlobalLock(m) as *mut u8;
+            if !p.is_null() { std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len()); let _ = GlobalUnlock(m); }
+            if SetClipboardData(format, Some(HANDLE(m.0))).is_err() { let _ = GlobalFree(Some(m)); }
+        };
+        for n in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] { put(RegisterClipboardFormatW(n), &0u32.to_le_bytes()); }
+        put(CF_UNICODETEXT.0 as u32, &wide(text).iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>());
+        let _ = CloseClipboard();
+        Some(GetClipboardSequenceNumber())
+    }
+}
+/// Empties the clipboard if nothing else was put there since.
+pub fn clear_clipboard(number: u32) { unsafe { if GetClipboardSequenceNumber() == number && OpenClipboard(None).is_ok() { let _ = EmptyClipboard(); let _ = CloseClipboard(); } } }
 pub fn paste(hwnd: HWND) -> Option<String> {
     unsafe {
         OpenClipboard(Some(hwnd)).ok()?;
@@ -144,6 +164,19 @@ pub fn save_as(hwnd: HWND, path: &str) -> Option<String> {
         let r = s.to_string().ok();
         CoTaskMemFree(Some(s.0 as _));
         r
+    }
+}
+
+/// Asks for a file with passwords.
+pub fn open_csv(hwnd: HWND) -> Option<PathBuf> {
+    unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let _ = d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("CSV"), pszSpec: w!("*.csv") }, COMDLG_FILTERSPEC { pszName: w!("*.*"), pszSpec: w!("*.*") }]);
+        d.Show(Some(hwnd)).ok()?;
+        let s = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let r = s.to_string().ok();
+        CoTaskMemFree(Some(s.0 as _));
+        r.map(PathBuf::from)
     }
 }
 

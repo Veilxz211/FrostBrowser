@@ -3,7 +3,7 @@ use crate::{app::{Cmd, Form, Frost}, draw::{self, fill, icon}, i18n::tr, math::{
 use egui::{Align2, Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Favorites, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys, Phone, Send }
+pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Favorites, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys, Phone, Send, Safe }
 
 pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, like: Shot, hover: [f32; 12] }
 
@@ -70,7 +70,7 @@ impl Frost {
         }
         v.push(r(Act::History, icon::CLOCK_COUNTER_CLOCKWISE, tr("Historia", "History"), "Ctrl H"));
         v.push(r(Act::Downloads, icon::DOWNLOAD_SIMPLE, tr("Pobrane", "Downloads"), "Ctrl J"));
-        if self.form == Form::Desktop { v.push(r(Act::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone"), "Alt T")); v.push(r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1")); }
+        if self.form == Form::Desktop { v.push(r(Act::Safe, icon::KEY, tr("Hasła", "Passwords"), "Alt U")); v.push(r(Act::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone"), "Alt T")); v.push(r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1")); }
         v.push(r(Act::Settings, icon::GEAR_SIX, tr("Ustawienia", "Settings"), "Ctrl ,"));
         v.push(r(Act::Private, icon::DETECTIVE, tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"));
         v.push(r(Act::New, icon::PLUS, tr("Nowa karta", "New tab"), "Ctrl T"));
@@ -178,6 +178,7 @@ impl Frost {
             Act::Downloads => self.panels.open(Which::Downloads),
             Act::Favorites => self.panels.open(Which::Favorites),
             Act::Settings => self.panels.open(Which::Settings),
+            Act::Safe => self.panels.open(Which::Keys),
             Act::Phone => self.panels.open(Which::Phone),
             Act::Send => self.send_page(),
             Act::Find => self.find_start(),

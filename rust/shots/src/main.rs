@@ -253,7 +253,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 14] = [("link", s_link), ("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 15] = [("safe", s_safe), ("link", s_link), ("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -282,6 +282,37 @@ fn s_looks(out: PathBuf) {
     }
 }
 /// The phone: before it is met, while it is met, and after.
+/// Passwords and addresses: moving in from Zen, the list, what comes up under a field and the question afterwards.
+fn s_safe(out: PathBuf) {
+    use frost::safe::{Brought, Item, Kind, Offer, Source};
+    for (dark, n) in [(true, "safe"), (false, "safe_light")] {
+        let mut s = Stage::new(n, out.clone(), Form::Desktop, dark, tabs);
+        s.step(90); s.key(Key::U, Modifiers::ALT); s.step(60); s.shot(&format!("{n}_empty"));
+        s.click(pos2(774.0, 484.0)); s.step(30);
+        let zen = |name: &str, d: u64| Source { browser: if d > 9 { "Firefox" } else { "Zen" }.into(), name: name.into(), path: "p".into(), at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - 86400 * d };
+        assert!(s.log.iter().any(|c| matches!(c, Cmd::FindSources)), "the button of the empty list");
+        let c = s.ctx.clone();
+        s.frost.event(&c, Event::Sources(vec![zen("Default (release)", 0), zen("default-release", 40)])); s.step(20); s.shot(&format!("{n}_move"));
+        s.frost.event(&c, Event::Brought(Brought { trouble: Some(frost::safe::Trouble::Word), ..Default::default() })); s.step(20); s.shot(&format!("{n}_word"));
+        let item = |id, t: &str, sub: &str| Item { id, title: t.into(), sub: sub.into(), url: format!("https://{t}") };
+        s.frost.event(&c, Event::Keys { logins: vec![item(1, "accounts.google.com", "ola@example.com"), item(2, "allegro.pl", "ola_k"), item(3, "github.com", "ola"), item(4, "router.lan", ""), item(5, "youtube.com", "ola@example.com")], mails: vec!["ola@example.com".into(), "druga@example.org".into()], people: vec![Item { id: 9, title: "Ola Kos".into(), sub: "Długa 1, m. 2, 90-001, Łódź".into(), url: String::new() }] });
+        s.frost.event(&c, Event::Brought(Brought { new: 184, same: 3, failed: 1, cards: 1, contacts: 4, favorites: vec![Link { url: "https://music.example/".into(), title: "Muzyka".into() }], ..Default::default() })); s.step(20); s.shot(&format!("{n}_done"));
+        s.to(pos2(774.0, 500.0)); s.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -900.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }); s.step(60); s.shot(&format!("{n}_done2"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(40); s.key(Key::U, Modifiers::ALT); s.step(60);
+        s.to(pos2(1050.0, 292.0)); s.step(20); s.shot(&format!("{n}_list"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(40);
+        let id = s.frost.current().unwrap().id;
+        let list = vec![Offer { id: 0, kind: Kind::Login, title: "ola@example.com".into(), sub: "accounts.google.com".into() }, Offer { id: 1, kind: Kind::Login, title: "ola_k".into(), sub: "google.com".into() }];
+        s.frost.event(&c, Event::Offers { id, at: [560.0, 300.0, 330.0, 44.0], list }); s.step(40);
+        s.key(Key::ArrowDown, Modifiers::NONE); s.step(10); s.shot(&format!("{n}_offers"));
+        s.enter(); s.step(3);
+        assert!(s.log.iter().any(|c| matches!(c, Cmd::Fill { offer: 0, .. })), "chosen with the keyboard");
+        s.step(30);
+        s.frost.event(&c, Event::AskSave { id, token: 7, host: "allegro.pl".into(), name: "ola_k".into(), again: false }); s.step(60); s.shot(&format!("{n}_ask"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(40);
+        s.key(Key::F, Modifiers::ALT); s.step(50); s.shot(&format!("{n}_menu"));
+    }
+}
 fn s_link(out: PathBuf) {
     use frost::link::{Found, News, Peer};
     let (alt, none) = (Modifiers::ALT, Modifiers::NONE);

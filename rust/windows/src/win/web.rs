@@ -1,7 +1,8 @@
 //! The pages: one WebView2 for each tab, drawn into a layer of the window.
-use super::{Shared, scene::{PageVisual, Scene}, sys};
+use super::{Shared, keys, scene::{PageVisual, Scene}, sys};
 use crate::{guard::{Verdict, data_url}, win::later};
-use frost::{Cmd, Event, TabId, app::{MenuItem, PageError}, egui::{Key, Pos2, Rect}, i18n::tr, store::{self, Download, DownloadState}, urls};
+use frost::{Cmd, Event, TabId, app::{MenuItem, PageError}, egui::{Key, Pos2, Rect}, i18n::tr, safe::Keep, store::{self, Download, DownloadState}, urls};
+use frost_keys::vault::{Field, Known as Fit, Offer};
 use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}, path::{Path, PathBuf}, rc::Rc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::{
@@ -20,7 +21,9 @@ fn yes(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); l
 macro_rules! get { ($t:ty, $f:expr) => {{ let mut v: $t = Default::default(); let _ = $f(&mut v); v }}; }
 
 /// What the handlers of one page share.
-struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>>, forced: Cell<bool> }
+struct Known { private: bool, page: RefCell<String>, target: RefCell<String>, exceptions: RefCell<HashSet<String>>, generic: Cell<bool>, middle: Cell<f64>, failed: RefCell<Option<(String, PageError)>>, forced: Cell<bool>, offers: RefCell<Vec<Offer>>, typed: RefCell<Option<Typed>>, user: RefCell<(String, f64)> }
+/// What somebody has just signed in with; it is asked about once it turns out to be right.
+struct Typed { url: String, name: String, password: String, at: f64 }
 
 pub struct Page { ctl: ICoreWebView2Controller, comp: ICoreWebView2CompositionController, view: ICoreWebView2, pub look: PageVisual, known: Rc<Known>, bounds: RECT, visible: bool, dark: bool, scripts: Rc<RefCell<Vec<String>>> }
 
@@ -30,6 +33,7 @@ enum Waiting {
     Permit { args: ICoreWebView2PermissionRequestedEventArgs, later: ICoreWebView2Deferral },
     App { url: String },
     Login { args: ICoreWebView2BasicAuthenticationRequestedEventArgs, later: ICoreWebView2Deferral },
+    Save { url: String, name: String, password: String },
 }
 
 pub struct Web {
@@ -107,7 +111,7 @@ impl Web {
     fn dress(&mut self, id: TabId, private: bool, comp: ICoreWebView2CompositionController) -> Result<ICoreWebView2> {
         let sh = self.sh.clone();
         let look = sh.scene.borrow().as_ref().ok_or(windows::core::Error::empty())?.page()?;
-        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default(), forced: Cell::new(false) });
+        let known = Rc::new(Known { private, page: Default::default(), target: Default::default(), exceptions: Default::default(), generic: Cell::new(true), middle: Cell::new(-9.0), failed: Default::default(), forced: Cell::new(false), offers: Default::default(), typed: Default::default(), user: Default::default() });
         unsafe {
             let ctl: ICoreWebView2Controller = comp.cast()?;
             let v = ctl.CoreWebView2()?;
@@ -207,6 +211,38 @@ impl Web {
                         let css = h.guard.borrow().named(&list(&m["c"]), &list(&m["i"]), &k.exceptions.borrow());
                         if !css.is_empty() { let _ = v.ExecuteScript(&HSTRING::from(style(&css)), None); }
                     }
+                    // whose page it is, the engine says and not the page
+                    Some("field") => {
+                        let field = match m["f"].as_str() { Some("name") => Field::Name, Some("password") => Field::Password, Some("mail") => Field::Mail, _ => Field::Person };
+                        let all = h.safe.get().offers(&text(|p| a.Source(p)), field, m["v"].as_str().unwrap_or(""));
+                        let r = [0, 1, 2, 3].map(|i| n(&m["r"][i]));
+                        let list = keys::offers(&all);
+                        *k.offers.borrow_mut() = all;
+                        if list.is_empty() { h.event(Event::OffersGone { id }); return Ok(()); }
+                        later(&h, move |w| {
+                            let at = [w.area.left() + r[0] / w.scale, w.area.top() + r[1] / w.scale, r[2] / w.scale, r[3] / w.scale];
+                            if at.iter().all(|v| v.is_finite()) { w.sh.event(Event::Offers { id, at, list }); }
+                        });
+                    }
+                    Some("blur") => h.event(Event::OffersGone { id }),
+                    Some("user") => *k.user.borrow_mut() = (m["name"].as_str().unwrap_or("").chars().take(500).collect(), h.now()),
+                    Some("login") if !private && h.prefs(|p| p.save_passwords) => {
+                        let s = |x: &serde_json::Value| x.as_str().filter(|s| s.len() < 5000).unwrap_or("").to_owned();
+                        let (mut name, password) = (s(&m["name"]), s(&m["password"]));
+                        // the name may have been on the page before
+                        let user = k.user.borrow();
+                        if name.is_empty() && h.now() - user.1 < 600.0 { name = user.0.clone(); }
+                        if !password.is_empty() { *k.typed.borrow_mut() = Some(Typed { url: text(|p| a.Source(p)), name, password, at: h.now() }); }
+                    }
+                    Some("out") => { k.typed.take(); }
+                    Some("in") => if let Some(t) = k.typed.take().filter(|t| h.now() - t.at < 120.0) {
+                        let again = match h.safe.get().know(&t.url, &t.name, &t.password) { Fit::New => false, Fit::Changed(_) => true, Fit::Same | Fit::Never => return Ok(()) };
+                        later(&h, move |w| {
+                            let (host, name) = (urls::host(&t.url), t.name.clone());
+                            let token = w.wait(Waiting::Save { url: t.url, name: t.name, password: t.password });
+                            w.sh.event(Event::AskSave { id, token, host, name, again });
+                        });
+                    },
                     _ => {}
                 }
                 Ok(())
@@ -384,9 +420,10 @@ impl Web {
                 let _ = p.view.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(s), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, id| { list.borrow_mut().push(id); Ok(()) })));
             }
             if let Ok(pr) = p.view.cast::<ICoreWebView2_13>().and_then(|v| v.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile6>()) {
-                let save = self.sh.prefs(|p| p.save_passwords) && !p.known.private;
-                let _ = pr.SetIsPasswordAutosaveEnabled(save);
-                let _ = pr.SetIsGeneralAutofillEnabled(!p.known.private);
+                // Frost asks by itself. What the engine kept before, it still fills in
+                let _ = pr.SetIsPasswordAutosaveEnabled(false);
+                let own = { let v = self.sh.safe.get(); !v.mails().is_empty() || !v.people().is_empty() };
+                let _ = pr.SetIsGeneralAutofillEnabled(!p.known.private && !own);
             }
         }
     }
@@ -484,6 +521,23 @@ impl Web {
                 Cmd::LoginCancel { token } => if let Some(Waiting::Login { args, later }) = self.waiting.remove(&token) { let _ = args.SetCancel(true); let _ = later.Complete(); },
                 Cmd::PopupAllow { token } => if let Some(Waiting::Window { from, background, .. }) = self.waiting.get(&token) { self.sh.event(Event::NewTab { from: *from, token, background: *background }); },
                 Cmd::PopupDrop { token } => if let Some(Waiting::Window { args, later, .. }) = self.waiting.remove(&token) { let _ = args.SetHandled(true); let _ = later.Complete(); },
+                Cmd::Fill { id, offer } => {
+                    let p = page(&id);
+                    let url = text(|t| p.view.Source(t));
+                    let what = match p.known.offers.borrow().get(offer as usize) {
+                        Some(Offer::Login { id, .. }) => self.sh.safe.get().hand(*id, &url).map(|(name, password)| serde_json::json!({ "frost": "fill", "name": name, "password": password })),
+                        Some(Offer::Mail(m)) => Some(serde_json::json!({ "frost": "fill", "mail": m })),
+                        Some(Offer::Person { id, .. }) => self.sh.safe.get().person(*id).map(|q| serde_json::json!({ "frost": "fill", "person": q.fields })),
+                        None => None,
+                    };
+                    // the engine drops it when the page has changed by then
+                    if let Some(w) = what { let _ = p.view.PostWebMessageAsJson(&HSTRING::from(w.to_string())); }
+                }
+                Cmd::SaveKey { token, keep } => if let Some(Waiting::Save { url, name, password }) = self.waiting.remove(&token) {
+                    let done = { let mut v = self.sh.safe.get(); match keep { Keep::Yes => v.keep(&url, &name, &password), Keep::Never => v.never(&url), Keep::No => true } };
+                    if !done { self.sh.event(keys::unsaved()); }
+                    if keep == Keep::Yes { self.sh.event(self.sh.safe.list()); }
+                },
                 Cmd::CancelDownload { id } => { if let Some(d) = self.downloads.get(&id) { let _ = d.Cancel(); } }
                 Cmd::PrefsChanged => { self.guard_changed(); self.recolour(); }
                 _ => {}
@@ -615,7 +669,7 @@ const SEARCH: i32 = -102;
 fn about(c: &Cmd) -> Option<TabId> {
     Some(match c {
         Cmd::Open { id, .. } | Cmd::Adopt { id, .. } | Cmd::Close { id } | Cmd::Go { id, .. } | Cmd::Back { id } | Cmd::Forward { id } | Cmd::Reload { id, .. } | Cmd::Stop { id } | Cmd::Snap { id } | Cmd::Find { id, .. }
-        | Cmd::FindEnd { id } | Cmd::Zoom { id, .. } | Cmd::Print { id } | Cmd::SavePdf { id } | Cmd::Mute { id, .. } | Cmd::DarkPage { id, .. } | Cmd::Pip { id } | Cmd::DevTools { id } => *id,
+        | Cmd::FindEnd { id } | Cmd::Zoom { id, .. } | Cmd::Print { id } | Cmd::SavePdf { id } | Cmd::Mute { id, .. } | Cmd::DarkPage { id, .. } | Cmd::Pip { id } | Cmd::DevTools { id } | Cmd::Fill { id, .. } => *id,
         _ => return None,
     })
 }

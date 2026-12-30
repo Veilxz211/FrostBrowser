@@ -1,5 +1,6 @@
 //! The window: what comes in from Windows, the loop, and one picture after another.
 mod gpu;
+mod keys;
 mod scene;
 mod sys;
 mod web;
@@ -38,6 +39,7 @@ struct Shared {
     frost: RefCell<Frost>,
     prefs: RefCell<Prefs>,
     guard: RefCell<Guard>,
+    safe: keys::Safe,
     scene: RefCell<Option<Scene>>,
     hwnd: isize,
     queue: RefCell<Vec<Msg>>,
@@ -66,7 +68,7 @@ impl Line {
 
 impl Shared {
     fn event(&self, e: Event) {
-        if self.trace { let t = match &e { Event::Icon { .. } | Event::Snapshot { .. } | Event::Scrolled { .. } | Event::Blocked { .. } => String::new(), e => format!("{e:?}") }; if !t.is_empty() { eprintln!("{:7.2} {t}", self.now()); } }
+        if self.trace { let t = match &e { Event::Icon { .. } | Event::Snapshot { .. } | Event::Scrolled { .. } | Event::Blocked { .. } => String::new(), Event::Brought(b) => format!("Brought {:?} new {} changed {} same {} failed {} contacts {} favourites {} visits {}", b.trouble, b.new, b.changed, b.same, b.failed, b.contacts, b.favorites.len(), b.visits.len()), e => format!("{e:?}") }; if !t.is_empty() { eprintln!("{:7.2} {t}", self.now()); } }
         self.queue.borrow_mut().push(Msg::Event(e)); self.wake.set(true);
     }
     fn open(&self, url: String, private: bool) { self.queue.borrow_mut().push(Msg::Open(url, private)); self.wake.set(true); }
@@ -191,12 +193,13 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
     let gpu = Gpu::new(size.0, size.1)?;
     let (tx, rx) = mpsc::channel();
     let sh = Rc::new(Shared {
-        prefs: RefCell::new(frost.store.prefs.clone()), frost: RefCell::new(frost), guard: Default::default(), scene: RefCell::new(None), hwnd: hwnd.0 as isize, queue: Default::default(), after: Default::default(),
+        prefs: RefCell::new(frost.store.prefs.clone()), frost: RefCell::new(frost), guard: Default::default(), safe: keys::Safe::open(&dir), scene: RefCell::new(None), hwnd: hwnd.0 as isize, queue: Default::default(), after: Default::default(),
         wake: Cell::new(true), refocus: Cell::new(true), cursor: Cell::new(0), own_cursor: Cell::new(unsafe { LoadCursorW(None, IDC_ARROW)? }.0 as isize), on_page: Cell::new(false), start: Instant::now(), trace: std::env::var_os("FROST_TRACE").is_some(), tally: Cell::new((0.0, [0; 5])), tx,
     });
     *sh.scene.borrow_mut() = Some(Scene::new(hwnd, &gpu.swap, scale)?);
     sh.frost.borrow_mut().can_clear = sys::clear(hwnd);
 
+    sh.event(sh.safe.list());
     // what blocks ads: last time's at once, fresh lists in the background
     let lists = dir.join("Lists");
     if let Some(l) = guard::cached(&lists) { sh.guard.borrow_mut().take(&l); }
@@ -279,7 +282,7 @@ impl App {
         let scale = self.dpi * self.sh.prefs(|p| p.size) / 100.0;
         if (scale - self.scale).abs() > 0.001 || (self.web.dpi - self.dpi).abs() > 0.001 { self.scale = scale; self.web.rescale(scale, self.dpi); }
         while let Ok(f) = self.rx.try_recv() {
-            match f { Far::Event(e) => self.sh.event(e), Far::Guard(l) => { if self.sh.guard.borrow_mut().take(&l) { self.web.guard_changed(); } } }
+            match f { Far::Event(e) => { let moved = matches!(e, Event::Brought(_)); self.sh.event(e); if moved { self.web.guard_changed(); } } Far::Guard(l) => { if self.sh.guard.borrow_mut().take(&l) { self.web.guard_changed(); } } }
         }
         for m in self.sh.queue.take() {
             match m {
@@ -365,6 +368,15 @@ impl App {
             Cmd::DragWindow => self.sh.outside(move |s| unsafe { let _ = ReleaseCapture(); SendMessageW(HWND(s.hwnd as _), WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), None); }),
             Cmd::Fullscreen(on) => self.fullscreen(on),
             Cmd::Tick(_) => {}
+            Cmd::FindSources => self.sh.safe.sources(self.sh.far()),
+            Cmd::Bring(m) => self.sh.safe.bring(m, self.sh.far()),
+            Cmd::BringFile => self.sh.outside(|s| if let Some(f) = sys::open_csv(HWND(s.hwnd as _)) { s.safe.bring_file(f, s.far()); }),
+            Cmd::CopyKey { id } => if let Some(l) = self.sh.safe.get().login(id) { keys::copy(h, &l.password); },
+            Cmd::DropKey { .. } | Cmd::DropMail(_) | Cmd::DropKeys => {
+                let done = { let mut v = self.sh.safe.get(); match &c { Cmd::DropKey { id } => v.remove(*id), Cmd::DropMail(m) => v.remove_mail(m), _ => v.clear() } };
+                if !done { self.sh.event(keys::unsaved()); }
+                self.sh.event(self.sh.safe.list());
+            }
             Cmd::PrefsChanged => { *self.sh.prefs.borrow_mut() = self.sh.frost.borrow().store.prefs.clone(); self.web.run(c); }
             c => self.web.run(c),
         }

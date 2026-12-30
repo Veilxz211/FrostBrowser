@@ -56,6 +56,20 @@ pub enum Cmd {
     MakeDefault,
     Fullscreen(bool),
     DragWindow, Minimize, Maximize, CloseWindow,
+    /// Looks for browsers to move in from; answered with [`Event::Sources`].
+    FindSources,
+    /// Answered with [`Event::Brought`].
+    Bring(crate::safe::Move),
+    /// Passwords from a file somebody has yet to choose.
+    BringFile,
+    /// Puts one of the [`Event::Offers`] into the page.
+    Fill { id: TabId, offer: u64 },
+    SaveKey { token: u64, keep: crate::safe::Keep },
+    /// The password goes to the clipboard, and only there.
+    CopyKey { id: u64 },
+    DropKey { id: u64 },
+    DropMail(String),
+    DropKeys,
     /// A small tremble under the finger.
     Tick(f32),
 }
@@ -103,6 +117,15 @@ pub enum Event {
     Clipboard { text: String },
     /// There is news from the other device.
     Linked,
+    Sources(Vec<crate::safe::Source>),
+    Brought(crate::safe::Brought),
+    /// Everything in the safe, without the secrets.
+    Keys { logins: Vec<crate::safe::Item>, mails: Vec<String>, people: Vec<crate::safe::Item> },
+    /// What would fit the field at `at`: left, top, width and height.
+    Offers { id: TabId, at: [f32; 4], list: Vec<crate::safe::Offer> },
+    OffersGone { id: TabId },
+    /// Somebody has just signed in with something that isn't in the safe, or is different there.
+    AskSave { id: TabId, token: u64, host: String, name: String, again: bool },
 }
 
 fn point<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Pos2, D::Error> { serde::Deserialize::deserialize(d).map(|[x, y]: [f32; 2]| pos2(x, y)) }
@@ -228,6 +251,8 @@ pub struct Frost {
     pub(crate) panels: Panels,
     pub(crate) popups: Popups,
     pub(crate) linked: Linked,
+    pub(crate) safe: crate::safe::Safe,
+    pub(crate) pointer: Option<Pos2>,
     saved_at: f64,
     pub(crate) start_in: Spring,
     turn: u64,
@@ -243,7 +268,7 @@ impl Frost {
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
             time: 0.0, dt: 0.0, moving: false, hits: vec![], holds: vec![], grips: vec![], veil: -1.0, frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
             fullscreen: false, strip: [-1.0; 3], corner_max: Rect::NOTHING, insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
-            panels: Panels::new(), popups: Popups::new(), linked: Linked::read(store.load("link.json")), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
+            panels: Panels::new(), popups: Popups::new(), linked: Linked::read(store.load("link.json")), safe: crate::safe::Safe::new(), pointer: None, saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
         f.speak();
         if f.store.prefs.restore {
@@ -440,7 +465,7 @@ impl Frost {
                 self.remember();
             }
             Event::History { id, back, forward } => if let Some(t) = self.tab_mut(id) { t.back = back; t.forward = forward; },
-            Event::Started { id } => if let Some(t) = self.tab_mut(id) { t.loading = true; t.blocked = 0; if self.selected == Some(id) { self.bar.unfold(); } },
+            Event::Started { id } => { self.offer_gone(id, true); if let Some(t) = self.tab_mut(id) { t.loading = true; t.blocked = 0; if self.selected == Some(id) { self.bar.unfold(); } } }
             Event::Finished { id, error } => {
                 let Some(t) = self.tab_mut(id) else { return };
                 t.loading = false;
@@ -509,6 +534,12 @@ impl Frost {
             Event::Download(d) => self.download(d),
             Event::Clipboard { text } => self.send_text(&text),
             Event::Linked => {}
+            Event::Sources(all) => self.found_sources(all),
+            Event::Brought(b) => self.brought(b),
+            Event::Keys { logins, mails, people } => { self.safe.logins = logins; self.safe.mails = mails; self.safe.people = people; }
+            Event::Offers { id, at, list } => self.offer(id, Rect::from_min_size(pos2(at[0], at[1]), vec2(at[2], at[3])), list),
+            Event::OffersGone { id } => self.offer_gone(id, false),
+            Event::AskSave { id, token, host, name, again } => self.popups.ask_save(id, token, host, name, again, &mut self.cmds),
             Event::Toast { text } => self.popups.toast(draw::icon::INFO, &text),
         }
     }
@@ -547,6 +578,7 @@ impl Frost {
         let ctrl = m.command || m.ctrl;
         match key {
             Key::Escape => return self.step_back(),
+            Key::ArrowDown if !ctrl && !m.alt && !m.shift => return self.offers_key(),
             Key::T if ctrl && m.shift => self.undo_close(),
             Key::T if ctrl => self.search.open(true, false, ""),
             Key::N if ctrl && m.shift => self.search.open(true, true, ""),
@@ -582,6 +614,7 @@ impl Frost {
             Key::P if m.alt && !ctrl => self.on_current(|id| Cmd::Pip { id }),
             Key::F if m.alt && !ctrl => { self.search.shut(); self.panels.shut(); self.crank.toggle(); }
             Key::O if ctrl && m.shift => self.panels.open(crate::panels::Which::Favorites),
+            Key::U if m.alt && !ctrl && self.form == Form::Desktop => self.panels.open(crate::panels::Which::Keys),
             Key::F1 => self.act(Act::Keys),
             Key::D if ctrl => self.toggle_favorite(),
             Key::F if ctrl => self.find_start(),
@@ -609,6 +642,7 @@ impl Frost {
     }
     /// Escape, or the back gesture of a phone: closes what is on top.
     pub fn step_back(&mut self) -> bool {
+        if self.offers_back() { return true; }
         if self.popups.step_back(&mut self.cmds) { return true; }
         if self.popups.find_open { self.find_end(); return true; }
         if self.crank.is_open() { self.crank.shut(); return true; }
@@ -712,6 +746,8 @@ impl Frost {
         if self.fullscreen { self.bar.beat(self.dt, true, &mut self.moving); }
         else if self.form == Form::Desktop { self.dock(ui); }
         else if !self.page_keys { self.bar(ui); }
+        self.offers_ui(ui);
+        ui.set_opacity(1.0);
         self.find_bar(ui);
         ui.set_opacity(1.0);
         self.search_panel(ui);

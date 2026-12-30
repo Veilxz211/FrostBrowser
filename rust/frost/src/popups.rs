@@ -1,9 +1,9 @@
 //! What pops up over everything: the page's own menu, questions, the find bar and short messages.
-use crate::{app::{Cmd, Form, Frost, MenuItem, TabId}, draw::{self, icon}, i18n::tr, math::{Spring, lerp, ramp}, store::Download, theme::a};
+use crate::{app::{Cmd, Form, Frost, MenuItem, TabId}, draw::{self, icon}, i18n::tr, math::{Spring, lerp, ramp}, safe::Keep, store::Download, theme::a};
 use egui::{Align2, Color32, Id, Key, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 struct Menu { token: u64, at: Pos2, items: Vec<MenuItem>, s: Spring, sub: Option<usize>, done: bool, up: bool }
-enum What { Permit { origin: String, kind: String, private: bool }, Login { host: String, name: String, password: String } }
+enum What { Permit { origin: String, kind: String, private: bool }, Login { host: String, name: String, password: String }, Keep { host: String, name: String, again: bool } }
 struct Ask { tab: TabId, token: u64, what: What, s: Spring, fresh: bool }
 enum Then { Nothing, Popup(u64), Files, }
 struct Toast { icon: &'static str, text: String, button: String, then: Then, s: Spring, until: f64 }
@@ -43,6 +43,11 @@ impl Popups {
     }
     pub fn ask_permit(&mut self, tab: TabId, token: u64, origin: String, kind: String, private: bool) { self.ask(tab, token, What::Permit { origin, kind, private }); }
     pub fn ask_login(&mut self, tab: TabId, token: u64, host: String) { self.ask(tab, token, What::Login { host, name: String::new(), password: String::new() }); }
+    pub fn ask_save(&mut self, tab: TabId, token: u64, host: String, name: String, again: bool, cmds: &mut Vec<Cmd>) {
+        // only what was typed last counts
+        self.asks.retain(|q| { let old = q.tab == tab && matches!(q.what, What::Keep { .. }); if old { cmds.push(refuse(q)); } !old });
+        self.ask(tab, token, What::Keep { host, name, again });
+    }
     fn ask(&mut self, tab: TabId, token: u64, what: What) { let mut s = Spring::new(0.0, 0.72, 340.0); s.go(1.0); self.asks.push(Ask { tab, token, what, s, fresh: true }); }
     /// Nobody is left to hear the answers.
     pub fn forget_tab(&mut self, id: TabId, cmds: &mut Vec<Cmd>) {
@@ -57,7 +62,7 @@ impl Popups {
 }
 /// The menu of a tab is Frost's own; the platform knows nothing of it.
 fn dismiss(token: u64, cmds: &mut Vec<Cmd>) { if token != crate::dock::OWN { cmds.push(Cmd::MenuDismiss { token }); } }
-fn refuse(q: &Ask) -> Cmd { match q.what { What::Permit { .. } => Cmd::Permit { token: q.token, allow: false }, What::Login { .. } => Cmd::LoginCancel { token: q.token } } }
+fn refuse(q: &Ask) -> Cmd { match q.what { What::Permit { .. } => Cmd::Permit { token: q.token, allow: false }, What::Login { .. } => Cmd::LoginCancel { token: q.token }, What::Keep { .. } => Cmd::SaveKey { token: q.token, keep: Keep::No } } }
 
 impl Frost {
     pub(crate) fn popups_ui(&mut self, ui: &mut Ui) {
@@ -149,7 +154,7 @@ impl Frost {
         let painter = ui.painter().clone();
         let login = matches!(q.what, What::Login { .. });
         let w = 400.0f32.min(self.screen.width() - 32.0);
-        let h = if login { 282.0 } else { 196.0 };
+        let h = if login { 282.0 } else if matches!(q.what, What::Keep { .. }) { 226.0 } else { 196.0 };
         let foot = self.foot() - 14.0;
         let r = Rect::from_center_size(pos2(self.middle(), foot - h / 2.0 + 60.0 * (1.0 - o)), vec2(w, h) * lerp(0.9, 1.0, o));
         let al = ramp(o, 0.0, 0.5);
@@ -174,14 +179,16 @@ impl Frost {
                 (g, format!("{h} {what}"), tr("Pozwól", "Allow"), tr("Nie pozwalaj", "Don't allow"))
             }
             What::Login { host, .. } => (icon::KEY, format!("{host} {}", tr("prosi o logowanie", "asks you to sign in")), tr("Zaloguj", "Sign in"), tr("Anuluj", "Cancel")),
+            What::Keep { host, again, .. } => (icon::KEY, format!("{} {host}?", if *again { tr("Zmienić zapisane hasło do", "Change the saved password for") } else { tr("Zapisać hasło do", "Save the password for") }), if *again { tr("Zmień", "Change") } else { tr("Zapisz", "Save") }, tr("Nie teraz", "Not now")),
         };
         let c = pos2(r.left() + 46.0, r.top() + 46.0);
         painter.circle_filled(c, 24.0, a(p.accent, 0.15 * al));
         draw::glyph(&painter, c, g, 24.0, a(p.ink, al));
         let t = painter.layout(title, draw::semi(16.0), a(p.content, al), w - 108.0);
         painter.galley(pos2(r.left() + 84.0, (c.y - t.size().y / 2.0).max(r.top() + 16.0)), t, p.content);
-        let mut answer = None;
+        let (mut answer, mut never) = (None, false);
         match &mut q.what {
+            What::Keep { name, .. } => { draw::label(&painter, pos2(r.left() + 84.0, r.top() + 98.0), Align2::LEFT_CENTER, if name.is_empty() { tr("Bez nazwy użytkownika", "Without a user name") } else { name }, draw::text(13.5), a(p.secondary, al), w - 100.0); }
             What::Permit { private, .. } => { draw::label(&painter, pos2(r.left() + 84.0, r.top() + 98.0), Align2::LEFT_CENTER, if *private { tr("Tylko do zamknięcia tej karty", "Only until this tab is closed") } else { tr("Frost zapamięta odpowiedź dla tej strony", "Frost will remember the answer for this site") }, draw::text(12.5), a(p.secondary, al), w - 100.0); }
             What::Login { name, password, .. } => {
                 self.keyboard = true;
@@ -195,9 +202,17 @@ impl Frost {
             }
         }
         q.fresh = false;
+        let mut foot = r.bottom();
+        if matches!(q.what, What::Keep { .. }) {
+            foot -= 30.0;
+            let b = Rect::from_center_size(pos2(r.center().x, r.bottom() - 27.0), vec2(180.0, 28.0));
+            let resp = ui.interact(b, ui.scope_id().with("never"), Sense::click());
+            draw::label(&painter, b.center(), Align2::CENTER_CENTER, tr("Nigdy na tej stronie", "Never for this site"), draw::semi(13.0), a(if resp.hovered() { p.content } else { p.secondary }, al), 176.0);
+            if resp.clicked() && ready { answer = Some(false); never = true; }
+        }
         let half = (w - 44.0 - 10.0) / 2.0;
         for (i, name) in [no, yes].into_iter().enumerate() {
-            let b = Rect::from_min_size(pos2(r.left() + 22.0 + i as f32 * (half + 10.0), r.bottom() - 62.0), vec2(half, 42.0));
+            let b = Rect::from_min_size(pos2(r.left() + 22.0 + i as f32 * (half + 10.0), foot - 62.0), vec2(half, 42.0));
             let resp = ui.interact(b, ui.scope_id().with(("answer", i)), Sense::click());
             if i == 1 { draw::gradient(&painter, if resp.hovered() { b.expand(1.0) } else { b }, 21.0, a(p.accent2, al), a(p.accent, al)); } else { painter.rect_filled(b, draw::radius(21.0), a(p.chip, if resp.hovered() { al * 1.3 } else { al })); }
             draw::label(&painter, b.center(), Align2::CENTER_CENTER, name, draw::semi(14.5), a(if i == 1 { Color32::WHITE } else { p.content }, al), half - 16.0);
@@ -206,10 +221,12 @@ impl Frost {
         }
         match answer {
             None => self.popups.asks.insert(i, q),
+            Some(false) if never => self.cmds.push(Cmd::SaveKey { token: q.token, keep: Keep::Never }),
             Some(false) => { if let What::Permit { origin, kind, private: false } = &q.what { self.store.set_permit(origin, kind, false); } self.cmds.push(refuse(&q)); }
             Some(true) => match q.what {
                 What::Permit { origin, kind, private } => { if !private && kind != "app" { self.store.set_permit(&origin, &kind, true); } self.cmds.push(Cmd::Permit { token: q.token, allow: true }); }
                 What::Login { name, password, .. } => self.cmds.push(Cmd::Login { token: q.token, name, password }),
+                What::Keep { .. } => { self.cmds.push(Cmd::SaveKey { token: q.token, keep: Keep::Yes }); self.popups.toast(icon::CHECK_CIRCLE, tr("Zapisano hasło", "Password saved")); }
             },
         }
     }

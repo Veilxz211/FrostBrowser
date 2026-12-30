@@ -1088,6 +1088,7 @@ pub(crate) fn shortcuts() -> Vec<(&'static str, Vec<(&'static str, &'static str)
             ("Alt F", tr("Menu", "Menu")),
             ("Alt B", tr("Przenieś pasek na następny bok", "Move the bar to the next side")),
             ("Alt S", tr("Pasek z samymi ikonami", "A bar with only icons")),
+            ("Alt U", tr("Hasła i adresy", "Passwords and addresses")),
             ("Alt T", tr("Telefon", "Phone")),
             ("Alt W", tr("Wyślij stronę na telefon", "Send the page to the phone")),
             ("F11", tr("Pełny ekran", "Full screen")),

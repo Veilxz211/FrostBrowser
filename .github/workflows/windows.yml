@@ -22,7 +22,9 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test -p frost -p frost-windows
+      # Mozilla's own library makes the profiles that are read in the tests
+      - run: sudo apt-get update -q && sudo apt-get install -yq libnss3 libsqlite3-dev
+      - run: cargo test -p frost -p frost-keys -p frost-windows
 
   windows:
     runs-on: windows-latest

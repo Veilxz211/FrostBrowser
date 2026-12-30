@@ -3,11 +3,13 @@ use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{coun
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Which { History, Downloads, Favorites, Phone, Settings }
+pub enum Which { History, Downloads, Favorites, Phone, Keys, Settings }
 
 pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, search: String, fresh: bool, sure: Option<(&'static str, f64)>, page: usize, late: bool }
 /// The page of the settings with all shortcuts.
 pub(crate) const KEYS: usize = 7;
+/// The one for moving in from another browser.
+pub(crate) const MOVE: usize = 9;
 
 impl Panels {
     pub fn new() -> Self { Panels { s: Spring::new(0.0, 0.84, 300.0), open: false, which: Which::History, scroll: Scroll::new(), search: String::new(), fresh: false, sure: None, page: 0, late: false } }
@@ -21,13 +23,19 @@ impl Panels {
 }
 
 /// Lays rows out one under another inside a scrolled area.
-pub(crate) struct List<'a> { pub ui: &'a Ui, pub p: Painter, pub view: Rect, pub y: f32, pub alpha: f32, live: bool, i: usize }
+pub(crate) struct List<'a> { pub ui: &'a mut Ui, pub p: Painter, pub view: Rect, pub y: f32, pub alpha: f32, live: bool, i: usize }
 impl List<'_> {
     pub fn row(&mut self, h: f32) -> Option<Rect> {
         let r = Rect::from_min_size(pos2(self.view.left(), self.y), vec2(self.view.width(), h));
         self.y += h;
         self.i += 1;
         r.intersects(self.view).then_some(r)
+    }
+    pub fn field(&mut self, r: Rect, e: egui::TextEdit) -> egui::Response {
+        let mut ui = self.ui.new_child(egui::UiBuilder::new().max_rect(r));
+        ui.set_clip_rect(self.view);
+        ui.set_opacity(self.alpha * self.ui.opacity());
+        ui.put(r, e)
     }
     pub fn click(&self, r: Rect, id: impl std::hash::Hash + std::fmt::Debug) -> egui::Response { self.ui.interact(if self.live { r.intersect(self.view) } else { Rect::NOTHING }, self.ui.scope_id().with(("panel", id)), Sense::click()) }
 }
@@ -67,12 +75,12 @@ impl Frost {
         draw::panel(&painter, r, 28.0, a(if p.dark { p.pop } else { p.base }, al), a(p.outline, al));
 
         let which = self.panels.which;
-        let title = match which { Which::History => tr("Historia", "History"), Which::Downloads => tr("Pobrane", "Downloads"), Which::Favorites => tr("Ulubione", "Favourites"), Which::Phone => tr("Telefon", "Phone"), Which::Settings => tr("Ustawienia", "Settings") };
+        let title = match which { Which::History => tr("Historia", "History"), Which::Downloads => tr("Pobrane", "Downloads"), Which::Favorites => tr("Ulubione", "Favourites"), Which::Phone => tr("Telefon", "Phone"), Which::Keys => tr("Hasła", "Passwords"), Which::Settings => tr("Ustawienia", "Settings") };
         let head = Rect::from_min_size(r.min, vec2(r.width(), 68.0));
         let mut x = head.left() + 28.0;
         // history, downloads and favourites live side by side
-        let sides = [(Which::History, tr("Historia", "History")), (Which::Favorites, tr("Ulubione", "Favourites")), (Which::Downloads, tr("Pobrane", "Downloads")), (Which::Phone, if phone { tr("Komputer", "Computer") } else { tr("Telefon", "Phone") })];
-        let sides = &sides[..if phone { 3 } else { 4 }];
+        let sides = [(Which::History, tr("Historia", "History")), (Which::Favorites, tr("Ulubione", "Favourites")), (Which::Downloads, tr("Pobrane", "Downloads")), (Which::Phone, if phone { tr("Komputer", "Computer") } else { tr("Telefon", "Phone") }), (Which::Keys, tr("Hasła", "Passwords"))];
+        let sides = &sides[..if phone { 3 } else { 5 }];
         if which == Which::Settings { draw::label(&painter, pos2(x, head.center().y + 2.0), Align2::LEFT_CENTER, title, draw::bold(22.0), a(p.content, al), 400.0); }
         else {
             for &(w, name) in sides {
@@ -92,7 +100,7 @@ impl Frost {
         let mut view = Rect::from_min_max(pos2(r.left() + 16.0, head.bottom()), pos2(r.right() - 16.0, r.bottom() - 1.0 - if phone { self.insets.1 } else { 0.0 }));
         if which == Which::Settings { self.settings(ui, view, al); return; }
 
-        if matches!(which, Which::History | Which::Favorites) {
+        if matches!(which, Which::History | Which::Favorites) || which == Which::Keys && !(self.safe.logins.is_empty() && self.safe.mails.is_empty() && self.safe.people.is_empty()) {
             let f = Rect::from_min_size(view.min + vec2(4.0, 0.0), vec2(view.width() - 8.0, 42.0));
             painter.rect_filled(f, draw::radius(21.0), a(p.chip, al));
             draw::glyph(&painter, pos2(f.left() + 22.0, f.center().y), icon::MAGNIFYING_GLASS, 17.0, a(p.secondary, al));
@@ -107,7 +115,7 @@ impl Frost {
         let clip = painter.with_clip_rect(view);
         let mut l = List { ui, p: clip, view, y: view.top() - self.panels.scroll.at, alpha: al, live: self.panels.open, i: 0 };
         let top = l.y;
-        let todo = match which { Which::History => self.history_list(&mut l), Which::Downloads => self.download_list(&mut l), Which::Phone => self.phone_list(&mut l).map(Do::Open), _ => self.favorite_list(&mut l) };
+        let todo = match which { Which::History => self.history_list(&mut l), Which::Downloads => self.download_list(&mut l), Which::Phone => self.phone_list(&mut l).map(Do::Open), Which::Keys => { let words = self.panels.search.clone(); self.key_list(&mut l, &words).map(Do::Open) } _ => self.favorite_list(&mut l) };
         let most = l.y - top + 16.0 - view.height();
         let mut sc = std::mem::replace(&mut self.panels.scroll, Scroll::new());
         sc.run(ui, view, "panel list", most, self.dt, &mut self.moving, false);
@@ -126,7 +134,7 @@ impl Frost {
         }
     }
 
-    fn nothing(&self, l: &List, g: &str, title: &str) {
+    pub(crate) fn nothing(&self, l: &List, g: &str, title: &str) {
         let c = l.view.center() - vec2(0.0, 30.0);
         draw::glyph(&l.p, c, g, 46.0, a(self.p.secondary, 0.6 * l.alpha));
         draw::label(&l.p, c + vec2(0.0, 48.0), Align2::CENTER_CENTER, title, draw::semi(16.0), a(self.p.secondary, l.alpha), l.view.width());
@@ -241,9 +249,9 @@ impl Frost {
         let phone = self.form == Form::Phone;
         let mut pages = vec![
             (Page::Bar, icon::SIDEBAR_SIMPLE, tr("Pasek i układ", "Bar and layout")), (Page::Tabs, icon::CARDS_THREE, tr("Karty", "Tabs")), (Page::Look, icon::PAINT_BRUSH, tr("Wygląd", "Look")), (Page::Start, icon::HOUSE, tr("Ekran startowy", "Start screen")),
-            (Page::Search, icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (Page::Privacy, icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (Page::Web, icon::BROWSER, tr("Strony", "Pages")), (Page::Keys, icon::KEYBOARD, tr("Skróty", "Shortcuts")), (Page::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone")), (Page::About, icon::INFO, tr("O Froście", "About Frost")),
+            (Page::Search, icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (Page::Privacy, icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (Page::Web, icon::BROWSER, tr("Strony", "Pages")), (Page::Keys, icon::KEYBOARD, tr("Skróty", "Shortcuts")), (Page::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone")), (Page::Move, icon::DOWNLOAD, tr("Przenoszenie", "Moving in")), (Page::About, icon::INFO, tr("O Froście", "About Frost")),
         ];
-        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Tabs | Page::Start | Page::Keys | Page::Phone)); }
+        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Tabs | Page::Start | Page::Keys | Page::Phone | Page::Move)); }
         let cur = self.panels.page.min(pages.len() - 1);
         let mut list = view;
         if phone { list.min.y += 52.0; } else { list.min.x += 196.0; }
@@ -332,6 +340,7 @@ impl Frost {
                 self.flip(&mut l, tr("Czyść linki", "Clean links"), tr("Usuwa z adresów ogony śledzące, np. fbclid i utm", "Removes tracking tails such as fbclid and utm"), &mut pr.clean_links);
                 self.flip(&mut l, tr("Zapisuj historię", "Keep history"), "", &mut pr.keep_history);
                 self.flip(&mut l, tr("Proponuj zapisanie haseł", "Offer to save passwords"), tr("Hasła zostają na tym urządzeniu", "Passwords stay on this device"), &mut pr.save_passwords);
+                if !phone && (!self.safe.logins.is_empty() || !self.safe.mails.is_empty() || !self.safe.people.is_empty()) && self.twice(&mut l, "safe", tr("Usuń zapisane hasła i adresy", "Delete saved passwords and addresses")) { self.cmds.push(Cmd::DropKeys); self.popups.toast(icon::CHECK, tr("Gotowe", "Done")); }
                 if self.twice(&mut l, "permits", tr("Zapomnij zgody dla stron", "Forget site permissions")) { self.store.forget_permits(); self.cmds.push(Cmd::ForgetPermits); self.popups.toast(icon::CHECK, tr("Gotowe", "Done")); }
                 if self.twice(&mut l, "all", tr("Wyczyść ciasteczka, pamięć podręczną i historię", "Clear cookies, cache and history")) { self.store.forget_history(); self.icons.clear(); self.cmds.push(Cmd::ForgetBrowsing); self.popups.toast(icon::BROOM, tr("Wyczyszczono", "Cleared")); }
             }
@@ -351,6 +360,7 @@ impl Frost {
                 }
             },
             Page::Phone => self.phone_page(&mut l, &mut pr),
+            Page::Move => self.move_page(&mut l),
             Page::About => {
                 if let Some(r) = l.row(150.0) {
                     let c = pos2(r.center().x, r.top() + 52.0);
@@ -541,7 +551,7 @@ impl Frost {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Bar, Tabs, Look, Start, Search, Privacy, Web, Keys, Phone, About }
+enum Page { Bar, Tabs, Look, Start, Search, Privacy, Web, Keys, Phone, Move, About }
 
 /// A window in small: the bar and the page as they would lie.
 fn little(p: &Painter, r: Rect, (side, style, slim): (Side, Style, bool), pal: Palette, al: f32) {

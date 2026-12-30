@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["frost", "shots", "windows", "phone"]
+members = ["frost", "keys", "shots", "windows", "phone"]
 
 [workspace.package]
 version = "0.1.0"

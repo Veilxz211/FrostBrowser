@@ -25,9 +25,9 @@ user = ctypes.windll.user32
 user.FindWindowW.restype = wintypes.HWND
 
 class Frost:
-    def __init__(self, name, *args, clear=""):
+    def __init__(self, name, *args, clear="", **env):
         self.data = os.path.join(os.environ["TEMP"], "frost-" + name)
-        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1", FROST_CLEAR=clear)
+        self.env = dict(os.environ, FROST_DATA=self.data, FROST_TRACE="1", FROST_CLEAR=clear, **env)
         self.args = args
         self.proc = subprocess.Popen([exe, *args], env=self.env, stderr=open(os.path.join(out, name + ".txt"), "a"))
         self.hwnd = None
@@ -105,7 +105,7 @@ def more():
     p.hotkey("ctrl", "tab"); time.sleep(1)
     f.click(682, 413, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
     f.click(-162, 25, wait=1); f.shot("more-menu")                    # the three dots
-    f.press(-240, 49 + 8 + 44 * 6 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
+    f.press(-240, 49 + 8 + 44 * 8 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
     for i, n in enumerate(["bar", "tabs", "look", "start"]): f.click(436, 156 + 46 * i); f.shot("more-set-" + n)
     p.press("esc"); time.sleep(.6)
     # the window is taken by the panel's head, and the panel by its edge
@@ -175,6 +175,33 @@ def ads():
     print("ads:", [x.strip() for x in open(os.path.join(out, "ads.txt"), encoding="utf8") if "Title" in x][-1:], flush=True)
     assert "ukryta" in said()
 
+def zen():
+    "Moves in from a made-up Zen, signs in with what came over, and keeps a new password."
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "appdata")
+    f = Frost("zen", "http://127.0.0.1:8765/login.html", APPDATA=here).size(1280, 820); time.sleep(6)
+    log = lambda: open(os.path.join(out, "zen.txt"), encoding="utf8").read()
+    def until(what, secs=15):
+        for _ in range(secs * 5):
+            if re.search(what, log()): return re.findall(what, log())
+            time.sleep(.2)
+        f.shot("zen-stuck"); raise AssertionError("never saw " + what)
+    p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-none"); p.press("esc"); time.sleep(.6)
+    p.hotkey("ctrl", ","); time.sleep(1); f.click(436, 156 + 46 * 9); until(r"Sources\("); time.sleep(.5); f.shot("zen-found")
+    f.press(637, 518); until(r"Brought None new 4 changed 0 same 0 failed 1 contacts 4 favourites 4 visits 2"); time.sleep(.8); f.shot("zen-moved")
+    p.press("esc"); time.sleep(.6); p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-list"); p.press("esc"); time.sleep(.8)
+    kept = open(os.path.join(f.data, "Passwords"), "rb").read(); assert b"tajne-1" not in kept and b"github" not in kept, "not sealed"
+    assert not [x for x in os.listdir(f.data) if x.startswith("moving")]
+    f.click(600, 50 + 105); at = until(r"Offers \{ id: \d+, at: \[([\d., ]+)\]")[-1]; x, y, w, h = map(float, at.split(",")); print("field at", x, y, w, h, flush=True); time.sleep(.6); f.shot("zen-offer")
+    f.press(int(x + 60), int(y + h + 6 + 6 + 25)); f.shot("zen-filled"); p.press("enter")
+    until("Zalogowano ola / Zażółć gęślą jaźń 🐝"); time.sleep(2); assert "AskSave" not in log(), "asked about what it knows"
+    p.hotkey("alt", "left"); time.sleep(2.5)
+    f.click(600, 50 + 105); p.hotkey("ctrl", "a"); type_("nowy"); p.press("esc"); time.sleep(.4)
+    f.click(600, 50 + 355); p.hotkey("ctrl", "a"); type_("inne-haslo-7"); p.press("enter")
+    until(r'AskSave .*name: "nowy", again: false'); time.sleep(.8); f.shot("zen-ask"); f.press(869, 730); f.shot("zen-kept")
+    until(r'Keys .*sub: "nowy"')
+    f.close(); assert "inne-haslo-7" not in "".join(l for l in log().splitlines() if "Title" not in l and "Url" not in l), "a password in the trace"
+    f = Frost("zen", APPDATA=here).size(1280, 820); time.sleep(3); p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-again"); f.close()
+
 def install():
     home = os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Frost", "Frost.exe")
     links = [os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs\Frost.lnk")]
@@ -196,7 +223,7 @@ def rest():
     assert spent < .5 and any(t > 8 for _, t in told)
 
 failed = 0
-for s in [start, page, rest, more, tabs, clear, big, web, google, ads, install, dark]:
+for s in [start, page, rest, more, tabs, clear, big, web, google, ads, zen, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:

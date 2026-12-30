@@ -139,6 +139,154 @@
   };
   w.addEventListener("message", (e) => { const d = e.data; if (d && d.frost === "clear" && document.body && (d.on !== clear || d.again)) show(!!d.on); });
 
+  // ---- passwords, e-mails and addresses: Frost offers them under a field, and asks to keep new ones ----
+  const setter = (c) => Object.getOwnPropertyDescriptor(c.prototype, "value").set;
+  const setText = setter(HTMLInputElement), setArea = setter(HTMLTextAreaElement), setPick = setter(HTMLSelectElement);
+  const PERSON = /^(name|given-name|additional-name|family-name|organization|street-address|address-line[12]|address-level[12]|postal-code|country|country-name|tel|tel-national)$/;
+  const WORDS = [
+    ["given-name", /first.?name|given.?name|\bfname|imi[eę](?!.*nazw)/i], ["family-name", /last.?name|family.?name|surname|\blname|^(?!.*imi[eę]).*nazwisk/i], ["name", /full.?name|your.?name|^name$|imi[eę].*nazwisk|nazwisk.*imi[eę]/i],
+    ["organization", /company|organi[sz]ation|\bfirm/i], ["postal-code", /\bzip|post(al)?.?code|kod.?poczt/i], ["address-line2", /address.?(line)?.?2|apartment|nr.?lokalu|mieszkani/i], ["street-address", /street|address.?(line)?.?1|^address$|ulic|^adres$/i],
+    ["address-level2", /\bcity|\btown|miast|miejscowo/i], ["address-level1", /\bstate\b|province|wojew/i], ["country", /country|\bkraj/i], ["tel", /phone|mobile|telefon|\btel\b/i],
+  ];
+  const TEXTY = /^(text|email|tel|url|search|number|)$/;
+  const isPass = (el) => el instanceof HTMLInputElement && (el.type === "password" || once.has(el));
+  const isText = (el) => el instanceof HTMLInputElement && !isPass(el) && TEXTY.test(el.type);
+  // a password that was made visible is still one
+  const once = new WeakSet();
+  const seen_ = (el) => { const r = el.getBoundingClientRect(); return r.width > 8 && r.height > 6 && getComputedStyle(el).visibility !== "hidden" && +getComputedStyle(el).opacity > 0.05; };
+  const token = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().trim().split(/\s+/).filter((t) => t !== "webauthn").pop() || "";
+  const named = (el) => `${el.name || ""} ${el.id || ""}`.trim();
+  const told_ = (el) => [el.getAttribute("aria-label"), el.placeholder, el.labels && el.labels[0] && el.labels[0].textContent].map((t) => (t || "").trim().slice(0, 80)).filter(Boolean);
+  const MAIL = /e-?mail/i, USER = /user.?(name|id)|^user$|log[io]n|\bnick|identifier|account.?name/i;
+  // all fields of a form, or of the whole page when there is none, also inside of components
+  const fields = (el) => {
+    if (el && el.form) return [...el.form.elements].filter((x) => x.matches("input,textarea,select"));
+    const out = [];
+    let left = 6000;
+    const walk = (root) => { for (const x of root.querySelectorAll("*")) { if (left-- <= 0) return; if (/^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName)) out.push(x); if (x.shadowRoot) walk(x.shadowRoot); } };
+    walk(document);
+    return out;
+  };
+  const passwords = (all) => all.filter((x) => isPass(x) && seen_(x) && !/one-time-code|cc-/.test(token(x)));
+  const detail = (el) => {
+    if (isPass(el) || !(el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || isText(el))) return "";
+    const t = token(el);
+    if (t === "email" || el.type === "email") return "email";
+    if (PERSON.test(t)) return t;
+    if (/^(cc-|one-time|username|new-|current-|bday|url|photo)/.test(t) || el.type === "search") return "";
+    for (const s of [named(el), ...told_(el)]) { if (MAIL.test(s)) return "email"; for (const [k, r] of WORDS) if (r.test(s)) return k; }
+    return "";
+  };
+  const kindOf = (el) => {
+    const t = token(el);
+    if (isPass(el)) {
+      if (/new-password|one-time-code|cc-/.test(t)) return "";
+      return t === "current-password" || passwords(fields(el)).length < 2 ? "password" : "";
+    }
+    const text = isText(el);
+    if (!text && !(el instanceof HTMLTextAreaElement) || el.readOnly || el.disabled || /one-time-code|^cc-/.test(t)) return "";
+    if (text && t === "username") return "name";
+    const all = fields(el), pass = passwords(all);
+    // the last one to write in before a password is who signs in
+    if (text && pass.length === 1 && token(pass[0]) !== "new-password") { const before = all.slice(0, all.indexOf(pass[0])).filter((x) => isText(x) && seen_(x)); if (before.length < 3 && before[before.length - 1] === el) return "name"; }
+    const d = detail(el);
+    const kinds = new Set(all.filter(seen_).map(detail).filter((k) => k && k !== "email"));
+    if (d && kinds.size > 1) return "person";
+    if (d === "email") return "mail";
+    return text && el.type !== "search" && (USER.test(named(el)) || told_(el).some((s) => USER.test(s))) ? "name" : "";
+  };
+  let served = null, filling = false, away = null, moved = false, spoken = "";
+  const quiet = () => { if (spoken) { spoken = ""; send({ k: "blur" }); } };
+  const serve = (el) => {
+    if (filling || !el || !el.isConnected) return;
+    const f = kindOf(el), v = el.value || "";
+    if (!f || (f === "password" && v)) { quiet(); return; }
+    served = el;
+    const r = el.getBoundingClientRect(), vv = window.visualViewport, s = (vv ? vv.scale : 1), d = devicePixelRatio * s, ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0;
+    if (r.bottom < 0 || r.top > innerHeight) { quiet(); return; }
+    const m = { k: "field", f, v: f === "password" ? "" : v.slice(0, 200), r: [(r.left - ox) * d, (r.top - oy) * d, r.width * d, r.height * d] };
+    const t = JSON.stringify(m);
+    if (t !== spoken) { spoken = t; send(m); }
+  };
+  const field = (e) => { const t = (e.composedPath && e.composedPath()[0]) || e.target; return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement ? t : null; };
+  // a field that the page itself puts the cursor in says nothing until somebody shows interest
+  addEventListener("focusin", (e) => { const t = field(e); if (t && t.type === "password") once.add(t); if (away && away === t) { away = null; return; } away = null; if (t && navigator.userActivation && navigator.userActivation.isActive) serve(t); }, true);
+  addEventListener("click", (e) => { const t = field(e); if (t && e.isTrusted) serve(t); }, true);
+  addEventListener("input", (e) => { const t = field(e); if (t && e.isTrusted) serve(t); }, true);
+  addEventListener("focusout", (e) => { if (field(e)) quiet(); }, true);
+  addEventListener("blur", (e) => { if (e.target === window) { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; away = a; } });
+  for (const n of ["scroll", "resize"]) addEventListener(n, () => { if (spoken && !moved) { moved = true; requestAnimationFrame(() => { moved = false; if (spoken) serve(served); }); } }, { capture: true, passive: true });
+
+  const write = (el, v) => {
+    if (!el || v == null || v === "" || el.disabled || el.readOnly) return;
+    if (el instanceof HTMLSelectElement) {
+      const low = v.toLowerCase(), o = [...el.options].find((o) => o.value.toLowerCase() === low || o.text.trim().toLowerCase() === low);
+      if (!o) return;
+      setPick.call(el, o.value);
+    } else {
+      if (el.value === v) return;
+      if (el.maxLength > 0 && v.length > el.maxLength) return;
+      (el instanceof HTMLTextAreaElement ? setArea : setText).call(el, v);
+    }
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertReplacementText" }));
+    el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  };
+  const fill = (d) => {
+    const el = served;
+    if (!el || !el.isConnected) return;
+    filling = true;
+    spoken = "";
+    try {
+      if (d.mail) write(el, d.mail);
+      else if (d.person) {
+        const p = Object.assign({}, d.person), lines = (p["street-address"] || "").split("\n");
+        p["address-line1"] = lines[0]; p["address-line2"] = lines.slice(1).join(", "); p["tel-national"] = p.tel;
+        if (p.country && !p["country-name"]) try { p["country-name"] = new Intl.DisplayNames([document.documentElement.lang || navigator.language], { type: "region" }).of(p.country); } catch (e) {}
+        for (const x of fields(el)) {
+          const k = detail(x);
+          if (!k || !seen_(x) || (x.value && x !== el && !(x instanceof HTMLSelectElement))) continue;
+          let v = p[k];
+          if (k === "street-address" && !(x instanceof HTMLTextAreaElement)) v = lines.join(", ");
+          if (k === "country" && x instanceof HTMLInputElement) v = p["country-name"] || v;
+          if (k === "country" && x instanceof HTMLSelectElement) { write(x, v); v = p["country-name"]; if (x.value.toLowerCase() === (p.country || "").toLowerCase()) continue; }
+          write(x, v);
+        }
+      } else {
+        const all = fields(el), pass = isPass(el) ? el : passwords(all).find((x) => all.indexOf(x) > all.indexOf(el));
+        const name = isPass(el) ? all.slice(0, all.indexOf(el)).filter((x) => isText(x) && seen_(x)).pop() : el;
+        write(name, d.name);
+        write(pass, d.password);
+        if (pass) { once.add(pass); pass.focus(); }
+      }
+    } finally { setTimeout(() => { filling = false; }, 0); }
+  };
+  w.addEventListener("message", (e) => { if (e.data && e.data.frost === "fill") fill(e.data); });
+
+  // what was typed goes to Frost when it is sent, and Frost asks once the page has let its owner in
+  let watch = 0;
+  const grab = (from) => {
+    const all = fields(from), pass = all.filter((x) => isPass(x) && x.value && !/one-time-code|cc-/.test(token(x)));
+    if (!pass.length) {
+      const u = all.filter((x) => isText(x) && x.value && seen_(x) && /^(name|mail)$/.test(kindOf(x)));
+      if (u.length === 1 && !passwords(all).length) send({ k: "user", name: u[0].value });
+      return false;
+    }
+    // an old one, a new one, and the new one again
+    const p = pass[pass.length - 1], first = pass[0];
+    const before = all.slice(0, all.indexOf(first)).filter((x) => isText(x) && x.value);
+    const n = before.find((x) => token(x) === "username") || before.filter((x) => seen_(x) && /^(name|mail)$/.test(kindOf(x))).pop() || before.filter((x) => detail(x) === "email" || USER.test(named(x))).pop() || before.filter(seen_).pop();
+    send({ k: "login", name: n ? n.value.trim() : "", password: p.value });
+    clearInterval(watch);
+    let left = 60;
+    watch = setInterval(() => { if (--left <= 0) clearInterval(watch); else if (!passwords(fields(null)).length) { clearInterval(watch); send({ k: "in" }); } }, 500);
+    return true;
+  };
+  addEventListener("submit", (e) => { const f = e.composedPath()[0]; if (f && f.elements) grab([...f.elements].find((x) => isPass(x)) || f.elements[0]); }, true);
+  addEventListener("keydown", (e) => { const t = field(e); if (!t || !e.isTrusted) return; if (e.key === "Enter") grab(t); if (e.key === "ArrowDown" && !e.altKey && !e.ctrlKey) serve(t); }, true);
+  addEventListener("click", (e) => { if (!e.isTrusted) return; const b = e.composedPath().find((x) => x.matches && x.matches("button,input[type=submit],input[type=button],input[type=image],[role=button],a")); if (b) grab(b.form ? [...b.form.elements].find((x) => isPass(x)) || b.form.elements[0] : null); }, true);
+  // after a whole new page: the password is still being asked for, or it isn't
+  const settle = () => setTimeout(() => send({ k: passwords(fields(null)).length ? "out" : "in" }), 900);
+
   // ---- cookie notices: press their own "reject" button ----
   const REJECT = [
     "#onetrust-reject-all-handler", ".ot-pc-refuse-all-handler", "#CybotCookiebotDialogBodyButtonDecline",
@@ -224,6 +372,7 @@
   const more = () => { if (!names) names = setTimeout(gather, known.size ? 700 : 60); };
 
   const begin = () => {
+    settle();
     if (clear) show(true); else measure();
     top();
     for (const t of [400, 1500, 4000]) setTimeout(() => { measure(); look(); top(); }, t);
