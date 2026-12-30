@@ -33,7 +33,7 @@ fun SavePasswordSheet(login: Autocomplete.LoginEntry, onAnswer: (Boolean) -> Uni
     val p = palette()
     LoginCard(tr("Zapisać hasło?"), listOfNotNull(login.username.ifBlank { null }, Urls.displayHost(login.origin)).joinToString(" · "), onOutside = null) {
         Text(
-            if (app.frost.browser.BuildConfig.FXA_CLIENT_ID.isNotEmpty()) tr("Zostanie zaszyfrowane i zsynchronizowane z Zen przez konto Firefox.") else tr("Zostanie zaszyfrowane i zapisane tylko w tym telefonie."),
+            tr("Zostanie zaszyfrowane i zapisane tylko w tym telefonie."),
             color = p.secondary, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 12.dp),
         )
         PopButtons(tr("Zapisz"), tr("Nie teraz"), onOk = { onAnswer(true) }, onCancel = { onAnswer(false) })

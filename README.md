@@ -95,14 +95,9 @@ You need **JDK 17** and the **Android SDK** with platform **37.2** (Android Stud
 ```bash
 git clone https://github.com/Veilxz211/FrostBrowser.git
 cd FrostBrowser
-./gradlew assemblePlayDebug          # Windows: gradlew.bat assemblePlayDebug
-adb install app/build/outputs/apk/play/debug/app-play-debug.apk
+./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
 ```
-
-There are two build flavours:
-
-- **play**: the public edition, the one in Releases.
-- **personal**: the same app plus Firefox Account sync. It needs an OAuth client ID from Mozilla in `local.properties` (`frost.personalFxaClientId=…`). Without it, it behaves exactly like *play*.
 
 Links shown in the app (sponsor page, source code, privacy policy) come from `gradle.properties`.
 
@@ -115,7 +110,7 @@ app/src/main/java/app/frost/browser/
   engine/     tabs and Gecko sessions, downloads, file uploads, links to apps
   ui/         bottom bar, tab switcher, search, menus, settings, tutorial
   ai/         page summaries (Claude + OpenAI-compatible providers)
-  sync/       Firefox Account, synced tabs, passwords (personal flavour)
+  sync/       history, bookmarks, passwords, the link with Frost on a computer
   haptics/    every vibration in one place
   util/       preferences, favourites, translations
 ```

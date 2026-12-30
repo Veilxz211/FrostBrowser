@@ -56,7 +56,7 @@ class Computer(private val app: BrowserApp) {
     private var quiet = false
     private var out = JSONArray(sp.getString("out", "[]"))
     private var took = JSONArray(sp.getString("took", "[]"))
-    private var local: List<SyncService.LocalTab> = emptyList()
+    private var local: List<LocalTab> = emptyList()
     private var tabsJob: Job? = null
     private var visitsJob: Job? = null
 
@@ -120,7 +120,7 @@ class Computer(private val app: BrowserApp) {
     private fun say(v: JSONObject) { if (up) link?.send(v) }
 
     /** The open tabs, without private ones. */
-    fun publish(all: List<SyncService.LocalTab>) {
+    fun publish(all: List<LocalTab>) {
         local = all
         if (!up) return
         tabsJob?.cancel()
@@ -144,7 +144,7 @@ class Computer(private val app: BrowserApp) {
         val end = System.currentTimeMillis() / 1000
         val chunks = withContext(Dispatchers.IO) {
             runCatching {
-                app.sync.history.getDetailedVisits((from + 1) * 1000, end * 1000 - 1, listOf(VisitType.REDIRECT_PERMANENT, VisitType.REDIRECT_TEMPORARY, VisitType.EMBED, VisitType.FRAMED_LINK))
+                app.data.history.getDetailedVisits((from + 1) * 1000, end * 1000 - 1, listOf(VisitType.REDIRECT_PERMANENT, VisitType.REDIRECT_TEMPORARY, VisitType.EMBED, VisitType.FRAMED_LINK))
                     .filter { it.url.startsWith("http") && it.url.length < 8000 }
                     .groupBy { it.url }
                     .map { (url, v) -> val last = v.maxBy { it.visitTime }; JSONObject().put("url", url).put("title", last.title.orEmpty().take(300)).put("at", last.visitTime / 1000).put("times", v.size) }
@@ -238,7 +238,7 @@ class Computer(private val app: BrowserApp) {
                 took.put(id); while (took.length() > 60) took.remove(0)
                 sp.edit().putString("took", took.toString()).apply()
                 val from = peer?.name.orEmpty()
-                if (k == "open") { val url = v.optString("url"); if (web(url)) app.sync.received(listOf(SyncService.ReceivedTab(url, v.optString("title"), from, keep = true))) }
+                if (k == "open") { val url = v.optString("url"); if (web(url)) app.data.received(listOf(PhoneData.ReceivedTab(url, v.optString("title"), from, keep = true))) }
                 else {
                     app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Frost", v.optString("text")))
                     Toast.makeText(app, tr("W schowku jest tekst z: %s", from), Toast.LENGTH_SHORT).show()
@@ -255,7 +255,7 @@ class Computer(private val app: BrowserApp) {
         val last = all.map { it.optLong("at") }.filter { it < now + 86_400 }.maxOrNull() ?: return
         scope.launch {
             if (app.prefs.shareHistory && app.prefs.recordHistory) withContext(Dispatchers.IO) {
-                for (o in all) runCatching { Places.remoteVisit(app.sync.history, o.getString("url"), o.optString("title").ifBlank { null }, minOf(o.optLong("at"), now) * 1000) }
+                for (o in all) runCatching { Places.remoteVisit(app.data.history, o.getString("url"), o.optString("title").ifBlank { null }, minOf(o.optLong("at"), now) * 1000) }
             }
             if (last > sp.getLong("have", 0L)) sp.edit().putLong("have", last).apply()
         }

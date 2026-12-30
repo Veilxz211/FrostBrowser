@@ -1,13 +1,11 @@
 # Jak wydać Frosta publicznie
 
-Frost ma dwie wersje budowane z tego samego kodu:
+Jest jedna wersja Frosta na telefon. Nie ma w niej konta Firefox: zakładki, historia i hasła są zapisywane tylko w telefonie, a z Frostem na komputerze telefon łączy się bezpośrednio.
 
-| Wersja | Polecenie | Do czego |
-|---|---|---|
-| **personal** | `.\gradlew.bat assemblePersonalRelease` | Tylko dla Ciebie. Synchronizacja z Zen przez konto Firefox (używa identyfikatora Firefoksa na Androida, **nigdy jej nie publikuj**). |
-| **play** | `.\gradlew.bat bundlePlayRelease` | Do Google Play / F-Droid. Bez konta Firefox; zakładki, historia i hasła są zapisywane tylko w telefonie. |
-
-Obie mają ten sam identyfikator aplikacji (`app.frost.browser`), więc na jednym telefonie może być naraz tylko jedna z nich.
+| Polecenie | Do czego |
+|---|---|
+| `.\gradlew.bat assembleRelease` | Plik APK na telefon i do GitHub Releases |
+| `.\gradlew.bat bundleStore` | Google Play (bez prawa do otwierania pobranych APK, którego sklep nie lubi) |
 
 Chcesz wypróbować nową wersję obok obecnej? Dodaj `-Pfrost.idSuffix=.preview`: powstanie osobna aplikacja „Frost β” z własnymi kartami i ustawieniami, a dotychczasowy Frost zostanie nietknięty.
 
@@ -21,7 +19,7 @@ $env:JAVA_HOME="$env:USERPROFILE\.frost-toolchain\jdk17"
 
 ## 1. GitHub i GitHub Sponsors
 
-1. **Repozytorium.** Załóż na GitHubie publiczne repozytorium `frost` i wgraj do niego ten folder (instrukcja krok po kroku: punkt 7 na końcu). Pliki prywatne (`local.properties` z identyfikatorem Firefoksa, `CLAUDE.md`, `keystore.properties`, klucze `.jks`) są w `.gitignore` i nie trafią do repozytorium.
+1. **Repozytorium.** Załóż na GitHubie publiczne repozytorium `frost` i wgraj do niego ten folder (instrukcja krok po kroku: punkt 7 na końcu). Pliki prywatne (`local.properties`, `CLAUDE.md`, `keystore.properties`, klucze `.jks`) są w `.gitignore` i nie trafią do repozytorium.
 2. **Sponsors.** Wejdź na **github.com/sponsors**, kliknij *Get sponsored* i wypełnij zgłoszenie dla swojego konta. GitHub poprosi o:
    - włączenie weryfikacji dwuetapowej (2FA),
    - podłączenie wypłat przez **Stripe Connect** (dane osobowe i numer konta bankowego; Polska jest obsługiwana),
@@ -78,10 +76,10 @@ Ten plik i `.jks` są w `.gitignore`. Nigdzie ich nie wysyłaj, a kopię klucza 
 ## 4. Paczka do sklepu
 
 ```powershell
-.\gradlew.bat bundlePlayRelease
+.\gradlew.bat bundleStore
 ```
 
-Gotowy plik: `app\build\outputs\bundle\playRelease\app-play-release.aab` (około 125 MB; użytkownicy pobierają mniej, bo Google dzieli go na części).
+Gotowy plik: `app\build\outputs\bundle\store\app-store.aab` (około 125 MB; użytkownicy pobierają mniej, bo Google dzieli go na części).
 
 Przed każdą aktualizacją podnieś w `app/build.gradle.kts` wartość `versionCode` (np. 11 → 12) i `versionName`.
 
@@ -113,7 +111,7 @@ Przed każdą aktualizacją podnieś w `app/build.gradle.kts` wartość `version
 
 - **Aktualizacje silnika co miesiąc.** Mozilla wydaje poprawki bezpieczeństwa GeckoView mniej więcej co 4 tygodnie. Zmień numer wersji `geckoview-arm64-v8a` i `org.mozilla.components:*` w `app/build.gradle.kts` na najnowszy, zbuduj, sprawdź i wydaj aktualizację.
 - **Opinie** w Play Console: odpowiadaj na nie, to podnosi pozycję w sklepie.
-- **F-Droid (opcjonalnie):** wymaga publicznego kodu źródłowego (np. na GitHubie) i zgłoszenia w repozytorium `fdroiddata`. Wersja `play` się nadaje, bo nie zawiera usług Google.
+- **F-Droid (opcjonalnie):** wymaga publicznego kodu źródłowego (np. na GitHubie) i zgłoszenia w repozytorium `fdroiddata`. Frost się nadaje, bo nie zawiera usług Google.
 
 ## 7. Wgranie na GitHuba i pierwsze wydanie
 
@@ -124,11 +122,10 @@ Najprościej przez **GitHub Desktop** (desktop.github.com), bez wiersza poleceń
 3. Przed pierwszym commitem przejrzyj listę zmienionych plików. **Nie może na niej być** `local.properties`, `CLAUDE.md`, `keystore.properties` ani plików `.jks` (są w `.gitignore`). Jeśli któryś widzisz, zatrzymaj się.
 4. Wpisz opis (np. „Frost 0.12”) → **Commit to main** → **Publish repository**, odznacz „Keep this code private”.
 5. Na stronie repozytorium: **About** (koło zębate po prawej) → opis „Gesture-first Android browser built on Gecko”, tematy `android`, `browser`, `gecko`, `jetpack-compose`, `kotlin`. W **Settings → General → Features** zaznacz *Sponsorships*, wtedy przy repozytorium pojawi się przycisk ❤ Sponsor (z pliku `.github/FUNDING.yml`).
-6. **Wydanie:** utwórz klucz z punktu 3, zbuduj `.\gradlew.bat assemblePlayRelease` i na GitHubie **Releases → Draft a new release** → tag `v0.12.0` → dołącz plik `app\build\outputs\apk\play\release\app-play-release.apk`. Nigdy nie dołączaj APK z wersji `personal`.
+6. **Wydanie:** utwórz klucz z punktu 3, zbuduj `.\gradlew.bat assembleRelease` i na GitHubie **Releases → Draft a new release** → tag `v0.12.0` → dołącz plik `app\build\outputs\apk\release\app-release.apk`. Nie dołączaj starszych APK z wersji `personal` (do 0.19): zawierają identyfikator Firefoksa na Androida.
 
-Przy każdym pushu GitHub Actions (`.github/workflows/build.yml`) sam buduje wersję `play`, więc od razu widać, czy kod się kompiluje.
+Przy każdym pushu GitHub Actions (`.github/workflows/build.yml`) sam buduje aplikację, więc od razu widać, czy kod się kompiluje.
 
 ## Ograniczenia, o których warto wiedzieć
 
 - Tylko telefony 64-bitowe (arm64). To ogromna większość telefonów z ostatnich lat; starsze 32-bitowe nie zobaczą Frosta w sklepie.
-- Synchronizacja z Zen/Firefoksem w wersji publicznej wymagałaby własnego identyfikatora OAuth od Mozilli. Jeśli go dostaniesz, wpisz go jako `frost.fxaClientId=…` w `gradle.properties`; logowanie wtedy samo się pojawi.

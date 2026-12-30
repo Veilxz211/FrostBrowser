@@ -93,8 +93,8 @@ import app.frost.browser.engine.PopupGuard
 import app.frost.browser.util.BackdropPhoto
 import app.frost.browser.util.Backdrop
 import app.frost.browser.util.Favorite
-import app.frost.browser.sync.AccountState
-import app.frost.browser.sync.SyncService
+import app.frost.browser.sync.LocalTab
+import app.frost.browser.sync.PhoneData
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlin.coroutines.cancellation.CancellationException
@@ -176,7 +176,6 @@ fun BrowserScreen(
     var fileAsk by remember { mutableStateOf<app.frost.browser.engine.TabManager.FileRequest?>(null) }
     /** The page has the whole screen to itself. */
     val immersive = selected?.fullscreen == true || inPip
-    var signInTab by remember { mutableStateOf<Tab?>(null) }
     var search by remember { mutableStateOf<SearchTarget?>(null) }
     var summary by remember { mutableStateOf<SummaryState?>(null) }
     var summaryTitle by remember { mutableStateOf("") }
@@ -468,16 +467,6 @@ fun BrowserScreen(
         search = null
     }
 
-    fun signIn() {
-        scope.launch {
-            val url = app.sync.beginSignIn() ?: run { haptics.error(); return@launch }
-            showSettings = false
-            showLibrary = false
-            showSwitcher = false
-            signInTab = tabs.open(url)
-        }
-    }
-
     // Password prompts coming from pages.
     var saveLogin by remember { mutableStateOf<Pair<Autocomplete.LoginEntry, (Boolean) -> Unit>?>(null) }
     var pickLogin by remember { mutableStateOf<Pair<List<Autocomplete.LoginEntry>, (Int?) -> Unit>?>(null) }
@@ -608,17 +597,6 @@ fun BrowserScreen(
         onDispose { app.downloads.onFinished = {} }
     }
 
-    // When the account connects: close the sign-in tab and celebrate.
-    DisposableEffect(app.sync) {
-        app.sync.onSignedIn = {
-            signInTab?.let { if (it in tabs.tabs) tabs.close(it, undo = false) }
-            signInTab = null
-            haptics.magic()
-            Toast.makeText(context, tr("Połączono z kontem Firefox ✨"), Toast.LENGTH_SHORT).show()
-        }
-        onDispose { app.sync.onSignedIn = null }
-    }
-
     // ---- attach the selected tab's Gecko session to the view ----
     LaunchedEffect(selected?.id, selected?.sessionGen) {
         val gv = container.geckoView
@@ -677,15 +655,15 @@ fun BrowserScreen(
         onIncomingHandled()
     }
 
-    // ---- tabs sent from Zen or another phone ----
-    var arrived by remember { mutableStateOf<List<SyncService.ReceivedTab>>(emptyList()) }
-    DisposableEffect(app.sync) {
-        app.sync.onTabsReceived = { list ->
+    // ---- pages sent from the computer ----
+    var arrived by remember { mutableStateOf<List<PhoneData.ReceivedTab>>(emptyList()) }
+    DisposableEffect(app.data) {
+        app.data.onTabsReceived = { list ->
             haptics.magic()
             list.filter { it.keep }.forEach { t -> tabs.open(t.url, select = false).also { if (t.title.isNotBlank()) it.title = t.title } }
             arrived = (list + arrived).distinct()
         }
-        onDispose { app.sync.onTabsReceived = null }
+        onDispose { app.data.onTabsReceived = null }
     }
     LaunchedEffect(arrived) { if (arrived.isNotEmpty()) { delay(20_000); arrived = emptyList() } }
 
@@ -719,14 +697,11 @@ fun BrowserScreen(
         }
     }
 
-    // ---- open tabs -> other devices (Zen sees them after the debounced upload) ----
+    // ---- open tabs -> the computer ----
     fun publishTabs() {
-        val open = tabs.tabs.filter { !it.private }.map { SyncService.LocalTab(it.url, it.title, it.lastActive) }
-        app.computer.publish(open)
-        if (app.sync.account is AccountState.SignedIn) app.sync.publishLocalTabs(open)
+        app.computer.publish(tabs.tabs.filter { !it.private }.map { LocalTab(it.url, it.title, it.lastActive) })
     }
-    LaunchedEffect(tabs.tabs.size, selected?.id, app.sync.account) { delay(800); publishTabs() }
-    LaunchedEffect(showLibrary) { if (showLibrary) app.sync.syncTabsNow() }
+    LaunchedEffect(tabs.tabs.size, selected?.id) { delay(800); publishTabs() }
 
     // ---- engine events ----
     DisposableEffect(tabs) {
@@ -871,7 +846,7 @@ fun BrowserScreen(
         if (!onStart || isPrivate || !prefs.showFrequent) return@LaunchedEffect
         val liked = if (prefs.showFavorites) app.favorites.items.map { Urls.displayHost(it.url) }.toSet() else emptySet()
         // two full rows at most, less when favourites need the room
-        frequent = app.sync.frequentSites(16).filter { Urls.displayHost(it.first) !in liked }.take(if (liked.size > 4) 4 else 8)
+        frequent = app.data.frequentSites(16).filter { Urls.displayHost(it.first) !in liked }.take(if (liked.size > 4) 4 else 8)
             .map { (url, title) -> Favorite(url, title?.ifBlank { null } ?: Urls.displayHost(url)) }
     }
     var photo by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -1143,7 +1118,7 @@ fun BrowserScreen(
                     val url = selected?.url
                     val initial = Urls.searchQuery(url) ?: url?.takeIf { it != Urls.HOME } ?: ""
                     val onPage = selected != null && url != null && url != Urls.HOME
-                    if (onPage) scope.launch { bookmarked = app.sync.isBookmarked(url) }
+                    if (onPage) scope.launch { bookmarked = app.data.isBookmarked(url) }
                     search = SearchTarget(initial, newTab = selected == null, withActions = onPage)
                 },
                 onAddressLongPress = {
@@ -1229,7 +1204,7 @@ fun BrowserScreen(
                             if (now) haptics.confirm() else haptics.dismiss()
                         }
                     },
-                    onPageMenu = go { haptics.rise(); scope.launch { bookmarked = t != null && app.sync.isBookmarked(t.url) }; pageMenu = true },
+                    onPageMenu = go { haptics.rise(); scope.launch { bookmarked = t != null && app.data.isBookmarked(t.url) }; pageMenu = true },
                     onSettings = go { showSettings = true },
                 ),
                 reveal = { plusReveal.value },
@@ -1259,7 +1234,7 @@ fun BrowserScreen(
             val fall = chipOut(p)
             AnimatedVisibility(arrived.isNotEmpty() && search == null, enter = rise, exit = fall) {
                 val first = remember { arrived.first() }
-                ActionChip(tr("Z %s: %s", first.from ?: "Zen", first.title.ifBlank { hostOrUrl(first.url) }), tr("Otwórz"), Icons.AutoMirrored.Rounded.ArrowForward) {
+                ActionChip(tr("Z %s: %s", first.from ?: "Frost", first.title.ifBlank { hostOrUrl(first.url) }), tr("Otwórz"), Icons.AutoMirrored.Rounded.ArrowForward) {
                     pageEnter = PageEnter.Pop
                     arrived.forEachIndexed { i, t ->
                         val here = if (t.keep) tabs.tabs.lastOrNull { !it.private && it.url == t.url } else null
@@ -1329,14 +1304,14 @@ fun BrowserScreen(
         PopHost(current.takeIf { pageMenu }) { t ->
             fun go(block: () -> Unit): () -> Unit = { pageMenu = false; block() }
             PageMenuCard(
-                t, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = (app.sync.account is AccountState.SignedIn || app.computer.peer != null) && !t.private, sendLabel = if (app.computer.peer != null) tr("Wyślij") else tr("Wyślij do Zen"),
+                t, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = app.computer.peer != null && !t.private,
                 actions = PageMenuActions(
                     dark = { PopupGuard.siteOf(t.url)?.let { site -> prefs.flipDark(site); app.pages.refreshLooks(); haptics.confirm() } },
                     forward = go { tabs.goForward(t) },
                     share = go { shareText(context, t.url, t.title) },
                     find = go { find = "" }, reader = go { openReader(false) }, listen = go { openReader(true) },
                     summarize = go { summarize() }, translate = go { tabs.translate(t) },
-                    bookmark = { scope.launch { bookmarked = app.sync.toggleBookmark(t.url, t.title); if (bookmarked) haptics.confirm() else haptics.dismiss() } },
+                    bookmark = { scope.launch { bookmarked = app.data.toggleBookmark(t.url, t.title); if (bookmarked) haptics.confirm() else haptics.dismiss() } },
                     desktop = go { haptics.confirm(); tabs.setDesktop(t, !t.desktop) },
                     print = go { t.session?.printPageContent() },
                     homeScreen = go { if (!pinToHomeScreen(context, app, t)) haptics.error() },
@@ -1355,14 +1330,7 @@ fun BrowserScreen(
                     false -> tr("Komputer dostanie to, gdy będzie w zasięgu")
                 }, Toast.LENGTH_SHORT).show()
             }
-            SendTabCard(app.sync, app.computer, onPage = { done(app.computer.sendPage(t.url, t.title)) }, onClipboard = { done(app.computer.sendClipboard()) }, onPick = { target ->
-                sendTab = false
-                scope.launch {
-                    val ok = app.sync.sendTab(target, t.url, t.title)
-                    if (ok) haptics.magic() else haptics.error()
-                    Toast.makeText(context, if (ok) tr("Wysłano do: %s", target.name) else tr("Nie udało się wysłać"), Toast.LENGTH_SHORT).show()
-                }
-            }) { sendTab = false }
+            SendTabCard(app.computer, onPage = { done(app.computer.sendPage(t.url, t.title)) }, onClipboard = { done(app.computer.sendClipboard()) }) { sendTab = false }
         }
         PopHost(pressed) { e ->
             LongPressCard(
@@ -1473,7 +1441,7 @@ fun BrowserScreen(
             // page actions, shown in the address sheet (Frost has no separate "…" menu)
             fun act(block: () -> Unit): () -> Unit = { search = null; block() }
             val actions = if (!target.value.withActions || tab == null) emptyList() else listOf(
-                QuickAction(Icons.Rounded.Tune, tr("Narzędzia"), onClick = act { scope.launch { bookmarked = app.sync.isBookmarked(tab.url) }; pageMenu = true }),
+                QuickAction(Icons.Rounded.Tune, tr("Narzędzia"), onClick = act { scope.launch { bookmarked = app.data.isBookmarked(tab.url) }; pageMenu = true }),
                 QuickAction(Icons.Rounded.ContentCopy, tr("Kopiuj"), onClick = act { copyText(context, tab.url) }),
                 QuickAction(Icons.Rounded.Share, tr("Udostępnij"), onClick = act { shareText(context, tab.url, tab.title) }),
                 QuickAction(Icons.Rounded.AutoAwesome, tr("Streść"), highlight = true, onClick = act { summarize() }),
@@ -1487,7 +1455,7 @@ fun BrowserScreen(
                 initial = target.value.initial,
                 haze = pageHaze,
                 webSuggestions = prefs.searchSuggestions,
-                historySuggestions = { q -> if (prefs.historySuggestions) app.sync.historySuggestions(q) else emptyList() },
+                historySuggestions = { q -> if (prefs.historySuggestions) app.data.historySuggestions(q) else emptyList() },
                 openTabs = { q, priv ->
                     tabs.tabs.filter { it.private == priv && !(priv && app.privateLocked) && it != tab && it.url.startsWith("http") && (it.title.contains(q, true) || it.url.contains(q, true)) }
                         .take(2).map { it.id to it.title.ifBlank { hostOrUrl(it.url) } }
@@ -1512,10 +1480,9 @@ fun BrowserScreen(
         ) {
             LibrarySheet(
                 initialSection = librarySection,
-                sync = app.sync,
+                data = app.data,
                 computer = app.computer,
                 onOpen = { openUrl(it) },
-                onSignIn = { signIn() },
                 onDismiss = { showLibrary = false },
             )
         }
@@ -1535,7 +1502,6 @@ fun BrowserScreen(
         ) {
             SettingsSheet(
                 app = app,
-                onSignIn = { signIn() },
                 onDismiss = { showSettings = false },
                 onShowTour = { showSettings = false; showTour = true },
             )

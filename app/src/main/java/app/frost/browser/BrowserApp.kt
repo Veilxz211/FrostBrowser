@@ -7,8 +7,7 @@ import androidx.compose.runtime.setValue
 import app.frost.browser.engine.TabManager
 import app.frost.browser.haptics.Haptics
 import app.frost.browser.sync.PasswordStorageDelegate
-import app.frost.browser.sync.SyncService
-import app.frost.browser.sync.WebChannel
+import app.frost.browser.sync.PhoneData
 import app.frost.browser.util.Prefs
 import app.frost.browser.util.ThemeMode
 import app.frost.browser.util.Tracking
@@ -24,8 +23,7 @@ class BrowserApp : Application() {
 
     val prefs by lazy { Prefs(this) }
     val haptics by lazy { Haptics(this, prefs) }
-    val sync by lazy { SyncService(this) }
-    val webChannel by lazy { WebChannel(sync) }
+    val data by lazy { PhoneData(this) }
     val downloads by lazy { app.frost.browser.engine.Downloads(this) { runtime } }
     val favorites by lazy { app.frost.browser.util.Favorites(this) }
     /** Frost on the user's computer, in the same network. */
@@ -73,7 +71,6 @@ class BrowserApp : Application() {
             .webManifest(true)
             .build()
         GeckoRuntime.create(this, settings).also {
-            if (sync.available) webChannel.install(it)
             popupGuard.install(it)
             adBlock.start(it)
             applyDns(it.settings)
@@ -90,22 +87,19 @@ class BrowserApp : Application() {
                 it.storageController.clearData(org.mozilla.geckoview.StorageController.ClearFlags.PERMISSIONS)
                 prefs.permissionsReset = true
             }
-            it.autocompleteStorageDelegate = PasswordStorageDelegate(sync.logins) { prefs.savePasswords }
+            it.autocompleteStorageDelegate = PasswordStorageDelegate(data.logins) { prefs.savePasswords }
         }
     }
 
     val tabs: TabManager by lazy {
         TabManager(this, runtime, prefs).also { tm ->
-            tm.onSessionCreated = {
-                if (sync.available) webChannel.attach(it)
-                popupGuard.attach(it)
-            }
+            tm.onSessionCreated = { popupGuard.attach(it) }
             tm.popupGuard = popupGuard
             tm.media = media
             pages.onIcon = { session, page, icon -> if (tm.tabOf(session)?.private == false) icons.learn(page, icon) }
-            tm.onVisit = { url, typed -> if (prefs.recordHistory) { sync.recordVisit(url, typed); computer.visited() } }
-            tm.onTitle = { url, title -> if (prefs.recordHistory) sync.recordTitle(url, title) }
-            tm.isVisited = { urls -> sync.history.getVisited(urls) }
+            tm.onVisit = { url, typed -> if (prefs.recordHistory) { data.recordVisit(url, typed); computer.visited() } }
+            tm.onTitle = { url, title -> if (prefs.recordHistory) data.recordTitle(url, title) }
+            tm.isVisited = { urls -> data.history.getVisited(urls) }
             tm.onDownload = { response, private -> downloads.start(response, private) }
         }
     }
@@ -116,10 +110,10 @@ class BrowserApp : Application() {
         Urls.engine = prefs.searchEngine
         app.frost.browser.ai.Summarizer.replyLanguage = prefs.language.english
         app.frost.browser.util.I18n.language = prefs.language
-        // Must run before any Rust (application-services) call: FxA, places, tabs.
+        // Must run before any Rust (application-services) call: places, logins.
         AppServicesInitializer.init(AppServicesInitializer.Config(crashReporting = null))
         RustHttpConfig.setClient(lazy { HttpURLConnectionClient() })
-        sync.start()
+        data.start()
     }
 
     private fun isMainProcess(): Boolean =

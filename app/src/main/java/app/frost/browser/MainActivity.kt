@@ -79,7 +79,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.activity = this
         app.tabs.archiveStale()
-        app.sync.checkForTabs()
     }
 
     override fun onStart() {

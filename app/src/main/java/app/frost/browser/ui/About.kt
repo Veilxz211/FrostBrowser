@@ -110,8 +110,9 @@ fun AboutCard(onShowTour: () -> Unit = {}) {
 
         AboutRow(Icons.Rounded.School, tr("Pokaż samouczek"), trailing = {}) { haptics.rise(); onShowTour() }
 
-        // only the store edition has a store page to rate
-        if (BuildConfig.FLAVOR == "play") {
+        // only a Frost from the store has a page there to rate
+        val shop = remember { runCatching { @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(context.packageName) }.getOrNull() == "com.android.vending" }
+        if (shop) {
             AboutRow(Icons.Rounded.Star, tr("Oceń Frosta")) {
                 haptics.tap()
                 open(context, "market://details?id=${context.packageName}")

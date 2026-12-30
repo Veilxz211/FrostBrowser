@@ -24,21 +24,21 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # The public edition only: no Firefox account, signed with the runner's debug key.
-      - name: Build play APK
+      # Signed with the runner's debug key.
+      - name: Build the APK
         run: |
           chmod +x gradlew
-          ./gradlew assemblePlayRelease lintPlayRelease --stacktrace
+          ./gradlew assembleRelease lintRelease --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
-          name: frost-play-apk
-          path: app/build/outputs/apk/play/release/*.apk
+          name: frost-apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 14
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: lint-report
-          path: app/build/reports/lint-results-playRelease.html
+          path: app/build/reports/lint-results-release.html
           retention-days: 14

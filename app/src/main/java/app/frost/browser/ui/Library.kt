@@ -54,47 +54,37 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.frost.browser.haptics.LocalHaptics
-import app.frost.browser.sync.AccountState
-import app.frost.browser.sync.DeviceTabs
-import app.frost.browser.sync.SyncService
+import app.frost.browser.sync.PhoneData
 import app.frost.browser.util.Urls
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mozilla.components.concept.storage.BookmarkNode
 import mozilla.components.concept.storage.VisitInfo
 
-private val sections = listOf("Inne urządzenia", "Zakładki", "Historia")
+private val sections = listOf("Komputer", "Zakładki", "Historia")
 
-/** Bookmarks, history and the tabs open on other devices (e.g. Zen on the PC). */
+/** Bookmarks, history and the tabs open on the computer. */
 @Composable
 fun LibrarySheet(
-    sync: SyncService,
+    data: PhoneData,
     computer: app.frost.browser.sync.Computer,
     initialSection: Int = 0,
     onOpen: (String) -> Unit,
-    onSignIn: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val p = palette()
     val haptics = LocalHaptics.current
     val scope = rememberCoroutineScope()
-    // without a Firefox account (public edition) there are no other devices to show
-    val ids = if (sync.available || computer.peer != null) listOf(0, 1, 2) else listOf(1, 2)
+    val ids = if (computer.peer != null) listOf(0, 1, 2) else listOf(1, 2)
     var section by remember { mutableIntStateOf(if (initialSection in ids) initialSection else ids.first()) }
-    var devices by remember { mutableStateOf<List<DeviceTabs>?>(null) }
     var bookmarks by remember { mutableStateOf<List<BookmarkNode>?>(null) }
     var history by remember { mutableStateOf<List<VisitInfo>?>(null) }
 
-    LaunchedEffect(section, sync.lastSyncedAt, computer.tabs) {
+    LaunchedEffect(section) {
         when (section) {
-            0 -> {
-                // the computer at home first; what comes through the account takes longer
-                val here = computer.peer?.takeIf { computer.tabs.isNotEmpty() }?.let { listOf(DeviceTabs("computer", it.name, true, computer.tabs)) }.orEmpty()
-                if (here.isNotEmpty() && devices == null) devices = here
-                devices = here + sync.otherDevicesTabs()
-            }
-            1 -> bookmarks = sync.allBookmarks()
-            else -> history = sync.recentHistory()
+            0 -> Unit
+            1 -> bookmarks = data.allBookmarks()
+            else -> history = data.recentHistory()
         }
     }
 
@@ -130,68 +120,17 @@ fun LibrarySheet(
                 label = "library",
                 modifier = Modifier.weight(1f),
             ) { s ->
-                val signedIn = sync.account is AccountState.SignedIn
                 when (s) {
-                    0 -> when {
-                        devices.isNullOrEmpty() && !signedIn && computer.peer != null -> Empty(tr("Brak kart z komputera. Pojawią się, gdy otworzysz na nim Frosta."))
-                        devices.isNullOrEmpty() && !signedIn -> Empty(tr("Zaloguj się kontem Mozilla, żeby zobaczyć karty otwarte w Zen na komputerze."), tr("Zaloguj się"), onSignIn)
-                        devices == null -> Empty(tr("Wczytuję…"))
-                        devices!!.isEmpty() -> Empty(
-                            if (sync.syncing) tr("Synchronizuję…") else tr("Brak kart z innych urządzeń. Otwórz coś w Zen i zsynchronizuj."),
-                            tr("Synchronizuj teraz"),
-                        ) { sync.syncNow() }
-                        else -> {
-                            // one device at a time (the computer first); only the tabs that are in use right now
-                            // (touched within 12 h of that device's latest activity – discarded/forgotten tabs keep
-                            // their old timestamps), everything else on demand
-                            val list = devices!!
-                            var pick by remember { mutableStateOf(list.first().id) }
-                            var showAll by remember(pick) { mutableStateOf(false) }
-                            val d = list.firstOrNull { it.id == pick } ?: list.first()
-                            val activeSince = d.lastUsed - 12L * 3_600_000L
-                            val recent = d.tabs.filter { it.lastUsed == 0L || it.lastUsed >= activeSince }
-                                .ifEmpty { d.tabs.take(5) }
-                            val shown = if (showAll) d.tabs else recent
-                            LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp)) {
-                                if (list.size > 1) item(key = "devices") {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                                        items(list, key = { it.id }) { dev ->
-                                            val on = dev.id == d.id
-                                            Row(
-                                                Modifier
-                                                    .clip(CircleShape)
-                                                    .background(if (on) p.accent else p.chip)
-                                                    .bouncyClick(0.92f) { if (!on) { pick = dev.id; haptics.tick() } }
-                                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(if (dev.desktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid, null, Modifier.size(16.dp), tint = if (on) androidx.compose.ui.graphics.Color.White else p.content)
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(dev.deviceName, color = if (on) androidx.compose.ui.graphics.Color.White else p.content, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                            }
-                                        }
-                                    }
-                                }
-                                item(key = "head-${d.id}") {
-                                    Row(Modifier.padding(top = 8.dp, bottom = 6.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(if (d.desktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid, null, Modifier.size(16.dp), tint = p.secondary)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            d.deviceName + if (!showAll && d.tabs.size > shown.size) tr(" · aktywne") else "",
-                                            color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
-                                }
-                                itemsIndexed(shown, key = { i, _ -> "t${d.id}-$i" }) { i, t ->
-                                    Entry(i, t.url, t.title, ago(t.lastUsed)) { onOpen(t.url) }
-                                }
-                                if (!showAll && d.tabs.size > shown.size) item(key = "more-${d.id}") {
-                                    Box(Modifier.padding(top = 12.dp)) {
-                                        PrimaryButton(tr("Pokaż wszystkie (%d)", d.tabs.size)) { haptics.tap(); showAll = true }
-                                    }
-                                }
+                    0 -> if (computer.tabs.isEmpty()) Empty(tr("Brak kart z komputera. Pojawią się, gdy otworzysz na nim Frosta."))
+                    else LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp)) {
+                        item(key = "head") {
+                            Row(Modifier.padding(top = 8.dp, bottom = 6.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Computer, null, Modifier.size(16.dp), tint = p.secondary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(computer.peer?.name.orEmpty(), color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                        itemsIndexed(computer.tabs, key = { i, _ -> "t$i" }) { i, t -> Entry(i, t.url, t.title, ago(t.lastUsed)) { onOpen(t.url) } }
                     }
 
                     1 -> when {
@@ -203,7 +142,7 @@ fun LibrarySheet(
                                     i, b.url ?: "", b.title?.ifBlank { null } ?: b.url ?: "", Urls.displayHost(b.url),
                                     onLongClick = {
                                         haptics.dismiss()
-                                        scope.launch { sync.deleteBookmark(b.guid); bookmarks = sync.allBookmarks() }
+                                        scope.launch { data.deleteBookmark(b.guid); bookmarks = data.allBookmarks() }
                                     },
                                 ) { onOpen(b.url ?: return@Entry) }
                             }

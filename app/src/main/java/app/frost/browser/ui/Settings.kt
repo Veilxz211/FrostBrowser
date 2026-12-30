@@ -106,7 +106,6 @@ import app.frost.browser.BuildConfig
 import app.frost.browser.ai.AiProvider
 import androidx.compose.runtime.key
 import app.frost.browser.haptics.LocalHaptics
-import app.frost.browser.sync.AccountState
 import app.frost.browser.util.Accent
 import app.frost.browser.util.BarSize
 import app.frost.browser.util.GlassLevel
@@ -119,12 +118,10 @@ import app.frost.browser.util.Language
 import app.frost.browser.util.TextSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import mozilla.components.concept.sync.SyncEngine
 import org.mozilla.geckoview.StorageController
 
 /** The rooms of the settings; the first screen lists them. */
 private enum class Room(val title: String, val icon: ImageVector) {
-    Account("Konto Firefox", Icons.Rounded.AccountCircle),
     Computer("Komputer", Icons.Rounded.Computer),
     Look("Wygląd", Icons.Rounded.Palette),
     Start("Ekran główny", Icons.Rounded.Home),
@@ -154,7 +151,7 @@ private val index: List<Pair<String, Room>> = listOf(
 ).flatMap { (room, names) -> names.map { it to room } }
 
 @Composable
-fun SettingsSheet(app: BrowserApp, onSignIn: () -> Unit, onDismiss: () -> Unit, onShowTour: () -> Unit = {}) {
+fun SettingsSheet(app: BrowserApp, onDismiss: () -> Unit, onShowTour: () -> Unit = {}) {
     val p = palette()
     val haptics = LocalHaptics.current
     var room by remember { mutableStateOf<Room?>(null) }
@@ -201,7 +198,6 @@ fun SettingsSheet(app: BrowserApp, onSignIn: () -> Unit, onDismiss: () -> Unit, 
                 }
                 when (r) {
                     null -> Hall(app, query, onQuery = { query = it }) { haptics.tap(); room = it }
-                    Room.Account -> AccountRoom(app, onSignIn)
                     Room.Computer -> ComputerRoom(app)
                     Room.Look -> LookRoom(app)
                     Room.Start -> StartRoom(app)
@@ -244,7 +240,7 @@ private fun Hall(app: BrowserApp, query: String, onQuery: (String) -> Unit, onOp
     }
 
     if (query.isNotBlank()) {
-        val hits = index.filter { (name, room) -> (tr(name).contains(query.trim(), true) || tr(room.title).contains(query.trim(), true)) && (room != Room.Account || app.sync.available) }
+        val hits = index.filter { (name, room) -> (tr(name).contains(query.trim(), true) || tr(room.title).contains(query.trim(), true)) }
         if (hits.isEmpty()) Text(tr("Nic nie pasuje"), color = p.secondary, fontSize = 14.sp, modifier = Modifier.padding(12.dp))
         else Rows(hits) { (name, room) -> RoomRow(room.icon, tr(name), tr(room.title)) { onOpen(room) } }
         return
@@ -252,22 +248,9 @@ private fun Hall(app: BrowserApp, query: String, onQuery: (String) -> Unit, onOp
 
     DefaultBrowserCard()
 
-    if (app.sync.available) Rows(listOf(Room.Account)) {
-        val state = app.sync.account
-        RoomRow(
-            it.icon, (state as? AccountState.SignedIn)?.let { a -> a.name ?: a.email } ?: tr(it.title),
-            when (state) {
-                is AccountState.SignedIn -> if (app.sync.syncing) tr("Synchronizuję…") else tr("Połączono z Zen i Firefoksem")
-                AccountState.NeedsReauth -> tr("Zaloguj się ponownie")
-                else -> tr("Synchronizuj z Zen i Firefoksem")
-            },
-            strong = true,
-        ) { onOpen(it) }
-    }
-
     Rows(listOf(Room.Computer)) {
         val c = app.computer
-        RoomRow(it.icon, c.peer?.name ?: tr(it.title), if (c.peer == null) tr("Połącz z Frostem na Windows") else computerState(c), strong = !app.sync.available) { onOpen(it) }
+        RoomRow(it.icon, c.peer?.name ?: tr(it.title), if (c.peer == null) tr("Połącz z Frostem na Windows") else computerState(c), strong = true) { onOpen(it) }
     }
 
     // the switches people reach for most
@@ -353,44 +336,6 @@ private fun DefaultBrowserCard() {
 }
 
 // ------------------------------------------------------------------ rooms
-
-@Composable
-private fun AccountRoom(app: BrowserApp, onSignIn: () -> Unit) {
-    val p = palette()
-    val haptics = LocalHaptics.current
-    val sync = app.sync
-    Card {
-        AnimatedContent(
-            sync.account,
-            transitionSpec = { fadeIn(Motion.snappy(p)) togetherWith fadeOut(Motion.snappy(p)) },
-            contentKey = { it::class },
-            label = "account",
-        ) { state ->
-            when (state) {
-                AccountState.Starting -> Text(tr("Sprawdzam konto…"), color = p.secondary, fontSize = 14.sp)
-                AccountState.SignedOut, AccountState.NeedsReauth -> Column {
-                    Text(
-                        if (state == AccountState.NeedsReauth) tr("Zaloguj się ponownie") else tr("Synchronizuj z Zen i Firefoksem"),
-                        color = p.content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        if (state == AccountState.NeedsReauth) tr("Sesja konta wygasła. Zaloguj się, żeby wznowić synchronizację.")
-                        else tr("Historia, zakładki i otwarte karty z komputera, na jednym koncie Mozilla."),
-                        color = p.secondary, fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    PrimaryButton(tr("Zaloguj się kontem Mozilla")) { haptics.rise(); onSignIn() }
-                    sync.lastError?.let { Text(it, color = p.danger, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
-                }
-                AccountState.SigningIn -> Column {
-                    Text(tr("Logowanie w toku"), color = p.content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(tr("Dokończ je w karcie accounts.firefox.com. Wrócę tu sam."), color = p.secondary, fontSize = 13.sp)
-                }
-                is AccountState.SignedIn -> SignedInCard(app, state)
-            }
-        }
-    }
-}
 
 @Composable
 private fun LookRoom(app: BrowserApp) {
@@ -684,7 +629,6 @@ private fun ComputerRoom(app: BrowserApp) {
 @Composable
 private fun PrivacyRoom(app: BrowserApp) {
     val prefs = app.prefs
-    val sync = app.sync
     val p = palette()
     val haptics = LocalHaptics.current
     val scope = rememberCoroutineScope()
@@ -714,12 +658,12 @@ private fun PrivacyRoom(app: BrowserApp) {
     }
     Card {
         var pwCount by remember { mutableStateOf<Long?>(null) }
-        LaunchedEffect(sync.lastSyncedAt) { pwCount = sync.passwordCount() }
+        LaunchedEffect(Unit) { pwCount = app.data.passwordCount() }
         Toggle(tr("Hasła"), tr("Zapisuj i uzupełniaj loginy") + (pwCount?.let { tr(" · zapisanych: %d", it) } ?: ""), prefs.savePasswords) { prefs.savePasswords = it }
         Line()
         Toggle(tr("Zapisuj historię"), tr("Wyłączone: nic nie trafia do historii ani do synchronizacji"), prefs.recordHistory) { prefs.recordHistory = it }
         Gap()
-        ConfirmButton(tr("Wyczyść historię")) { scope.launch { sync.clearHistory() } }
+        ConfirmButton(tr("Wyczyść historię")) { scope.launch { app.data.clearHistory() } }
         Spacer(Modifier.height(8.dp))
         ConfirmButton(tr("Wyczyść ciasteczka i dane stron")) {
             app.runtime.storageController.clearData(StorageController.ClearFlags.ALL)
@@ -764,65 +708,6 @@ private fun AiRoom(app: BrowserApp) {
                 Field(prefs.aiModel, tr("Model: ") + provider.defaultModel.ifBlank { tr("np. llama3.1") }) { prefs.aiModel = it.trim() }
             }
         }
-    }
-}
-
-@Composable
-private fun SignedInCard(app: BrowserApp, state: AccountState.SignedIn) {
-    val p = palette()
-    val sync = app.sync
-    val haptics = LocalHaptics.current
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    (state.name ?: state.email ?: "?").take(1).uppercase(),
-                    color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(state.name ?: state.email ?: tr("Konto Mozilla"), color = p.content, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                val sub = when {
-                    sync.syncing -> tr("Synchronizuję…")
-                    sync.lastError != null -> tr("Błąd: %s", sync.lastError)
-                    sync.lastSyncedAt > 0 -> tr("Zsynchronizowano ") +
-                        DateUtils.getRelativeTimeSpanString(sync.lastSyncedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
-                    else -> state.email ?: ""
-                }
-                Text(sub, color = if (sync.lastError != null) p.danger else p.secondary, fontSize = 12.sp, maxLines = 2)
-            }
-            // spinning sync button
-            val spin by animateFloatAsState(if (sync.syncing) 360f * 6 else 0f, Motion.glide(p), label = "spin")
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(p.chip)
-                    .bouncyClick(0.8f) { haptics.confirm(); sync.syncNow() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Sync, tr("Synchronizuj"), Modifier.size(22.dp).graphicsLayer { rotationZ = -spin }, tint = p.content)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        val names = mapOf(
-            SyncEngine.History to tr("Historia"),
-            SyncEngine.Bookmarks to tr("Zakładki"),
-            SyncEngine.Tabs to tr("Otwarte karty"),
-            SyncEngine.Passwords to tr("Hasła"),
-        )
-        names.forEach { (engine, label) ->
-            Toggle(label, null, sync.engines[engine] ?: true) { sync.setEngine(engine, it) }
-        }
-        Spacer(Modifier.height(8.dp))
-        ConfirmButton(tr("Wyloguj się")) { sync.signOut() }
     }
 }
 

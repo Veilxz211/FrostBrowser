@@ -12,9 +12,7 @@ import org.mozilla.geckoview.Autocomplete
 import org.mozilla.geckoview.GeckoResult
 
 /**
- * Bridges GeckoView's password autofill to Mozilla's encrypted logins database
- * (the same one Firefox uses), so passwords synced from Zen fill in here and
- * passwords saved here reach Zen.
+ * Lets GeckoView fill in and save passwords, in the encrypted database Firefox uses too.
  */
 class PasswordStorageDelegate(
     private val logins: Lazy<SyncableLoginsStorage>,

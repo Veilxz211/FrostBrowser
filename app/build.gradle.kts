@@ -17,8 +17,8 @@ android {
         applicationId = "app.frost.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.19.0"
+        versionCode = 27
+        versionName = "0.20.0"
         // -Pfrost.idSuffix=.preview builds a copy that installs next to the real Frost (own tabs and settings)
         providers.gradleProperty("frost.idSuffix").orNull.let { suffix ->
             if (suffix != null) applicationIdSuffix = suffix
@@ -47,37 +47,16 @@ android {
         }
     }
 
-    // Two editions from one code base:
-    //  - play: the public one (GitHub, Google Play, F-Droid); no Firefox account,
-    //    bookmarks/history/passwords stay on the phone
-    //  - personal: own builds that sync through a Firefox account. Its OAuth client ID is not in
-    //    this repository: put frost.personalFxaClientId=… into local.properties (never committed).
-    //    Without it the personal build behaves exactly like play.
-    val localProps = Properties().apply {
-        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-    }
-    flavorDimensions += "edition"
-    productFlavors {
-        create("personal") {
-            dimension = "edition"
-            // same key as play, so either edition updates the other in place (tabs and settings stay)
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            buildConfigField("String", "FXA_CLIENT_ID", "\"${localProps.getProperty("frost.personalFxaClientId", "")}\"")
-        }
-        create("play") {
-            dimension = "edition"
-            // public releases: own key from keystore.properties (debug key when it is missing, e.g. CI)
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            buildConfigField("String", "FXA_CLIENT_ID", "\"${providers.gradleProperty("frost.fxaClientId").getOrElse("")}\"")
-        }
-    }
-
     buildTypes {
         release {
+            // own key from keystore.properties; the debug key when it is missing, e.g. in CI
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // R8 stays off: the AI SDK (Jackson + Kotlin reflection) and Mozilla's Rust bridges
             // break under shrinking, and the engine is ~95% of the size anyway.
             isMinifyEnabled = false
         }
+        // Google Play: the same app without the right to open downloaded APKs (src/store)
+        create("store") { initWith(getByName("release")); matchingFallbacks += "release" }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -128,20 +107,18 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze-android:2.3.0")
     implementation("dev.chrisbanes.haze:haze-blur-android:2.3.0")
 
-    // Firefox Account + Sync (history, bookmarks, tabs) – shared with Zen/Firefox on the PC.
-    // Versions match GeckoView 161.
-    implementation("org.mozilla.components:service-firefox-accounts:161.0")
+    // History and bookmarks. Versions match GeckoView 161.
     implementation("org.mozilla.components:browser-storage-sync:161.0")
     implementation("org.mozilla.components:concept-base:161.0")
     implementation("org.mozilla.components:concept-toolbar:161.0")
-    // Rust components (FxA, places) need init + an HTTP client before their first call.
+    // Rust components (places, logins) need init + an HTTP client before their first call.
     implementation("org.mozilla.components:support-appservices:161.0")
     implementation("org.mozilla.components:lib-fetch-httpurlconnection:161.0")
-    // Passwords: encrypted logins database, synced like the rest
+    // Passwords: encrypted logins database
     implementation("org.mozilla.components:service-sync-logins:161.0")
     implementation("org.mozilla.components:lib-dataprotect:161.0")
     implementation("org.mozilla.components:concept-storage:161.0")
-    implementation("androidx.lifecycle:lifecycle-process:2.11.0")
+    implementation("androidx.work:work-runtime:2.12.0")
 
     // Pinch to summarize
     implementation("com.anthropic:anthropic-java:3.14.0")
