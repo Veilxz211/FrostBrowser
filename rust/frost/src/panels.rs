@@ -386,6 +386,8 @@ impl Frost {
         self.scenes(l, tr("Gotowe układy", "Ready layouts"), &mut set, &names, &|p, r, i, pal, al| little(p, r, shapes[i], pal, al));
         if set != was { let s = &sets[set].1; pr.side = s.side; pr.style = s.style; pr.slim = s.slim; pr.tab_look = s.tab_look; pr.corner = s.corner; pr.gap = s.gap; }
 
+        self.flip(l, tr("Pasek na górze", "Bar along the top"), tr("Przyciski i adres na górze okna, a panel zostaje na karty", "The buttons and the address on top, the panel is left to the tabs"), &mut pr.top_bar);
+        if pr.top_bar { self.slide(l, tr("Szerokość adresu", "Width of the address"), &mut pr.address, 320.0, 1200.0, 10.0, "px"); }
         let (side, style, slim) = (pr.side, pr.style, pr.slim);
         self.scenes(l, tr("Gdzie jest pasek", "Where the bar is"), &mut pr.side, &[(Side::Left, tr("Po lewej", "Left")), (Side::Right, tr("Po prawej", "Right")), (Side::Top, tr("Na górze", "Top")), (Side::Bottom, tr("Na dole", "Bottom"))], &|p, r, x, pal, al| little(p, r, (x, style, slim), pal, al));
         self.scenes(l, tr("Jaki jest pasek", "What the bar is like"), &mut pr.style, &[(Style::Over, tr("Nad stroną", "Over the page")), (Style::Cards, tr("Osobna wyspa", "An island")), (Style::Plain, tr("Bez tła", "No background"))], &|p, r, x, pal, al| little(p, r, (side, x, slim), pal, al));
@@ -405,13 +407,13 @@ impl Frost {
         self.section(l, tr("CO JEST NA PASKU", "WHAT IS ON THE BAR"));
         self.flip(l, "Logo", "", &mut pr.brand);
         if side.upright() { self.pick(l, tr("Kafelki ulubionych", "Tiles of favourites"), &mut pr.tiles, &[(0, tr("Brak", "None")), (4, "4"), (8, "8"), (12, "12"), (16, "16")]); }
-        if side.upright() && !slim { self.flip(l, tr("Cały adres strony", "The whole address"), tr("Wyłączone: tylko nazwa strony", "Off: only the name of the site"), &mut pr.whole_address); }
+        if side.upright() && !slim && !pr.top_bar { self.flip(l, tr("Cały adres strony", "The whole address"), tr("Wyłączone: tylko nazwa strony", "Off: only the name of the site"), &mut pr.whole_address); }
         self.flip(l, tr("Wszystkie karty", "All tabs"), "", &mut pr.show_cards);
         self.flip(l, tr("Historia", "History"), "", &mut pr.show_history);
         self.flip(l, tr("Ulubione", "Favourites"), "", &mut pr.show_favorites);
         self.flip(l, tr("Pobrane", "Downloads"), tr("Wyłączone: tylko gdy coś się pobiera", "Off: only while something is coming down"), &mut pr.show_downloads);
         if side.upright() { self.flip(l, tr("Karta prywatna", "Private tab"), "", &mut pr.show_private); }
-        if side != Side::Bottom && !slim { self.flip(l, tr("Przyciski okna w rogu", "Window buttons in the corner"), tr("Wyłączone: są na pasku, a strona ma więcej miejsca", "Off: they are on the bar and the page has more room"), &mut pr.corner); }
+        if side != Side::Bottom && !slim && !pr.top_bar { self.flip(l, tr("Przyciski okna w rogu", "Window buttons in the corner"), tr("Wyłączone: są na pasku, a strona ma więcej miejsca", "Off: they are on the bar and the page has more room"), &mut pr.corner); }
     }
 
     fn note(&mut self, l: &mut List, words: &str) {

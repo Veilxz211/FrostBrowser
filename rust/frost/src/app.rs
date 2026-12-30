@@ -565,6 +565,7 @@ impl Frost {
                 self.crank.shut();
                 self.prefs_changed();
             }
+            Key::S if m.alt && !ctrl && self.form == Form::Desktop => self.flip_slim(),
             Key::C if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Copy) },
             Key::N if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Dark) },
             Key::P if m.alt && !ctrl => self.on_current(|id| Cmd::Pip { id }),
@@ -739,6 +740,8 @@ impl Frost {
         self.veil = if (self.veil - veil).abs() < 0.004 { veil } else { self.moving = true; lerp(self.veil, veil, k) };
         (Color32::from_rgb(self.strip[0] as u8, self.strip[1] as u8, self.strip[2] as u8), self.veil)
     }
+    /// The colour under everything asks for light letters.
+    pub(crate) fn floor_dark(&self) -> bool { if self.strip[0] < 0.0 { self.p.dark } else { 0.299 * self.strip[0] + 0.587 * self.strip[1] + 0.114 * self.strip[2] <= 140.0 } }
     pub fn is_moving(&self) -> bool { self.moving }
     /// Writes down everything; for when the window closes.
     pub fn save(&mut self) { self.remember(); self.store.save(); }
@@ -841,10 +844,10 @@ impl Frost {
         let r = Rect::from_min_size(self.screen.min, vec2(self.screen.width(), h));
         self.holds.push(r);
         let o = self.over.amount();
-        let dark = 0.299 * self.strip[0] + 0.587 * self.strip[1] + 0.114 * self.strip[2] <= 140.0;
+        let dark = self.floor_dark();
         let ink = if dark { Color32::from_rgb(0xF2, 0xF4, 0xF8) } else { Color32::from_rgb(0x12, 0x15, 0x1C) };
         let p = ui.painter().clone();
-        if let Some(t) = self.current().filter(|_| o < 0.5) {
+        if let Some(t) = self.current().filter(|_| o < 0.5 && !self.topped()) {
             let private = t.private;
             let g = draw::line(&p, &t.name(), draw::text(12.0), crate::theme::a(ink, 0.7 * (1.0 - 2.0 * o)), (r.width() - 340.0).max(60.0));
             let at = draw::put(&p, g, r.center(), egui::Align2::CENTER_CENTER);

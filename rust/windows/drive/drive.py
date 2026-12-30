@@ -65,13 +65,13 @@ class Frost:
         c = os.path.join(self.data, "crash.txt")
         print("closed with", code, open(c, encoding="utf8").read() if os.path.exists(c) else "", flush=True)
 
-TABS = lambda i: (138, 216 + 44 * i)   # where a tab lies on the panel; there are no favourites here
+TABS = lambda i: (138, 166 + 44 * i)   # where a tab lies on the panel; there are no favourites here
 
 def type_(s): p.write(s, interval=.03)
 
 def start():
     f = Frost("start").size(1280, 820); time.sleep(1.5); f.shot("start")
-    f.click(120, 83); f.shot("start-bar")
+    f.click(640, 25); f.shot("start-bar")
     p.press("esc"); time.sleep(.6)
     p.hotkey("ctrl", "l"); time.sleep(.7); type_("frost"); time.sleep(1.5); f.shot("start-search")
     f.close()
@@ -98,18 +98,18 @@ def page():
 
 def more():
     f = Frost("more", HOME).size(1280, 820); time.sleep(8)
-    f.click(404, 363, wait=1); f.shot("more-clicked")               # a button of the page
-    f.click(534, 363, wait=.4); p.press("a"); p.hotkey("altright", "a"); time.sleep(.5); f.shot("more-typed")
-    f.click(644, 316, wait=1.2); f.shot("more-download")
-    f.click(541, 316, wait=2.5); f.shot("more-new-tab")
+    f.click(404, 413, wait=1); f.shot("more-clicked")               # a button of the page
+    f.click(534, 413, wait=.4); p.press("a"); p.hotkey("altright", "a"); time.sleep(.5); f.shot("more-typed")
+    f.click(644, 366, wait=1.2); f.shot("more-download")
+    f.click(541, 366, wait=2.5); f.shot("more-new-tab")
     p.hotkey("ctrl", "tab"); time.sleep(1)
-    f.click(682, 363, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
-    f.click(232, 127, wait=1); f.shot("more-menu")                    # the three dots
-    f.press(330, 153 + 8 + 44 * 6 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
+    f.click(682, 413, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
+    f.click(-162, 25, wait=1); f.shot("more-menu")                    # the three dots
+    f.press(-240, 49 + 8 + 44 * 6 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
     for i, n in enumerate(["bar", "tabs", "look", "start"]): f.click(436, 156 + 46 * i); f.shot("more-set-" + n)
     p.press("esc"); time.sleep(.6)
     # the window is taken by the panel's head, and the panel by its edge
-    x, y = f.at(120, 37); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 40, y + 20, duration=.3); p.mouseUp(); was = f.x; time.sleep(.5); f.rect(); print("moved by", f.x - was, flush=True); assert abs(f.x - was - 40) < 4
+    x, y = f.at(120, 77); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 40, y + 20, duration=.3); p.mouseUp(); was = f.x; time.sleep(.5); f.rect(); print("moved by", f.x - was, flush=True); assert abs(f.x - was - 40) < 4
     x, y = f.at(269, 400); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 50, y, duration=.3); p.mouseUp(); time.sleep(.8); f.shot("more-wider"); p.moveTo(*f.at(319, 400)); p.doubleClick(); time.sleep(.8)
     f.film("cards", lambda: p.hotkey("ctrl", "shift", "a")); time.sleep(.6)
     f.film("other", lambda: f.click(500, 380, wait=0)); time.sleep(.8)
@@ -124,7 +124,8 @@ def tabs():
     f.shot("tabs-five")
     f.film("tab", lambda: f.click(*TABS(0), wait=0)); time.sleep(1); f.shot("tabs-first")
     p.moveTo(*f.at(*TABS(2)), duration=.2); time.sleep(1.2); f.shot("tabs-hover")
-    p.moveTo(*f.at(44, 127), duration=.2); time.sleep(1.2); f.shot("tabs-tip")
+    p.moveTo(*f.at(79, 25), duration=.2); time.sleep(1.2); f.shot("tabs-tip")
+    f.click(41, 25, wait=1); f.shot("tabs-slim"); p.hotkey("alt", "s"); time.sleep(1)
     x, y = f.at(*TABS(0)); p.moveTo(x, y); p.mouseDown()
     for i in range(24): p.moveTo(x, y + 5 * i); time.sleep(.03)
     f.shot("tabs-carry"); p.mouseUp(); time.sleep(.8); f.shot("tabs-carried")

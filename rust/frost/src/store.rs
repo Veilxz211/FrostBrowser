@@ -69,6 +69,10 @@ pub struct Prefs {
     /// How much of the accent is mixed into it.
     pub tint: f32,
     pub shadow: bool,
+    /// A bar along the top with the address and the buttons; the panel is left to the tabs.
+    pub top_bar: bool,
+    /// How wide the address on it may be.
+    pub address: f32,
     /// Buttons of the window in the corner instead of on the bar.
     pub corner: bool,
     pub brand: bool,
@@ -113,7 +117,7 @@ impl Prefs {
     fn sane(mut self) -> Self {
         let c = |v: &mut f32, a: f32, b: f32, d: f32| *v = if v.is_finite() { v.clamp(a, b) } else { d };
         c(&mut self.glass, 0.0, 90.0, 40.0); c(&mut self.page_glass, 0.0, 80.0, 30.0); c(&mut self.blur, 0.0, 60.0, 24.0);
-        c(&mut self.width, 200.0, 380.0, 256.0); c(&mut self.gap, 0.0, 24.0, 10.0); c(&mut self.round, 0.0, 36.0, 24.0); c(&mut self.page_round, 0.0, 32.0, 16.0);
+        c(&mut self.width, 200.0, 380.0, 256.0); c(&mut self.address, 320.0, 1200.0, 680.0); c(&mut self.gap, 0.0, 24.0, 10.0); c(&mut self.round, 0.0, 36.0, 24.0); c(&mut self.page_round, 0.0, 32.0, 16.0);
         c(&mut self.fill, 0.0, 100.0, 72.0); c(&mut self.tint, 0.0, 100.0, 0.0); c(&mut self.tab_height, 30.0, 54.0, 40.0); c(&mut self.tab_round, 0.0, 27.0, 14.0);
         c(&mut self.aurora, 0.0, 100.0, 60.0); c(&mut self.hue, 0.0, 360.0, 210.0); c(&mut self.pace, 50.0, 200.0, 100.0); c(&mut self.size, 80.0, 140.0, 100.0);
         self
@@ -126,7 +130,7 @@ impl Default for Prefs {
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
             refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, restore: true, ask_where: false, greeting: true, tour: 0,
             glass: 40.0, page_glass: 30.0, blur: 24.0,
-            side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, corner: false, brand: true, tiles: 8,
+            side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, top_bar: true, address: 680.0, corner: false, brand: true, tiles: 8,
             whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_cards: true,
             tab_height: 40.0, tab_round: 14.0, tab_look: TabLook::Soft, cross_always: false, previews: true, new_first: true, turn: Turn::Fade,
             start_search: true, start_tiles: true, aurora: 60.0, hue: 210.0, pace: 100.0, size: 100.0,

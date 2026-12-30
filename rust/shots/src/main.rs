@@ -253,7 +253,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 11] = [("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 12] = [("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -279,6 +279,26 @@ fn s_looks(out: PathBuf) {
     for dark in [false, true] {
         let mut s = Stage::new(if dark { "ld" } else { "ll" }, out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = true; if dark { st.prefs.side = Side::Right; } });
         s.step(100); s.to(s.frost.tab_place(1).unwrap().center()); s.step(60); s.shot(if dark { "looks_slim_dark" } else { "looks_slim" });
+    }
+}
+/// The bar along the top, and the window without it.
+fn s_top(out: PathBuf) {
+    let mut s = Stage::new("top", out.clone(), Form::Desktop, true, |st| { tabs(st); st.prefs.slim = true; });
+    s.frost.can_clear = true;
+    s.step(100); s.shot("top_slim");
+    let (ad, menu) = (s.frost.address_place(), s.frost.menu_place());
+    assert!(ad.bottom() < 50.0 && menu.bottom() < 50.0 && (ad.center().x - 640.0).abs() < 1.0);
+    assert!(s.frost.drags(pos2(ad.left() - 20.0, ad.center().y)) && !s.frost.drags(ad.center()) && !s.frost.drags(menu.center()) && !s.frost.takes(pos2(700.0, 300.0)));
+    s.to(pos2(41.0 + 38.0, 25.0)); s.step(60); s.shot("top_tip");
+    s.slow_click(pos2(41.0, 25.0)); s.step(6); s.shot("top_widening"); s.step(80); s.to(ad.center()); s.step(30); s.shot("top_wide");
+    assert!(s.frost.dock_place().width() > 200.0);
+    s.slow_click(ad.center()); s.step(7); s.shot("top_search_mid"); s.step(60); s.shot("top_search"); s.key(Key::Escape, Modifiers::NONE); s.step(60);
+    s.key(Key::S, Modifiers::ALT); s.step(80);
+    assert!(s.frost.dock_place().width() < 100.0);
+    s.size = vec2(560.0, 560.0); s.step(60); s.shot("top_small");
+    for (i, side) in [Side::Left, Side::Top].into_iter().enumerate() {
+        let mut s = Stage::new(&format!("notop{i}"), out.clone(), Form::Desktop, false, |st| { tabs(st); st.prefs.side = side; st.prefs.top_bar = false; });
+        s.step(100); s.shot(&format!("top_without{i}"));
     }
 }
 fn s_tabs(out: PathBuf) {

@@ -11,6 +11,8 @@ const NARROWEST: f32 = 104.0;
 /// Air inside the panel.
 const PAD: f32 = 10.0;
 const SLIM: f32 = 62.0;
+/// How high the bar along the top is.
+const TOP: f32 = 50.0;
 const WHITE: Color32 = Color32::WHITE;
 
 /// One tab as it is seen, also for a moment after it was closed. Lengths run along the row of tabs.
@@ -20,7 +22,7 @@ struct View { id: TabId, w: Spring, shift: Spring, seen: Spring, base: f32, gone
 enum Hot { Tab(TabId), Tip(&'static str, &'static str), Link(usize) }
 
 /// The things about the layout that make the panel glide to a new place when they change.
-type Shape = (Side, Style, bool, bool, bool, [i32; 2]);
+type Shape = (Side, Style, bool, bool, bool, bool, [i32; 2]);
 
 pub(crate) struct Dock {
     /// Where the panel is right now.
@@ -47,6 +49,8 @@ pub(crate) struct Dock {
     card: Spring,
     card_at: Spring,
     shown: Option<Hot>,
+    /// The button the note belongs to, when that is on the bar along the top.
+    under: Option<Rect>,
     menu_of: TabId,
     address: Rect,
     address_hover: f32,
@@ -62,7 +66,7 @@ impl Dock {
         let r = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
         Dock {
             rect: r, home: r, from: r, glide: Spring::new(1.0, 0.86, 210.0), shape: None, views: vec![], scroll: Spring::new(0.0, 1.0, 260.0), left: Spring::new(0.0, 0.8, 300.0), right: Spring::new(0.0, 0.8, 300.0),
-            chosen: None, knob: None, frozen: None, count: 0, held: None, row: r, hot: None, now: None, card: Spring::new(0.0, 0.8, 420.0), card_at: Spring::new(0.0, 0.85, 340.0), shown: None, menu_of: 0,
+            chosen: None, knob: None, frozen: None, count: 0, held: None, row: r, hot: None, now: None, card: Spring::new(0.0, 0.8, 420.0), card_at: Spring::new(0.0, 0.85, 340.0), shown: None, under: None, menu_of: 0,
             address: Rect::NOTHING, address_hover: 0.0, plus: r, more: r, max: Rect::NOTHING, pulling: None,
         }
     }
@@ -76,10 +80,12 @@ struct Key { name: &'static str, on: bool, says: (&'static str, &'static str) }
 impl Frost {
     pub(crate) fn bar_height(&self) -> f32 { self.store.prefs.bar.height() }
     fn slim(&self) -> bool { self.store.prefs.slim && self.store.prefs.side.upright() }
+    /// The address and the buttons have a bar of their own along the top.
+    pub(crate) fn topped(&self) -> bool { self.form == Form::Desktop && self.store.prefs.top_bar && !self.fullscreen }
     /// The window's buttons have a strip of their own along the top.
     pub(crate) fn strip_height(&self) -> f32 {
         let p = &self.store.prefs;
-        if self.fullscreen { 0.0 } else if p.corner || p.side == Side::Bottom || self.slim() { STRIP } else { 0.0 }
+        if self.fullscreen { 0.0 } else if self.topped() { TOP } else if p.corner || p.side == Side::Bottom || self.slim() { STRIP } else { 0.0 }
     }
 
     /// Decides where the panel and the page are.
@@ -98,7 +104,7 @@ impl Frost {
             Side::Top => Rect::from_min_size(pos2(s.left() + g, top), vec2(s.width() - 2.0 * g, h)),
             Side::Bottom => Rect::from_min_size(pos2(s.left() + g, s.bottom() - g - h), vec2(s.width() - 2.0 * g, h)),
         };
-        let shape = (p.side, p.style, self.slim(), p.corner, p.brand, [p.gap as i32, p.bar.height() as i32]);
+        let shape = (p.side, p.style, self.slim(), p.corner, p.brand, p.top_bar, [p.gap as i32, p.bar.height() as i32]);
         if self.dock.shape.is_some_and(|x| x != shape) { self.dock.from = self.dock.rect; self.dock.glide.x = 0.0; self.dock.glide.v = 0.0; self.dock.glide.go(1.0); self.dock.views.clear(); self.dock.knob = None; }
         self.dock.shape = Some(shape);
         let mut k = self.dock.glide;
@@ -134,6 +140,7 @@ impl Frost {
         self.surface(&painter, r, rad);
         ui.interact(r, ui.scope_id().with("dock body"), Sense::click());
         let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
+        if self.topped() { self.top_bar(ui, &painter, &mut d, sx, bump, name); }
         if up { self.upright(ui, &clip, &mut d, sx, bump, name); } else { self.level(ui, &clip, &mut d, sx, bump, name); }
         if up && !self.slim() { self.edge(ui, &mut d); }
         let _ = p;
@@ -258,6 +265,57 @@ impl Frost {
         crate::panels::logo(painter, Rect::from_center_size(at, Vec2::splat(size)), 1.0);
     }
 
+    // ---------------------------------------------------------------- along the top
+
+    /// The buttons, the address in the middle, and the menu next to the window's own buttons.
+    fn top_bar(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, spin: f32, bump: f32, name: f32) {
+        let pr = self.store.prefs.clone();
+        let was = self.p;
+        // it lies on the colour of the page, which may be light in a dark Frost and the other way round
+        let dark = self.floor_dark();
+        if dark != was.dark {
+            self.p = crate::theme::Palette::new(dark, pr.accent, pr.hue);
+            self.p.secondary = mix(self.p.secondary, self.p.content, 0.4);
+        }
+        let s = self.screen;
+        let y = s.top() + TOP / 2.0;
+        let tight = s.width() < 620.0;
+        let b = |x: f32| Rect::from_center_size(pos2(x, y), Vec2::splat(36.0));
+        // the first button stands over the pictures of the tabs
+        let mut x = s.left() + if pr.side == Side::Left { pr.gap + SLIM / 2.0 } else { pr.gap.max(4.0) + 18.0 };
+        if pr.side.upright() && !tight {
+            let r = b(x);
+            let says = (if pr.slim { tr("Rozwiń pasek", "Widen the bar") } else { tr("Zwiń do ikon", "Only icons") }, "Alt S");
+            let go = self.tap(ui, painter, d, r, Key { name: "slim", on: true, says });
+            draw::glyph(painter, r.center(), icon::SIDEBAR_SIMPLE, 18.0, self.lit(true));
+            if go { self.flip_slim(); }
+            x += 38.0;
+        }
+        self.back_key(ui, painter, d, b(x)); x += 38.0;
+        if !tight { self.forward_key(ui, painter, d, b(x)); x += 38.0; }
+        self.reload_key(ui, painter, d, b(x), spin); x += 18.0;
+
+        // the strip draws the window's buttons, three of 46 points
+        let mut right = s.right() - 138.0 - 6.0 - 18.0;
+        self.more_key(ui, painter, d, b(right)); right -= 38.0;
+        if pr.show_cards && !tight { self.cards_key(ui, painter, d, b(right), bump); right -= 38.0; }
+        right += 18.0;
+
+        let (from, to) = (x + 12.0, right - 12.0);
+        let w = pr.address.min(to - from).max(40.0);
+        let mid = s.center().x.min(to - w / 2.0).max(from + w / 2.0);
+        let ad = Rect::from_center_size(pos2(mid, y), vec2(w, 36.0));
+        d.address = ad;
+        self.address(ui, painter, d, ad, name);
+        self.p = was;
+    }
+    pub(crate) fn flip_slim(&mut self) {
+        if !self.store.prefs.side.upright() { return; }
+        self.store.prefs.slim = !self.store.prefs.slim;
+        self.crank.shut();
+        self.prefs_changed();
+    }
+
     // ---------------------------------------------------------------- standing on a side
 
     fn upright(&mut self, ui: &mut Ui, painter: &Painter, d: &mut Dock, spin: f32, bump: f32, name: f32) {
@@ -288,13 +346,16 @@ impl Frost {
         } else { self.holds.push(Rect::from_min_max(d.rect.min, pos2(d.rect.right(), r.top()))); }
 
         // ---- the address
-        let ad = Rect::from_min_size(pos2(r.left(), y), vec2(r.width(), 42.0));
-        d.address = ad;
-        self.address(ui, painter, d, ad, name);
-        y = ad.bottom() + 6.0;
+        let topped = self.topped();
+        if !topped {
+            let ad = Rect::from_min_size(pos2(r.left(), y), vec2(r.width(), 42.0));
+            d.address = ad;
+            self.address(ui, painter, d, ad, name);
+            y = ad.bottom() + 6.0;
+        }
 
         // ---- back, forward, reload, all tabs, the menu
-        if slim {
+        if topped {} else if slim {
             for i in 0..3 {
                 let b = Rect::from_center_size(pos2(mid, y + 17.0), vec2(r.width(), 34.0));
                 match i { 0 => self.back_key(ui, painter, d, b), 1 => self.reload_key(ui, painter, d, b, spin), _ => self.more_key(ui, painter, d, b) }
@@ -311,7 +372,7 @@ impl Frost {
             self.more_key(ui, painter, d, b(n - 1));
             y += 34.0;
         }
-        y += 8.0;
+        if !topped { y += 8.0; }
 
         // ---- the foot
         let mut foot = r.bottom();
@@ -454,22 +515,25 @@ impl Frost {
         self.holds.push(cap);
         let mut x = cap.left() + (cap.height() - size) / 2.0;
         if pr.brand { self.mark(painter, pos2(x + 3.0 + size * 0.36, y), size * 0.72); x += size * 0.72 + 12.0; }
-        x += size / 2.0;
-        self.back_key(ui, painter, d, b(x)); x += size + 2.0;
-        if !tight { self.forward_key(ui, painter, d, b(x)); x += size + 2.0; }
-        self.reload_key(ui, painter, d, b(x), spin); x += size / 2.0 + 6.0;
+        let topped = self.topped();
+        if !topped {
+            x += size / 2.0;
+            self.back_key(ui, painter, d, b(x)); x += size + 2.0;
+            if !tight { self.forward_key(ui, painter, d, b(x)); x += size + 2.0; }
+            self.reload_key(ui, painter, d, b(x), spin); x += size / 2.0 + 6.0;
+        }
 
         let mut right = cap.right() - (cap.height() - size) / 2.0;
         if own_buttons { self.window_keys(ui, painter, d, right, y); right -= 104.0; }
         right -= size / 2.0;
-        self.more_key(ui, painter, d, b(right)); right -= size + 2.0;
-        if pr.show_cards && !tight { self.cards_key(ui, painter, d, b(right), bump); right -= size + 2.0; }
+        if !topped { self.more_key(ui, painter, d, b(right)); right -= size + 2.0; }
+        if pr.show_cards && !tight && !topped { self.cards_key(ui, painter, d, b(right), bump); right -= size + 2.0; }
         if !tight && pr.show_downloads || self.downloading().is_some() || self.bar.landed_now() > 0.0 { self.files_key(ui, painter, d, b(right)); right -= size + 2.0; }
         for (on, name, g, act, says) in [
             (pr.show_favorites, "favorites", icon::HEART, Act::Favorites, (tr("Ulubione", "Favourites"), "Ctrl ⇧ O")),
             (pr.show_history, "history", icon::CLOCK_COUNTER_CLOCKWISE, Act::History, (tr("Historia", "History"), "Ctrl H")),
         ] {
-            if !on || cap.width() < 1500.0 { continue; }
+            if !on || cap.width() < if topped { 760.0 } else { 1500.0 } { continue; }
             let q = b(right);
             let go = self.tap(ui, painter, d, q, Key { name, on: true, says });
             draw::glyph(painter, q.center(), g, 18.0, self.lit(true));
@@ -479,14 +543,16 @@ impl Frost {
         right += size / 2.0;
 
         // ---- the address
-        let n = self.deck(self.private()).len();
-        let room = right - x;
-        let want = (cap.width() * 0.20).clamp(120.0, 360.0);
-        let want = (want - 16.0 * (n as f32 - 4.0).clamp(0.0, 8.0)).max(want.min(180.0)).min(room * 0.55);
-        let ad = Rect::from_min_max(pos2(x, y - size / 2.0), pos2(x + want, y + size / 2.0));
-        d.address = ad;
-        self.address(ui, painter, d, ad, name);
-        x = ad.right() + 8.0;
+        if !topped {
+            let n = self.deck(self.private()).len();
+            let room = right - x;
+            let want = (cap.width() * 0.20).clamp(120.0, 360.0);
+            let want = (want - 16.0 * (n as f32 - 4.0).clamp(0.0, 8.0)).max(want.min(180.0)).min(room * 0.55);
+            let ad = Rect::from_min_max(pos2(x, y - size / 2.0), pos2(x + want, y + size / 2.0));
+            d.address = ad;
+            self.address(ui, painter, d, ad, name);
+            x = ad.right() + 8.0;
+        }
 
         // ---- the tabs, and the plus right behind them
         let all = Rect::from_min_max(pos2(x, y - size / 2.0), pos2(right - 8.0 - size, y + size / 2.0));
@@ -521,7 +587,7 @@ impl Frost {
                 let safe = url.starts_with("https://");
                 let bare = url.split_once("://").map_or(url.as_str(), |x| x.1).trim_start_matches("www.");
                 let (h, tail) = bare.split_at(bare.find('/').unwrap_or(bare.len()));
-                let tail = if tail == "/" || r.height() > r.width() * 0.3 || !(self.store.prefs.whole_address || !self.store.prefs.side.upright()) { String::new() } else { tail.to_owned() };
+                let tail = if tail == "/" || r.height() > r.width() * 0.3 || !(self.topped() || self.store.prefs.whole_address || !self.store.prefs.side.upright()) { String::new() } else { tail.to_owned() };
                 (if safe { icon::LOCK_SIMPLE } else { icon::LOCK_SIMPLE_OPEN }, if safe { p.secondary } else { p.danger }, h.to_owned(), tail)
             }
         };
@@ -884,7 +950,13 @@ impl Frost {
             (Some((h, r)), _) => d.hot = Some((h, r, self.time)),
             (None, _) => d.hot = None,
         }
-        let side = self.store.prefs.side;
+        if let Some((_, r, _)) = d.hot {
+            let under = (self.topped() && r.bottom() <= self.screen.top() + TOP).then_some(r);
+            // from the panel to the bar on top it doesn't fly across the window
+            if under.is_some() != d.under.is_some() { d.card.x = 0.0; d.card.v = 0.0; }
+            d.under = under;
+        }
+        let side = if d.under.is_some() { Side::Top } else { self.store.prefs.side };
         let up = side.upright();
         // a press sends it away, and it has to be waited for again
         if ui.input(|i| i.pointer.any_down()) { d.card.x = d.card.x.min(0.29); }
@@ -907,7 +979,7 @@ impl Frost {
         let p = self.p;
         let o = ramp(d.card.x, 0.0, 0.8);
         let painter = ui.painter().clone();
-        let (cap, s, at, away) = (d.rect, self.screen.shrink(8.0), d.card_at.x, 10.0 - 10.0 * (1.0 - d.card.x));
+        let (cap, s, at, away) = (d.under.unwrap_or(d.rect), self.screen.shrink(8.0), d.card_at.x, 10.0 - 10.0 * (1.0 - d.card.x));
         let fit = |w: f32, h: f32| {
             let c = |x: f32, half: f32, lo: f32, hi: f32| x.clamp(lo + half, (hi - half).max(lo + half));
             match side {
@@ -1024,6 +1096,7 @@ pub(crate) fn shortcuts() -> Vec<(&'static str, Vec<(&'static str, &'static str)
         (tr("FROST", "FROST"), vec![
             ("Alt F", tr("Menu", "Menu")),
             ("Alt B", tr("Przenieś pasek na następny bok", "Move the bar to the next side")),
+            ("Alt S", tr("Pasek z samymi ikonami", "A bar with only icons")),
             ("F11", tr("Pełny ekran", "Full screen")),
             ("Ctrl H", tr("Historia", "History")),
             ("Ctrl J", tr("Pobrane", "Downloads")),
