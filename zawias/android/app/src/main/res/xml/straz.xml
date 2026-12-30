@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- packageNames: system przysyła zdarzenia tylko z tych aplikacji, z żadnej innej. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/straz_opis"
+    android:notificationTimeout="80"
+    android:packageNames="com.google.android.youtube,app.revanced.android.youtube,app.morphe.android.youtube,com.zhiliaoapp.musically,com.ss.android.ugc.trill,com.zhiliaoapp.musically.go,com.tiktok.lite.go"
+    android:settingsActivity="app.zawias.ui.MainActivity"
+    android:summary="@string/straz_krotko" />
