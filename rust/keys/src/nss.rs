@@ -54,7 +54,13 @@ fn unlock(der: &[u8], salt: &[u8], word: &str, padded: bool) -> Option<Vec<u8>> 
     let kind = how.oid()?;
     let mut with = how.seq()?;
     let data = all.bytes()?;
-    let start = sha1(&[salt, word.as_bytes()]);
+    // the length of the salt tells how the word is hashed; newer libraries take a longer one as soon as a word is set
+    let start = match salt.len() {
+        32 => sha2::Sha256::new().chain_update(salt).chain_update(word).finalize().to_vec(),
+        48 => sha2::Sha384::new().chain_update(salt).chain_update(word).finalize().to_vec(),
+        64 => sha2::Sha512::new().chain_update(salt).chain_update(word).finalize().to_vec(),
+        _ => sha1(&[salt, word.as_bytes()]).to_vec(),
+    };
     if kind == PBES2 {
         let mut key = with.seq()?;
         if key.oid()? != PBKDF2 { return None; }
