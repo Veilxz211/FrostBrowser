@@ -1,21 +1,23 @@
 package app.zawias.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,10 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.zawias.core.Db
 import app.zawias.core.Game
@@ -67,186 +69,168 @@ fun HomeScreen(db: Db, guardOn: Boolean, showSettings: () -> Unit) {
         ended != null && db.done.any { it.id == ended } -> Mode.Done(ended!!)
         else -> Mode.Idle
     }
-    val opening = rememberOpening()
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
-        Lid(Modifier.weight(1f), open = { opening.value }) {
-            AnimatedContent(mode, Modifier.fillMaxSize(), transitionSpec = {
-                (fadeIn(spring(stiffness = 400f)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 300f)) { it / 7 }) togetherWith fadeOut(spring(stiffness = 900f))
-            }, label = "klapka") { m ->
+    AnimatedContent(mode, Modifier.fillMaxSize(), transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(100)) }, label = "stan") { m ->
+        Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 16.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (m) {
-                    Mode.Idle -> IdleLid(db)
-                    is Mode.Wait -> WaitLid(m.kind)
-                    is Mode.Play -> db.sessions.find { it.id == m.session }?.let { PlayLid(it) }
-                    is Mode.Done -> db.sessions.find { it.id == m.session }?.let { DoneLid(it) }
+                    Mode.Idle -> Idle(db)
+                    is Mode.Wait -> Wait(m.kind)
+                    is Mode.Play -> db.sessions.find { it.id == m.session }?.let { Play(it) }
+                    is Mode.Done -> db.sessions.find { it.id == m.session }?.let { Done(it) }
                 }
             }
-        }
-        Hinge()
-        Column(Modifier.padding(top = 10.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            when (mode) {
-                Mode.Idle -> IdleKeys(db, guardOn, showSettings)
-                is Mode.Wait -> WaitKeys()
-                is Mode.Play -> PlayKeys(mode.session)
-                is Mode.Done -> Key("Gotowe", Red, RedEdge, icon = Icons.Check, height = 84.dp) { Hub.justEnded.value = null }
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (m) {
+                    Mode.Idle -> {
+                        Status(db, guardOn, showSettings)
+                        Key("Gram na 3DS", Weight.MAIN, icon = Icons.Console) { Hub.waitFor(KIND_3DS) }
+                        Key("Gram na komputerze", Weight.SECOND, icon = Icons.Pc) { Hub.waitFor(KIND_PC) }
+                    }
+                    is Mode.Wait -> {
+                        if (GuardService.live != null) Key("Zgaś ekran", Weight.MAIN) { GuardService.live?.lockScreen() }
+                        Key("Nie teraz", Weight.QUIET) { Hub.stopWaiting() }
+                    }
+                    is Mode.Play -> {
+                        if (GuardService.live != null) Key("Zgaś ekran", Weight.MAIN) { GuardService.live?.lockScreen() }
+                        Key("Skończyłem", Weight.SECOND) { Hub.endByHand(m.session) }
+                    }
+                    is Mode.Done -> Key("Gotowe", Weight.MAIN) { Hub.justEnded.value = null }
+                }
             }
         }
     }
 }
 
-// ---- Nic się nie dzieje ----------------------------------------------------------------------
-
 @Composable
-private fun IdleLid(db: Db) {
+private fun Idle(db: Db) {
     val today = LocalDate.now()
-    val week = remember(db.sessions, today) { db.playPerDay(today).sumOf { it.second } }
+    val week = remember(db.sessions, today) { db.playPerDay(today) }
     val last = db.lastGame()
-    BoxWithConstraints(Modifier.fillMaxSize().padding(24.dp)) { val room = maxHeight; Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-        if (last == null) {
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Mark(148.dp)
-                Spacer(Modifier.height(10.dp))
-                Label("Zawias", Type.huge, Shell)
-                Label("Zagraj zamiast scrollować.", Type.body, ShellSoft)
-            }
-        } else {
-            Column {
-                Label("Ostatnie 7 dni", Type.body, ShellSoft)
-                BigLine(duration(week), Type.huge, Shell)
-            }
-            if (room > 330.dp) WeekBars(remember(db.sessions, today) { db.playPerDay(today) }, -1, Modifier.fillMaxWidth().height(96.dp), ShellSoft, PlumUp)
-            Column { LastGame(last.first, last.second, note = room > 210.dp) }
+    if (last == null) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        Mark(64.dp)
+        Spacer(Modifier.height(20.dp))
+        Label("Zagraj zamiast scrollować.", Type.title)
+        Spacer(Modifier.height(8.dp))
+        Label("Wybierz, na czym grasz. Zawias policzy czas i zapisze gry.", Type.body, Soft)
+    } else BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxHeight
+        Column {
+            Label("Ostatnie 7 dni", Type.body, Soft)
+            BigLine(duration(week.sumOf { it.second }), Type.huge)
+            if (room > 330.dp) { Spacer(Modifier.height(20.dp)); WeekBars(week, -1, Modifier.fillMaxWidth().height(112.dp)) }
+            Spacer(Modifier.height(24.dp))
+            LastGame(last.first, last.second, note = room > 210.dp)
         }
-    } }
+    }
 }
 
 /** Ostatnia gra z notatką, na czym skończyła się przygoda. */
 @Composable
 fun LastGame(s: Session, g: Game, note: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Cover(g, 72.dp, empty = if (s.kind == KIND_PC) Icons.Pc else Icons.Console)
-        Spacer(Modifier.width(16.dp))
+        Cover(g, 56.dp, empty = if (s.kind == KIND_PC) Icons.Pc else Icons.Console)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Label(g.name, Type.head, Shell, lines = 2)
-            Label("${whenWord(dateOf(s.start), LocalDate.now())}, ${duration(g.seconds)}", Type.small, ShellSoft)
+            Label(g.name, Type.head, lines = 2)
+            Label("${whenWord(dateOf(s.start), LocalDate.now())}, ${duration(g.seconds)}", Type.small, Soft)
         }
     }
     if (note && s.note.isNotBlank()) {
         Spacer(Modifier.height(12.dp))
-        Label("„${s.note.trim()}”", Type.body, Yellow, lines = 3)
+        Label("„${s.note.trim()}”", Type.body, lines = 3)
     }
 }
 
 @Composable
-private fun IdleKeys(db: Db, guardOn: Boolean, showSettings: () -> Unit) {
-    val c = LocalColors.current
-    Key("Gram na 3DS", Red, RedEdge, icon = Icons.Console, height = 88.dp, style = Type.title) { Hub.waitFor(KIND_3DS) }
-    Key("Gram na komputerze", Blue, BlueEdge, icon = Icons.Pc, height = 64.dp) { Hub.waitFor(KIND_PC) }
+private fun Status(db: Db, guardOn: Boolean, showSettings: () -> Unit) {
     val day = db.day(LocalDate.now())
+    val now = rememberNow()
+    val well = guardOn && db.pausedUntil <= now
+    val text = when {
+        !guardOn -> "Blokada nie działa. Włącz ją."
+        db.pausedUntil > now -> "Blokada wstrzymana jeszcze ${duration(db.pausedUntil - now)}"
+        else -> listOfNotNull(
+            "Dziś ${plural(day.shorts + day.feeds, "blokada", "blokady", "blokad")}".takeIf { day.shorts + day.feeds > 0 },
+            "TikTok ${duration(day.tiktok)}".takeIf { day.tiktok >= 60 },
+        ).joinToString(", ").ifEmpty { "Blokada działa" }
+    }
     Line(onClick = showSettings) {
-        val (icon, color, text) = when {
-            !guardOn -> Triple(Icons.Warn, c.warn, "Blokada nie działa. Włącz ją w Ustawieniach.")
-            db.pausedUntil > rememberNow() -> Triple(Icons.Warn, c.warn, "Blokada wstrzymana jeszcze ${duration(db.pausedUntil - rememberNow())}")
-            day.shorts + day.feeds == 0 && day.tiktok == 0L -> Triple(Icons.Shield, c.good, "Blokada działa. Dziś spokój.")
-            else -> Triple(Icons.Shield, c.good, listOfNotNull(
-                "Dziś ${plural(day.shorts + day.feeds, "blokada", "blokady", "blokad")}".takeIf { day.shorts + day.feeds > 0 },
-                "TikTok ${duration(day.tiktok)}".takeIf { day.tiktok >= 60 },
-            ).joinToString(", ").ifEmpty { "Blokada działa." })
-        }
-        Glyph(icon, color, 24.dp)
-        Spacer(Modifier.width(12.dp))
-        Label(text, Type.body, c.ink, Modifier.weight(1f), lines = 2)
-        Glyph(Icons.Chevron, c.soft, 20.dp)
+        Glyph(if (well) Icons.Shield else Icons.Warn, Blue, 22.dp)
+        Spacer(Modifier.width(10.dp))
+        Label(text, Type.body, if (well) Soft else Ink, Modifier.weight(1f), lines = 2)
+        Glyph(Icons.Chevron, Soft, 18.dp)
     }
 }
 
-// ---- Czekanie na sygnał ----------------------------------------------------------------------
+/** Wspólny układ czekania i trwającej sesji: ikona, duży napis, jedno zdanie. */
+@Composable
+private fun Middle(icon: ImageVector, title: String, text: String, big: Boolean = false, extra: @Composable ColumnScope.() -> Unit = {}) =
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        Glyph(icon, Blue, 48.dp, Modifier.offset(x = if (icon == Icons.Console) (-6).dp else (-3).dp))  // równo z tekstem
+        Spacer(Modifier.height(20.dp))
+        if (big) BigLine(title, Type.timer) else Label(title, Type.title)
+        Spacer(Modifier.height(8.dp))
+        Label(text, Type.body, Soft)
+        extra()
+    }
 
 @Composable
-private fun WaitLid(kind: String) {
+private fun Wait(kind: String) {
     val pc by PcLink.state.collectAsState()
     val now = rememberNow()
     val address = remember(now / 5) { LinkServer.address() }
-    Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Signal(Modifier.weight(1f, fill = false), if (kind == KIND_PC) Blue else Red) { if (kind == KIND_PC) Glyph(Icons.Pc, Shell, 88.dp) else Mark(118.dp) }
-        val (title, text) = when {
-            kind == KIND_3DS -> "Czekam na 3DS" to if (address == null) "Telefon nie jest w sieci Wi-Fi. Połącz go z tą samą siecią, w której jest konsola." else "Otwórz Zawiasa na konsoli i naciśnij A."
-            else -> when (val p = pc) {
-                PcState.Calling -> "Wołam komputer" to "Zaraz otworzy się launcher."
-                is PcState.Opened -> "${p.launcher} otwarty" to "Wybierz coś przygodowego. Czas policzy się sam."
-                PcState.Silent -> "Komputer śpi" to "Włącz go. Launcher otworzy się sam, gdy tylko wstanie."
-                PcState.NoPc -> "Nie znam komputera" to "Uruchom na nim Zawias.exe${address?.let { ". Adres telefonu: $it" } ?: ""}"
-            }
+    val (title, text) = when {
+        kind == KIND_3DS -> "Czekam na 3DS" to if (address == null) "Telefon nie jest w sieci Wi-Fi. Połącz go z tą samą siecią, w której jest konsola." else "Otwórz Zawiasa na konsoli i naciśnij A."
+        else -> when (val p = pc) {
+            PcState.Calling -> "Wołam komputer" to "Zaraz otworzy się launcher."
+            is PcState.Opened -> "${p.launcher} otwarty" to "Wybierz coś przygodowego. Czas policzy się sam."
+            PcState.Silent -> "Komputer śpi" to "Włącz go. Launcher otworzy się sam, gdy tylko wstanie."
+            PcState.NoPc -> "Nie znam komputera" to "Uruchom na nim Zawias.exe${address?.let { ". Adres telefonu: $it" } ?: ""}"
         }
-        Label(title, Type.title, Shell, align = TextAlign.Center)
-        Spacer(Modifier.height(4.dp))
-        Label(text, Type.body, ShellSoft, align = TextAlign.Center)
-        if (kind == KIND_3DS && address != null) { Spacer(Modifier.height(8.dp)); Label("Adres telefonu: $address", Type.small, ShellSoft) }
+    }
+    Middle(if (kind == KIND_PC) Icons.Pc else Icons.Console, title, text) {
+        Spacer(Modifier.height(24.dp))
+        Progress()
+        if (kind == KIND_3DS && address != null) { Spacer(Modifier.height(16.dp)); Label("Adres telefonu: $address", Type.small, Soft) }
     }
 }
 
 @Composable
-private fun WaitKeys() {
-    val c = LocalColors.current
-    if (GuardService.live != null) Key("Zgaś ekran", Red, RedEdge, icon = Icons.Moon, height = 84.dp) { GuardService.live?.lockScreen() }
-    Key("Nie teraz", c.surface, c.edge, icon = Icons.Back, ink = c.ink, height = 60.dp) { Hub.stopWaiting() }
-}
-
-// ---- Trwa sesja ------------------------------------------------------------------------------
+private fun Play(s: Session) = Middle(
+    if (s.kind == KIND_PC) Icons.Pc else Icons.Console, clockText(s.seconds(rememberNow())),
+    if (s.kind == KIND_PC) "Grasz na komputerze. Sesja skończy się sama, gdy zamkniesz grę." else "Grasz na 3DS. Na koniec otwórz Zawiasa na konsoli jeszcze raz.", big = true,
+)
 
 @Composable
-private fun PlayLid(s: Session) {
-    val now = rememberNow()
-    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (s.kind == KIND_PC) Glyph(Icons.Pc, Green, 64.dp) else Mark(110.dp)
-        Spacer(Modifier.height(14.dp))
-        Label(clockText(s.seconds(now)), Type.timer, Shell)
-        Label(if (s.kind == KIND_PC) "Grasz na komputerze" else "Grasz na 3DS", Type.head, Green)
-        Spacer(Modifier.height(6.dp))
-        Label(if (s.kind == KIND_PC) "Sesja skończy się sama, gdy zamkniesz grę." else "Na koniec otwórz Zawiasa na konsoli jeszcze raz.", Type.body, ShellSoft, align = TextAlign.Center)
-    }
+private fun Done(s: Session) = Column(Modifier.fillMaxSize().softEnd().verticalScroll(rememberScrollState())) {
+    Label(if (s.exact && s.games.isEmpty()) "Tym razem bez gry" else "Zagrane", Type.body, Soft)
+    BigLine(duration(s.seconds(rememberNow())), Type.huge)
+    Spacer(Modifier.height(16.dp))
+    for (g in s.games.take(5)) GameLine(g)
+    if (s.games.size > 5) Label("i jeszcze ${s.games.size - 5}", Type.small, Soft, Modifier.padding(vertical = 6.dp))
+    if (s.byHand && s.kind == KIND_3DS) Label("Gry dopiszą się, gdy zakończysz sesję też na konsoli.", Type.small, Soft)
+    Spacer(Modifier.height(14.dp))
+    NoteField(s)
+    Spacer(Modifier.height(24.dp))
 }
 
 @Composable
-private fun PlayKeys(id: String) {
-    val c = LocalColors.current
-    if (GuardService.live != null) Key("Zgaś ekran", Red, RedEdge, icon = Icons.Moon, height = 84.dp) { GuardService.live?.lockScreen() }
-    Key("Skończyłem", c.surface, c.edge, icon = Icons.Check, ink = c.ink, height = 60.dp) { Hub.endByHand(id) }
-}
-
-// ---- Koniec sesji ----------------------------------------------------------------------------
-
-@Composable
-private fun DoneLid(s: Session) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Label(if (s.exact && s.games.isEmpty()) "Tym razem bez gry" else "Zagrane", Type.body, ShellSoft)
-        BigLine(duration(s.seconds(rememberNow())), Type.huge, Shell)
-        Spacer(Modifier.height(14.dp))
-        for (g in s.games.take(4)) {
-            Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Cover(g, 48.dp)
-                Spacer(Modifier.width(14.dp))
-                Label(g.name, Type.body, Shell, Modifier.weight(1f), lines = 2)
-                Spacer(Modifier.width(10.dp))
-                Label(duration(g.seconds), Type.body, Yellow)
-            }
-        }
-        if (s.games.size > 4) Label("i jeszcze ${s.games.size - 4}", Type.small, ShellSoft)
-        if (s.byHand && s.kind == KIND_3DS) Label("Gry dopiszą się, gdy zakończysz sesję też na konsoli.", Type.small, ShellSoft)
-        Spacer(Modifier.height(12.dp))
-        NoteField(s, dark = true)
-    }
+fun GameLine(g: Game) = Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Cover(g, 40.dp)
+    Spacer(Modifier.width(14.dp))
+    Label(g.name, Type.body, Ink, Modifier.weight(1f), lines = 2)
+    Spacer(Modifier.width(12.dp))
+    Label(duration(g.seconds), Type.body, Soft)
 }
 
 /** Jedno zdanie dla przyszłego siebie. Bramka pokaże je następnym razem. */
 @Composable
-fun NoteField(s: Session, dark: Boolean) {
+fun NoteField(s: Session) {
     var text by remember(s.id) { mutableStateOf(s.note) }
     val focus = LocalFocusManager.current
-    Box {
-        Field(text, "Na czym skończyła się przygoda?", dark = dark, back = if (dark) PlumUp else LocalColors.current.field, single = false,
-            options = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { focus.clearFocus() })) {
-            text = it.take(200)
-            Hub.update { db -> db.edit(s.id) { x -> x.copy(note = text) } }
-        }
+    Field(text, "Na czym skończyła się przygoda?", single = false,
+        options = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { focus.clearFocus() })) {
+        text = it.take(200)
+        Hub.update { db -> db.edit(s.id) { x -> x.copy(note = text) } }
     }
 }

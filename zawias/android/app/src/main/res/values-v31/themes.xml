@@ -3,13 +3,13 @@
         <item name="android:windowBackground">@color/tlo</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowSplashScreenBackground">@color/klapka</item>
+        <item name="android:windowSplashScreenBackground">@color/tlo</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/znak_duzy</item>
     </style>
     <style name="Zawias.Bramka">
-        <item name="android:windowBackground">@color/zaslona</item>
+        <item name="android:windowBackground">@color/tlo</item>
         <item name="android:windowAnimationStyle">@null</item>
-        <item name="android:windowSplashScreenBackground">@color/zaslona</item>
+        <item name="android:windowSplashScreenBackground">@color/tlo</item>
         <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
     </style>
 </resources>

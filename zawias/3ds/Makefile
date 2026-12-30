@@ -9,21 +9,21 @@ CFLAGS  := -g -O2 -Wall -Wextra -std=gnu11 -mword-relocations -ffunction-section
            $(if $(TEST),-DZAWIAS_TEST) -I$(B) -I$(DEVKITPRO)/libctru/include -I$(DEVKITPRO)/portlibs/3ds/include
 LIBS    := -L$(DEVKITPRO)/libctru/lib -L$(DEVKITPRO)/portlibs/3ds/lib -ljansson -lcitro2d -lcitro3d -lctru -lm
 SRC     := $(wildcard source/*.c source/core/*.c)
-OBJ     := $(SRC:source/%.c=$(B)/%.o) $(B)/obrazy.t3x.o $(B)/gabarito.bcfnt.o
+OBJ     := $(SRC:source/%.c=$(B)/%.o) $(B)/obrazy.t3x.o $(B)/onest.bcfnt.o
 MAKEROM ?= makerom
 BANNER  ?= bannertool
 
 .PHONY: all test clean
 all: $(B)/zawias.3dsx $(if $(TEST),,$(B)/zawias.cia)
 
-$(B)/%.o: source/%.c $(B)/obrazy.h $(wildcard source/*.h source/core/*.h) $(B)/obrazy.t3x.o $(B)/gabarito.bcfnt.o
+$(B)/%.o: source/%.c $(B)/obrazy.h $(wildcard source/*.h source/core/*.h) $(B)/obrazy.t3x.o $(B)/onest.bcfnt.o
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(B)/obrazy.t3x $(B)/obrazy.h &: gfx/gen/obrazy.t3s $(wildcard gfx/gen/*.png)
 	@mkdir -p $(B)
 	$(TOOLS)/tex3ds -i $< -H $(B)/obrazy.h -o $(B)/obrazy.t3x
-$(B)/gabarito.bcfnt: gfx/gen/gabarito.ttf
+$(B)/onest.bcfnt: gfx/gen/onest.ttf
 	@mkdir -p $(B)
 	$(TOOLS)/mkbcfnt -s 32 -o $@ $<
 $(B)/%.o: $(B)/%

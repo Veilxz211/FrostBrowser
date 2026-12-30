@@ -15,7 +15,7 @@ Składa się z trzech części, które rozmawiają ze sobą w domowej sieci Wi-F
 ### Telefon
 
 1. Zainstaluj `zawias.apk` i otwórz Zawiasa.
-2. Dotknij **Włącz blokadę** i na liście dostępności włącz Zawiasa. Jeśli przełącznik jest szary, wróć do Zawiasa, dotknij **Informacje o aplikacji**, potem ⋮ w rogu i **Zezwól na ustawienia z ograniczeniami**. Tak Android traktuje aplikacje spoza sklepu.
+2. Przy **Dostępności** dotknij **Włącz** i na liście dostępności włącz Zawiasa. Jeśli przełącznik jest szary, wróć do Zawiasa, dotknij **Informacje o aplikacji**, potem ⋮ w rogu i **Zezwól na ustawienia z ograniczeniami**. Tak Android traktuje aplikacje spoza sklepu.
 3. Zezwól na powiadomienia i pracę w tle. Jeśli telefon ma osobny przełącznik „Autostart” albo „Uruchamianie w tle”, włącz go dla Zawiasa.
 
 ### 3DS
@@ -62,4 +62,4 @@ cd pc && cargo test && cargo build --release --target x86_64-pc-windows-gnu
 
 `android/fakes` to atrapy YouTube’a i TikToka o tych samych nazwach okien, do sprawdzania blokady na emulatorze. Protokół opisuje [PROTOKOL.md](PROTOKOL.md).
 
-Klucz podpisu wpisz w `android/keystore.properties` (nie trafia do repozytorium). Krój pisma: [Gabarito](grafika/Gabarito-OFL.txt), licencja OFL.
+Klucz podpisu wpisz w `android/keystore.properties` (nie trafia do repozytorium). Krój pisma: [Onest](grafika/Onest-OFL.txt), licencja OFL.

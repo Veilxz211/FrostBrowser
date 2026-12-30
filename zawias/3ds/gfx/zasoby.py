@@ -1,16 +1,14 @@
-"""Generuje grafikę aplikacji 3DS: python3 gfx/zasoby.py (wymaga Pillow i fontTools)."""
-import math, os, struct, sys, wave
+"""Generuje grafikę aplikacji 3DS: python3 gfx/zasoby.py (wymaga Pillow)."""
+import math, os, shutil, struct, sys, wave
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../grafika"))
 from PIL import Image, ImageDraw
-from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 import znak
 
 OUT = os.path.join(HERE, "gen"); os.makedirs(OUT, exist_ok=True)
 CIA = os.path.join(HERE, "../cia"); os.makedirs(CIA, exist_ok=True)
 
-# Ćwiartka koła i koło: z nich powstają wszystkie zaokrąglenia (z wygładzonym brzegiem).
+# Ćwiartka koła: z niej powstają wszystkie zaokrąglenia (z wygładzonym brzegiem).
 def disc(px, box):
     k = 8
     im = Image.new("L", (px * k, px * k), 0)
@@ -19,8 +17,7 @@ def disc(px, box):
     w = Image.new("RGBA", (px, px), (255, 255, 255, 0)); w.putalpha(a)
     return w
 disc(32, (0, 0, 64, 64)).save(f"{OUT}/rog.png")
-disc(64, (2, 2, 62, 62)).save(f"{OUT}/kolo.png")
-znak.mark(120).save(f"{OUT}/znak.png")
+znak.mark(96).save(f"{OUT}/znak.png")
 def glyph(name, draw):
     k = 8; im = Image.new("L", (24 * k, 24 * k), 0); draw(ImageDraw.Draw(im), k)
     a = im.resize((24, 24), Image.LANCZOS); w = Image.new("RGBA", (24, 24), (255, 255, 255, 0)); w.putalpha(a); w.save(f"{OUT}/{name}.png")
@@ -33,18 +30,18 @@ def wifi(d, k):
     d.ellipse((9.6 * k, 16.6 * k, 14.4 * k, 21.4 * k), fill=255)
 glyph("wifi", wifi)
 
-with open(f"{OUT}/obrazy.t3s", "w") as t: t.write("--atlas -f rgba8888 -z auto\nrog.png\nkolo.png\nznak.png\nptaszek.png\nwifi.png\n")
+with open(f"{OUT}/obrazy.t3s", "w") as t: t.write("--atlas -f rgba8888 -z auto\nrog.png\nznak.png\nptaszek.png\nwifi.png\n")
 
-# Font z polskimi literami; mkbcfnt potrzebuje zwykłego TTF bez osi.
-f = instantiateVariableFont(TTFont(os.path.join(HERE, "../../grafika/Gabarito.ttf")), {"wght": 600}); f.save(f"{OUT}/gabarito.ttf")
+# Font z polskimi literami.
+shutil.copy(os.path.join(HERE, "../../grafika/Onest-500.ttf"), f"{OUT}/onest.ttf")
 
 znak.tile(48).convert("RGB").save(f"{CIA}/icon.png")
 b = Image.new("RGBA", (256, 128), (0, 0, 0, 0)); d = ImageDraw.Draw(b)
-m = znak.mark(116); b.alpha_composite(m, (6, 6))
-d.text((124, 38), "Zawias", font=znak.font(38), fill=(255, 255, 255, 255), stroke_width=3, stroke_fill=znak.PLUM + (255,))
+d.rounded_rectangle((4, 22, 251, 105), 26, fill=(255, 255, 255, 255))
+b.alpha_composite(znak.mark(72), (16, 28)); d.text((94, 37), "Zawias", font=znak.font(40), fill=znak.INK + (255,))
 b.save(f"{CIA}/banner.png")
 
-# Dźwięk na HOME: krótki „klik” zawiasu i dwie nuty.
+# Dźwięk na HOME: krótki „klik” i dwie nuty.
 R = 32000; n = int(R * 1.6); pcm = bytearray()
 for i in range(n):
     t = i / R; v = 0.0

@@ -4,9 +4,9 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <!-- Bez animacji systemu: bramka ma to samo tło co zasłona, a otwiera się sama jak klapka. -->
+    <!-- Bez animacji systemu: bramka ma to samo tło co zasłona, więc przejście nie miga. -->
     <style name="Zawias.Bramka">
-        <item name="android:windowBackground">@color/zaslona</item>
+        <item name="android:windowBackground">@color/tlo</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowDisablePreview">false</item>
     </style>

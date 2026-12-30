@@ -75,9 +75,9 @@ class ScreensTest {
         }
     }
 
-    private fun shot(name: String, look: Look = Look.LIGHT, ms: Long = 1500, content: @Composable () -> Unit) {
+    private fun shot(name: String, ms: Long = 1500, content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { ZawiasTheme(look) { Box(Modifier.fillMaxSize().background(LocalColors.current.back)) { content() } } }
+        rule.setContent { Box(Modifier.fillMaxSize().background(White)) { content() } }
         repeat(6) { rule.mainClock.advanceTimeBy(ms / 6); Thread.sleep(30) }
         val v = rule.activity.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
@@ -86,23 +86,21 @@ class ScreensTest {
     }
 
     private fun gate(g: Gate, d: Db = db, q: String = "", ms: Long = 1500, name: String = "bramka-${g.name.lowercase()}") =
-        shot(name, Look.DARK, ms) { GateScreen(g, 0, q, d, {}, {}, {}, {}, {}, {}) }
+        shot(name, ms) { GateScreen(g, 0, q, d, {}, {}, {}, {}, {}, {}) }
 
-    private fun home(d: Db, name: String, look: Look = Look.LIGHT, guard: Boolean = true) { Hub.update { d }; shot(name, look) { Pages(d, guard) } }
+    private fun home(d: Db, name: String, guard: Boolean = true) { Hub.update { d }; shot(name) { Pages(d, guard) } }
 
     @Test fun setup() = shot("start") { SetupScreen(Db()) }
     @Test fun homeEmpty() = home(Db(prefs = Prefs(onboarded = true)), "dom-pusty", guard = false)
     @Test fun homeIdle() = home(db, "dom")
-    @Test fun homeDark() = home(db, "dom-ciemny", Look.DARK)
     @Test fun wait3ds() = home(db.copy(waiting = Waiting(KIND_3DS, nowSeconds())), "czeka-3ds")
     @Test fun waitPc() { PcLink.state.value = PcState.Silent; home(db.copy(waiting = Waiting(KIND_PC, nowSeconds())), "czeka-pc") }
     @Test fun playing() = home(db.copy(sessions = db.sessions + Session("x", "d", KIND_3DS, nowSeconds() - 2531)), "gra")
     @Test fun done() { Hub.justEnded.value = "1"; home(db, "koniec"); Hub.justEnded.value = null }
     @Test fun journal() = shot("dziennik") { JournalScreen(db) }
-    @Test fun journalDark() = shot("dziennik-ciemny", Look.DARK) { JournalScreen(db) }
     @Test fun journalEmpty() = shot("dziennik-pusty") { JournalScreen(Db()) }
     @Test @Config(qualifiers = "pl-w360dp-h1500dp-xhdpi") fun settings() = shot("ustawienia") { SettingsScreen(db, Health(guard = true, notify = true, battery = true)) }
-    @Test @Config(qualifiers = "pl-w360dp-h1700dp-xhdpi") fun settingsDark() = shot("ustawienia-ciemne", Look.DARK) { SettingsScreen(db, Health()) }
+    @Test @Config(qualifiers = "pl-w360dp-h1700dp-xhdpi") fun settingsTasks() = shot("ustawienia-zgody") { SettingsScreen(db, Health()) }
     @Test fun gateShorts() = gate(Gate.SHORTS)
     @Test fun gateOpening() = gate(Gate.SHORTS, ms = 200, name = "bramka-otwieranie")
     @Test fun gateTikTok() = gate(Gate.TIKTOK)

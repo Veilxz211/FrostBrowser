@@ -1,9 +1,16 @@
 package app.zawias.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,11 +20,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,9 +34,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,174 +46,162 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.zawias.R
 import app.zawias.core.Game
 import app.zawias.core.Hub
+import app.zawias.core.nowSeconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-fun Label(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Start) =
+fun Label(text: String, style: TextStyle, color: Color = Ink, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Start) =
     BasicText(text, modifier, style.copy(color = color, textAlign = align), maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 /** Jedna duża linia, która zmniejsza się, zamiast łamać słowo. */
 @Composable
-fun BigLine(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) =
+fun BigLine(text: String, style: TextStyle, color: Color = Ink, modifier: Modifier = Modifier) =
     BasicText(text, modifier, style.copy(color = color), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(24.sp, style.fontSize, 1.sp))
 
 @Composable
 fun Glyph(icon: ImageVector, color: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) =
     Image(rememberVectorPainter(icon), null, modifier.size(size), colorFilter = ColorFilter.tint(color))
 
-/**
- * Klawisz jak na konsoli: ma widoczną krawędź i naprawdę się wciska, razem z palcem.
- * [fill] od 0 do 1 pokazuje, ile zostało do odblokowania.
- */
 @Composable
-fun Key(
-    label: String, color: Color, edge: Color, modifier: Modifier = Modifier, icon: ImageVector? = null, ink: Color = Color.White,
-    height: Dp = 68.dp, style: TextStyle = Type.key, enabled: Boolean = true, fill: Float = 1f, center: Boolean = false, onClick: () -> Unit,
-) {
+fun Mark(size: Dp, modifier: Modifier = Modifier) = Image(painterResource(R.drawable.znak_duzy), null, modifier.size(size))
+
+/** Jeden główny na ekranie, reszta spokojniejsza. */
+enum class Weight(val back: Color, val down: Color, val ink: Color) {
+    MAIN(Blue, BlueDown, White), SECOND(Tint, TintDown, Blue), QUIET(White, Tint, Soft)
+}
+
+/** Płaski przycisk. [fill] od 0 do 1 pokazuje, ile zostało do odblokowania. */
+@Composable
+fun Key(label: String, weight: Weight, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, fill: Float = 1f, onClick: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
-    val down by animateFloatAsState(if (pressed) 1f else 0f, spring(stiffness = if (pressed) Spring.StiffnessHigh else Spring.StiffnessMediumLow, dampingRatio = 0.55f), label = "wcisk")
+    val back by animateColorAsState(if (pressed) weight.down else weight.back, tween(if (pressed) 0 else 220), label = "tło")
     val haptic = LocalHapticFeedback.current
-    val depth = 6.dp
-    Box(
-        modifier.fillMaxWidth().heightIn(min = height + depth)
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(back)
+            .drawBehind { if (fill < 1f) drawRect(weight.down, size = Size(size.width * fill, size.height)) }
             .clickable(touch, null, enabled, role = Role.Button) { haptic.performHapticFeedback(HapticFeedbackType.ContextClick); onClick() }
-            .drawBehind {
-                val d = depth.toPx(); val r = CornerRadius(22.dp.toPx())
-                val s = Size(size.width, size.height - d)
-                val soft = lerp(color, edge, 0.35f)
-                drawRoundRect(edge, Offset(0f, d), s, r)
-                drawRoundRect(if (fill < 1f) soft else color, Offset(0f, d * down), s, r)
-                if (fill in 0.001f..0.999f) clipRectTo(size.width * fill) { drawRoundRect(color, Offset(0f, d * down), s, r) }
-            }
-            .padding(bottom = depth)
-            .graphicsLayer { translationY = depth.toPx() * down; alpha = if (enabled) 1f else 0.75f },
-        contentAlignment = Alignment.Center,
+            .heightIn(min = if (weight == Weight.QUIET) 52.dp else 60.dp).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (center) Arrangement.Center else Arrangement.Start) {
-            if (icon != null) { Glyph(icon, ink, 30.dp); Spacer(Modifier.width(14.dp)) }
-            Label(label, style, ink, lines = 2)
-        }
+        if (icon != null) { Glyph(icon, weight.ink, 22.dp); Spacer(Modifier.width(10.dp)) }
+        Label(label, Type.key, weight.ink, lines = 2, align = TextAlign.Center)
     }
 }
 
-private inline fun androidx.compose.ui.graphics.drawscope.DrawScope.clipRectTo(right: Float, block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
-    drawContext.canvas.save()
-    drawContext.canvas.clipRect(0f, 0f, right, size.height)
-    block()
-    drawContext.canvas.restore()
+/** Przewijana treść rozpływa się w bieli, zamiast ucinać się nad przyciskiem. */
+fun Modifier.softEnd() = drawWithContent {
+    drawContent()
+    val h = 24.dp.toPx()
+    drawRect(Brush.verticalGradient(listOf(White.copy(alpha = 0f), White), size.height - h, size.height), Offset(0f, size.height - h), Size(size.width, h))
 }
 
-/** Miękka płyta na grupę treści. */
+/** Cienka linia między wierszami. */
 @Composable
-fun Plate(modifier: Modifier = Modifier, color: Color = LocalColors.current.surface, pad: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(color).padding(pad), content = content)
+fun Rule(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(Hair))
 
 @Composable
 fun Line(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) = Row(
-    modifier.fillMaxWidth().then(if (onClick != null) Modifier.clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick) else Modifier)
-        .heightIn(min = 60.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+    modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        .heightIn(min = 60.dp).padding(vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically, content = content,
 )
 
-/** Przełącznik wygląda jak suwak głośności konsoli. */
 @Composable
 fun SwitchLine(title: String, sub: String?, on: Boolean, change: (Boolean) -> Unit) {
-    val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
-    val x by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "przełącznik")
+    val x by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium), label = "przełącznik")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).toggleable(on, role = Role.Switch) { haptic.performHapticFeedback(HapticFeedbackType.ContextClick); change(it) }
-            .heightIn(min = 60.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { haptic.performHapticFeedback(HapticFeedbackType.ContextClick); change(it) }
+            .heightIn(min = 64.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 14.dp)) {
-            Label(title, Type.body, c.ink)
-            if (sub != null) Label(sub, Type.small, c.soft)
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Label(title, Type.body)
+            if (sub != null) Label(sub, Type.small, Soft)
         }
-        Canvas(Modifier.size(54.dp, 32.dp)) {
-            drawRoundRect(lerp(if (c.dark) Color(0xFF4A4465) else c.edge, Green, x), cornerRadius = CornerRadius(size.height / 2))
-            val r = size.height / 2 - 4.dp.toPx()
-            drawCircle(Color.White, r, Offset(size.height / 2 + x.coerceIn(-0.05f, 1.05f) * (size.width - size.height), size.height / 2))
+        Canvas(Modifier.size(50.dp, 30.dp)) {
+            drawRoundRect(lerp(Color(0xFFC6D1E3), Blue, x), cornerRadius = CornerRadius(size.height / 2))
+            drawCircle(White, size.height / 2 - 3.dp.toPx(), Offset(size.height / 2 + x * (size.width - size.height), size.height / 2))
         }
     }
 }
 
-/** Kilka wartości obok siebie; wybrana jest wciśnięta. */
+/** Kilka wartości obok siebie. */
 @Composable
 fun <T> Choice(options: List<Pair<T, String>>, value: T, modifier: Modifier = Modifier, change: (T) -> Unit) {
-    val c = LocalColors.current
     val haptic = LocalHapticFeedback.current
     val at = options.indexOfFirst { it.first == value }.coerceAtLeast(0)
-    val x by animateFloatAsState(at.toFloat(), spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "wybór")
+    val x by animateFloatAsState(at.toFloat(), spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow), label = "wybór")
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.field).drawBehind {
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tint).drawBehind {
             val w = size.width / options.size; val m = 4.dp.toPx()
-            drawRoundRect(if (c.dark) PlumUp.copy(alpha = 1f) else Color.White, Offset(x * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius(14.dp.toPx()))
+            drawRoundRect(White, Offset(x * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius(10.dp.toPx()))
         },
     ) {
         for ((v, label) in options) Box(
-            Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, null, role = Role.RadioButton) {
+            Modifier.weight(1f).semantics { selected = v == value }.clickable(remember { MutableInteractionSource() }, null, role = Role.RadioButton) {
                 if (v != value) { haptic.performHapticFeedback(HapticFeedbackType.ContextClick); change(v) }
-            }.heightIn(min = 50.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center,
-        ) { Label(label, Type.body, if (v == value) c.ink else c.soft, lines = 1, align = TextAlign.Center) }
+            }.heightIn(min = 48.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center,
+        ) { Label(label, Type.body, if (v == value) Blue else Soft, lines = 1, align = TextAlign.Center) }
     }
 }
 
 @Composable
 fun Field(
-    text: String, hint: String, modifier: Modifier = Modifier, icon: ImageVector? = null, dark: Boolean = LocalColors.current.dark, back: Color = LocalColors.current.field,
-    style: TextStyle = Type.body, options: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default, single: Boolean = true, change: (String) -> Unit,
-) {
-    val ink = if (dark) Shell else Plum
-    val soft = if (dark) ShellSoft else Color(0xFF615D77)
-    BasicTextField(
-        text, change, modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(back), textStyle = style.copy(color = ink), singleLine = single, maxLines = 4,
-        cursorBrush = SolidColor(Red), keyboardOptions = options, keyboardActions = actions,
-        decorationBox = { inner ->
-            Row(Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) { Glyph(icon, soft, 24.dp); Spacer(Modifier.width(12.dp)) }
-                Box(Modifier.weight(1f)) {
-                    if (text.isEmpty()) Label(hint, style, soft, lines = 1)
-                    inner()
-                }
+    text: String, hint: String, modifier: Modifier = Modifier, options: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default,
+    single: Boolean = true, end: @Composable (() -> Unit)? = null, change: (String) -> Unit,
+) = BasicTextField(
+    text, change, modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Tint), textStyle = Type.body.copy(color = Ink), singleLine = single, maxLines = 4,
+    cursorBrush = SolidColor(Blue), keyboardOptions = options, keyboardActions = actions,
+    decorationBox = { inner ->
+        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 14.dp), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) Label(hint, Type.body, Soft, lines = 1)
+                inner()
             }
-        },
-    )
-}
+            end?.invoke()
+        }
+    },
+)
 
 private val covers = android.util.LruCache<String, ImageBitmap>(80)
 
 /** Okładka gry. Ikony z 3DS mają 48 pikseli, więc zostają ostre, jak na konsoli. */
 @Composable
-fun Cover(game: Game?, size: Dp, modifier: Modifier = Modifier, empty: ImageVector = Icons.Console, back: Color = PlumUp) {
+fun Cover(game: Game?, size: Dp, modifier: Modifier = Modifier, empty: ImageVector = Icons.Console) {
     val count by Hub.iconCount.collectAsState()
     val image by produceState(game?.let { covers.get(it.id) }, game, count) {
         value = game?.let { covers.get(it.id) }
@@ -214,11 +210,30 @@ fun Cover(game: Game?, size: Dp, modifier: Modifier = Modifier, empty: ImageVect
             if (f.exists()) BitmapFactory.decodeFile(f.path)?.asImageBitmap()?.also { covers.put(game.id, it) } else null
         }
     }
-    val shape = RoundedCornerShape(size * 0.24f)
-    Box(modifier.size(size).clip(shape).background(back), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).background(Tint), contentAlignment = Alignment.Center) {
         val i = image
         if (i != null) Image(i, null, Modifier.size(size), contentScale = ContentScale.Crop, filterQuality = if (i.width <= 64) FilterQuality.None else FilterQuality.Medium)
-        else if (game != null) Label(game.name.first().uppercase(), Type.head.copy(fontSize = Type.head.fontSize * (size.value / 48f)), ShellSoft)
-        else Glyph(empty, ShellSoft, size * 0.55f)
+        else if (game != null) Label(game.name.first().uppercase(), Type.head.copy(fontSize = Type.head.fontSize * (size.value / 48f)), Blue)
+        else Glyph(empty, Blue, size * 0.5f)
     }
 }
+
+/** Cienki pasek, który jedzie w kółko, dopóki na coś czekamy. */
+@Composable
+fun Progress(modifier: Modifier = Modifier) {
+    val phase by rememberInfiniteTransition(label = "czekanie").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "faza")
+    Canvas(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))) {
+        drawRect(Tint)
+        val w = size.width * 0.32f
+        drawRoundRect(Blue, Offset(-w + phase * (size.width + w), 0f), Size(w, size.height), CornerRadius(size.height / 2))
+    }
+}
+
+/** Zegar odświeżany co sekundę. */
+@Composable
+fun rememberNow(): Long {
+    val now by produceState(nowSeconds()) { while (true) { value = nowSeconds(); delay(1000 - System.currentTimeMillis() % 1000) } }
+    return now
+}
+
+fun clockText(seconds: Long): String = "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)

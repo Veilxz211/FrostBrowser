@@ -15,10 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.zawias.core.Hub
-import app.zawias.core.Look
 import app.zawias.ui.GateScreen
 import app.zawias.ui.MainActivity
-import app.zawias.ui.ZawiasTheme
 
 enum class Gate { SHORTS, TIKTOK, ASK, FAILED }
 
@@ -30,16 +28,14 @@ class GateActivity : ComponentActivity() {
     private var searching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
+        enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         read(intent)
         setContent {
             val db by Hub.db.collectAsStateWithLifecycle()
-            ZawiasTheme(Look.DARK) {
-                BackHandler { if (gate != Gate.ASK) leave() }
-                GateScreen(gate, round, query, db, ::play, ::search, ::browser, ::leave, ::more, ::done)
-            }
+            BackHandler { if (gate != Gate.ASK) leave() }
+            GateScreen(gate, round, query, db, ::play, ::search, ::browser, ::leave, ::more, ::done)
         }
     }
 

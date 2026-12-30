@@ -14,8 +14,8 @@ android {
         applicationId = "app.zawias"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Klucz wydania: keystore.properties obok tego projektu (nigdy w gicie). Bez niego podpis testowy.

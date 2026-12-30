@@ -128,7 +128,7 @@ static void load_covers(void) {
     static u8 icon_data[ICON_BYTES] __attribute__((aligned(4)));
     for (int i = 0; i < 3 && i < shown.count; i++) {
         if (!title_icon(shown.games[i].id, icon_data))
-            for (int p = 0; p < 48 * 48; p++) ((u16 *)icon_data)[p] = 0x528F;  // szarofioletowa płytka
+            for (int p = 0; p < 48 * 48; p++) ((u16 *)icon_data)[p] = 0xEFBF;  // blada niebieska płytka
         cover_load(i, icon_data);
     }
 }
@@ -139,42 +139,37 @@ static void link_chip(float x, float y, bool phone_waiting) {
     switch (link_state) {
     case LINK_OK:
         snprintf(s, sizeof s, phone_waiting ? "%.40s czeka na Ciebie" : "Połączono: %.40s", live.phone_name[0] ? live.phone_name : "telefon");
-        c = GREEN;
+        c = BLUE;
         break;
-    case LINK_NO_WIFI:   snprintf(s, sizeof s, "Brak Wi-Fi"); c = YELLOW; break;
+    case LINK_NO_WIFI:   snprintf(s, sizeof s, "Brak Wi-Fi"); c = INK; break;
     case LINK_SEARCHING: snprintf(s, sizeof s, "Szukam telefonu"); break;
-    case LINK_UNPAIRED:  snprintf(s, sizeof s, "Telefon nie zna tej konsoli"); c = YELLOW; break;
-    default:             snprintf(s, sizeof s, "Nie widzę telefonu"); c = YELLOW; break;
+    case LINK_UNPAIRED:  snprintf(s, sizeof s, "Telefon nie zna tej konsoli"); c = INK; break;
+    default:             snprintf(s, sizeof s, "Nie widzę telefonu"); c = INK; break;
     }
     icon(ICON_WIFI, x, y - 1, 0.8f, c, true);
-    text_fit(s, x + 25, y, 17, 330, c, LEFT);
+    text_fit(s, x + 26, y - 1, 16, 326, c, LEFT);
 }
 
 static void games_list(float y, float d) {
     for (int i = 0; i < shown.count && i < 3; i++) {
-        float in = smooth(entered * 2.2f - 0.25f * (float)i), x = 24 + (1 - in) * 30 + d * 3;
+        float in = smooth(entered * 2.5f - 0.2f * (float)i);
         char t[32];
         duration(shown.games[i].seconds, t, sizeof t);
-        slab(x, y, 352, 34, 11, fade(PLUM_UP, in));
-        if (in > 0.5f) cover(i, x + 4, y + 4, 26);
-        float w = text(t, x + 340, y + 8, 18, fade(YELLOW, in), RIGHT);
-        text_fit(shown.games[i].name, x + 40, y + 8, 18, 290 - w, fade(SHELL, in), LEFT);
-        y += 39;
+        if (i) C2D_DrawRectSolid(66 + d, y - 4, 0.5f, 310, 1, HAIR);
+        if (in > 0.5f) cover(i, 24 + d * 2, y, 32);
+        float w = text(t, 376 + d, y + 6, 17, fade(SOFT, in), RIGHT);
+        text_fit(shown.games[i].name, 66 + d, y + 6, 17, 296 - w, fade(INK, in), LEFT);
+        y += 40;
     }
     if (shown.count > 3) {
         char t[40];
         snprintf(t, sizeof t, "i jeszcze %d", shown.count - 3);
-        text(t, 200, y - 1, 15, SOFT, CENTER);
+        text(t, 66, y - 2, 14, SOFT, LEFT);
     }
 }
 
 static void top(float d) {  // d: przesunięcie 3D dla tego oka
     char s[96], t[32];
-    // Klapka: jaśniejsza płyta i zawias na dole, który łączy się z dolnym ekranem.
-    slab(10 - d, 10, 380, 250, 26, PLUM);
-    slab(120 - d, 232, 160, 20, 8, RED_LOW);
-    slab(165 - d, 232, 70, 20, 8, RED);
-
     LightLock_Lock(&lock);
     bool waiting = strcmp(live.waiting, "3ds") == 0;
     int queued = live.queued;
@@ -182,26 +177,26 @@ static void top(float d) {  // d: przesunięcie 3D dla tego oka
 
     switch (screen) {
     case SCREEN_HOME: {
-        float in = smooth(entered * 1.6f);
-        icon(ICON_MARK, 34 + d * 4, 44 + (1 - in) * 14, 1.0f, 0, false);
-        text("Zawias", 170 + d * 6, 58, 58, fade(SHELL, in), LEFT);
-        text(waiting ? "Dobry wybór." : "Zamiast scrollowania.", 173 + d * 5, 118, 20, fade(SOFT, in), LEFT);
-        link_chip(34 + d * 2, 184, waiting);
+        float in = smooth(entered * 2);
+        icon(ICON_MARK, 10 + d * 3, 24, 1.0f, 0, false);
+        text("Zawias", 24 + d * 4, 120, 44, fade(INK, in), LEFT);
+        text(waiting ? "Dobry wybór." : "Zagraj zamiast scrollować.", 24 + d * 3, 170, 18, fade(SOFT, in), LEFT);
+        link_chip(24 + d * 2, 206, waiting);
         break;
     }
     case SCREEN_STARTED: {
         float in = smooth(entered * 2);
-        text("Miłej gry!", 200 + d * 6, 58 + (1 - in) * 16, 56, fade(SHELL, in), CENTER);
         bool sent = link_state == LINK_OK;
-        text(sent ? "Telefon wie, że grasz." : "Czas już się liczy.", 200 + d * 4, 124, 22, fade(sent ? GREEN : SOFT, in), CENTER);
-        text(sent || entered < 6 ? "Wracam do menu HOME" : "Telefon dowie się później.", 200 + d * 3, 156, 18, fade(SOFT, in), CENTER);
+        text("Miłej gry", 24 + d * 4, 72, 46, fade(INK, in), LEFT);
+        text(sent ? "Telefon wie, że grasz." : "Czas już się liczy.", 24 + d * 3, 130, 20, fade(sent ? BLUE : INK, in), LEFT);
+        text(sent || entered < 6 ? "Wracam do menu HOME" : "Telefon dowie się później.", 24 + d * 2, 158, 18, fade(SOFT, in), LEFT);
         break;
     }
     case SCREEN_PLAYING:
-        text("Trwa sesja", 24 + d * 3, 24, 18, SOFT, LEFT);
+        text("Trwa sesja", 24 + d * 3, 20, 16, SOFT, LEFT);
         duration(shown.exact && shown.count ? played(&shown) : clock_now() - shown.started, t, sizeof t);
-        text(t, 24 + d * 6, 42, 42, SHELL, LEFT);
-        if (shown.count) games_list(100, d);
+        text(t, 24 + d * 4, 38, 40, INK, LEFT);
+        if (shown.count) games_list(94, d);
         else {
             time_t at = (time_t)shown.started;
             struct tm *tm = gmtime(&at);
@@ -211,21 +206,20 @@ static void top(float d) {  // d: przesunięcie 3D dla tego oka
         }
         break;
     case SCREEN_SUMMARY:
-        text(shown.exact && !shown.count ? "Bez gry" : "Zagrane", 24 + d * 3, 24, 18, SOFT, LEFT);
+        text(shown.exact && !shown.count ? "Bez gry" : "Zagrane", 24 + d * 3, 20, 16, SOFT, LEFT);
         if (shown.exact && !shown.count) snprintf(t, sizeof t, "0 min");
         else duration(played(&shown), t, sizeof t);
-        text(t, 24 + d * 6, 42, 42, SHELL, LEFT);
+        text(t, 24 + d * 4, 38, 40, INK, LEFT);
         if (queued == 0 && link_state == LINK_OK) {
-            dot(362 + d * 4, 44, 14, GREEN);
-            icon(ICON_CHECK, 351 + d * 4, 33, 0.9f, SHELL, true);
-            text("zapisane na telefonie", 340 + d * 3, 35, 16, GREEN, RIGHT);
+            icon(ICON_CHECK, 354 + d * 2, 19, 0.9f, BLUE, true);
+            text("na telefonie", 348 + d * 2, 21, 16, BLUE, RIGHT);
         } else {
-            text(link_state == LINK_SEARCHING || link_state == LINK_OK ? "wysyłam" : "wyślę później", 372 + d * 3, 35, 16, YELLOW, RIGHT);
+            text(link_state == LINK_SEARCHING || link_state == LINK_OK ? "wysyłam" : "wyślę później", 376 + d * 2, 21, 16, SOFT, RIGHT);
         }
-        games_list(100, d);
+        games_list(94, d);
         break;
     case SCREEN_PHONE:
-        text("Telefon", 24 + d * 3, 24, 34, SHELL, LEFT);
+        text("Telefon", 24 + d * 4, 20, 34, INK, LEFT);
         link_chip(24 + d * 2, 72, false);
         LightLock_Lock(&lock);
         snprintf(s, sizeof s, "Adres: %s", live.manual_ip[0] ? live.manual_ip : live.phone_ip[0] ? live.phone_ip : "jeszcze nieznany");
@@ -233,13 +227,13 @@ static void top(float d) {  // d: przesunięcie 3D dla tego oka
         text(s, 24, 104, 18, SOFT, LEFT);
         if (queued) {
             snprintf(s, sizeof s, queued == 1 ? "%d sesja czeka na wysłanie" : queued < 5 ? "%d sesje czekają na wysłanie" : "%d sesji czeka na wysłanie", queued);
-            text(s, 24, 130, 18, YELLOW, LEFT);
+            text(s, 24, 130, 18, INK, LEFT);
         }
         text("Oba urządzenia muszą być w tej samej sieci.", 24, 168, 16, SOFT, LEFT);
         text("Adres telefonu pokazuje Zawias w Ustawieniach.", 24, 188, 16, SOFT, LEFT);
         break;
     }
-    if (card_error) text("Nie mogę zapisać na karcie SD!", 200, 212, 16, YELLOW, CENTER);
+    if (card_error) text("Nie mogę zapisać na karcie SD!", 376, 216, 15, INK, RIGHT);
 }
 
 typedef struct { char key; const char *label; float x, y, w, h, px; } Button;
@@ -249,26 +243,26 @@ static int buttons(Button *b) {
 #define ADD(...) b[n++] = (Button){ __VA_ARGS__ }
     switch (screen) {
     case SCREEN_HOME:
-        ADD('A', "Gram", 14, 26, 292, 128, 52);
-        ADD('Y', "Telefon", 14, 166, 142, 52, 21);
-        ADD('B', "Wyjdź", 164, 166, 142, 52, 21);
+        ADD('A', "Gram", 16, 16, 288, 142, 38);
+        ADD('Y', "Telefon", 16, 168, 139, 56, 19);
+        ADD('B', "Wyjdź", 165, 168, 139, 56, 19);
         break;
     case SCREEN_STARTED:
-        ADD('A', "Do menu HOME", 14, 26, 292, 128, 34);
+        ADD('A', "Do menu HOME", 16, 16, 288, 208, 30);
         break;
     case SCREEN_PLAYING:
-        ADD('A', "Skończyłem", 14, 26, 292, 128, 40);
-        ADD('B', "Gram dalej", 14, 166, 142, 52, 21);
-        ADD('Y', "Telefon", 164, 166, 142, 52, 21);
+        ADD('A', "Skończyłem", 16, 16, 288, 142, 34);
+        ADD('B', "Gram dalej", 16, 168, 139, 56, 19);
+        ADD('Y', "Telefon", 165, 168, 139, 56, 19);
         break;
     case SCREEN_SUMMARY:
-        ADD('A', leaving >= 0 ? "Wysyłam" : "Gotowe", 14, 26, 292, 128, 46);
+        ADD('A', leaving >= 0 ? "Wysyłam" : "Gotowe", 16, 16, 288, 208, 36);
         break;
     case SCREEN_PHONE:
-        ADD('A', "Szukaj ponownie", 14, 26, 292, 84, 32);
-        ADD('X', live.manual_ip[0] ? "Zmień adres" : "Wpisz adres", 14, 118, 292, 48, 21);
-        ADD('B', "Wstecz", 14, 172, live.active ? 142 : 292, 48, 21);
-        if (live.active) ADD('Y', "Anuluj sesję", 164, 172, 142, 48, 21);
+        ADD('A', "Szukaj ponownie", 16, 16, 288, 84, 26);
+        ADD('X', live.manual_ip[0] ? "Zmień adres" : "Wpisz adres", 16, 110, 288, 52, 19);
+        ADD('B', "Wstecz", 16, 172, live.active ? 139 : 288, 52, 19);
+        if (live.active) ADD('Y', "Anuluj sesję", 165, 172, 139, 52, 19);
         break;
     }
 #undef ADD
@@ -276,13 +270,11 @@ static int buttons(Button *b) {
 }
 
 static void bottom(void) {
-    slab(120, -12, 80, 20, 8, RED_LOW);
-    slab(143, -12, 34, 20, 8, RED);
     Button b[4];
     int n = buttons(b);
     for (int i = 0; i < n; i++) {
         float in = smooth(entered * 3 - 0.3f * (float)i);
-        key_button(b[i].key, b[i].label, b[i].x, b[i].y + (1 - in) * 24, b[i].w, b[i].h, b[i].px, pressed == b[i].key ? 1 : 0);
+        key_button(b[i].key, b[i].label, b[i].x, b[i].y + (1 - in) * 10, b[i].w, b[i].h, b[i].px, pressed == b[i].key);
     }
 }
 
@@ -444,11 +436,11 @@ int main(void) {
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         for (int i = 0; i < 2; i++) {
             if (i == 1 && slider <= 0) break;
-            C2D_TargetClear(eye[i], PLUM_LOW);
+            C2D_TargetClear(eye[i], WHITE);
             C2D_SceneBegin(eye[i]);
             top((i ? -1 : 1) * slider);
         }
-        C2D_TargetClear(low, PLUM);
+        C2D_TargetClear(low, WHITE);
         C2D_SceneBegin(low);
         bottom();
         C3D_FrameEnd(0);

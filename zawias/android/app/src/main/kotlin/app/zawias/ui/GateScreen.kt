@@ -1,16 +1,17 @@
 package app.zawias.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -44,97 +46,72 @@ import app.zawias.core.KIND_3DS
 import app.zawias.core.KIND_PC
 import app.zawias.guard.Gate
 
+/** Pełnoekranowa bramka: jedno zdanie u góry, wybór na dole. Nie zna usługi, więc da się ją narysować w teście. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GateScreen(
     gate: Gate, round: Int, query: String, db: Db,
     play: (String) -> Unit, search: (String) -> Unit, browser: (String) -> Unit, leave: () -> Unit, more: () -> Unit, done: () -> Unit,
 ) {
-    val opening = rememberOpening(round)
     var text by rememberSaveable(round) { mutableStateOf(if (gate == Gate.FAILED) query else "") }
     val typing = WindowInsets.isImeVisible
-    val c = LocalColors.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // Klawiatura z TikToka nie może zasłonić wyboru.
     LaunchedEffect(round) { withFrameMillis { }; focus.clearFocus(true); keyboard?.hide() }
-    Box(Modifier.fillMaxSize().background(PlumLow), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 560.dp).fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 14.dp)) {
-            Spacer(Modifier.height(8.dp))
-            Lid(Modifier.weight(1f), open = { opening.value }) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
-                    when (gate) {
-                        Gate.SHORTS -> {
-                            Label("Shorts są zamknięte.", Type.huge, Shell)
-                            Spacer(Modifier.height(8.dp))
-                            Label("Zwykłe filmy działają jak zawsze.", Type.body, ShellSoft)
-                            Remember(db)
-                        }
-                        Gate.TIKTOK, Gate.FAILED -> {
-                            Label(if (gate == Gate.FAILED) "TikTok nie otworzył wyszukiwarki." else "Czego szukasz?", if (gate == Gate.FAILED) Type.title else Type.huge, Shell)
-                            Spacer(Modifier.height(16.dp))
-                            Field(text, "Szukaj na TikToku", icon = Icons.Search, dark = false, back = Shell, style = Type.head,
-                                options = KeyboardOptions(KeyboardCapitalization.None, imeAction = ImeAction.Search), actions = KeyboardActions(onSearch = { search(text) })) { text = it.take(120) }
-                            Spacer(Modifier.height(12.dp))
-                            Key("Szukaj", Blue, BlueEdge, icon = Icons.Search, height = 58.dp) { search(text) }
-                            if (!typing && gate != Gate.FAILED) Remember(db)
-                        }
-                        Gate.ASK -> {
-                            Label("${db.prefs.askMinutes} minut na TikToku", Type.body, ShellSoft)
-                            BigLine("Skończyłeś?", Type.huge, Shell)
-                            if (query.isNotBlank()) { Spacer(Modifier.height(8.dp)); Label("Szukane: „$query”", Type.head, Yellow, lines = 3) }
-                            Remember(db)
-                        }
+    val seen = remember(round) { Animatable(0f) }
+    LaunchedEffect(round) { seen.animateTo(1f, tween(320, easing = LinearOutSlowInEasing)) }
+    Box(Modifier.fillMaxSize().background(White), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxSize().systemBarsPadding().imePadding().padding(start = 24.dp, end = 24.dp, bottom = 16.dp)
+                .graphicsLayer { alpha = seen.value; translationY = (1 - seen.value) * 16.dp.toPx() },
+        ) {
+            Column(Modifier.weight(1f).softEnd().verticalScroll(rememberScrollState()).padding(top = 56.dp, bottom = 24.dp)) {
+                when (gate) {
+                    Gate.SHORTS -> {
+                        Label("Shorts są zamknięte.", Type.big)
+                        Spacer(Modifier.height(10.dp))
+                        Label("Zwykłe filmy działają jak zawsze.", Type.body, Soft)
                     }
+                    Gate.TIKTOK, Gate.FAILED -> {
+                        Label(if (gate == Gate.FAILED) "TikTok nie otworzył wyszukiwarki." else "Czego szukasz?", if (gate == Gate.FAILED) Type.title else Type.big)
+                        Spacer(Modifier.height(20.dp))
+                        Field(text, "Szukaj na TikToku", options = KeyboardOptions(KeyboardCapitalization.None, imeAction = ImeAction.Search),
+                            actions = KeyboardActions(onSearch = { search(text) }), end = {
+                                Box(Modifier.fillMaxHeight().clickable(role = Role.Button) { search(text) }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Label("Szukaj", Type.key, Blue) }
+                            }) { text = it.take(120) }
+                    }
+                    Gate.ASK -> {
+                        Label("${db.prefs.askMinutes} minut na TikToku", Type.body, Soft)
+                        Spacer(Modifier.height(4.dp))
+                        BigLine("Skończyłeś?", Type.big)
+                        if (query.isNotBlank()) { Spacer(Modifier.height(10.dp)); Label("Szukane: „$query”", Type.body, Ink, lines = 3) }
+                    }
+                }
+                if (!typing && gate != Gate.FAILED) db.lastGame()?.let { (s, g) ->
+                    Label("Ostatnio", Type.small, Soft, Modifier.padding(top = 40.dp, bottom = 10.dp))
+                    LastGame(s, g)
                 }
             }
-            Hinge()
-            AnimatedVisibility(!typing) {
-                Column(Modifier.padding(top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    var i = 0
-                    val order = { i++ }
-                    if (gate == Gate.ASK) Rise(round, order()) { Key("Tak, kończę", Green, GreenEdge, icon = Icons.Check, height = 78.dp, style = Type.title, onClick = done) }
-                    if (gate == Gate.FAILED) Rise(round, order()) { Key("Szukaj w przeglądarce", c.surface, c.edge, icon = Icons.Browser, height = 60.dp) { browser(text) } }
-                    Rise(round, order()) { Key("Gram na 3DS", Red, RedEdge, icon = Icons.Console, height = if (gate == Gate.ASK) 64.dp else 84.dp, style = if (gate == Gate.ASK) Type.key else Type.title) { play(KIND_3DS) } }
-                    Rise(round, order()) { Key("Gram na komputerze", Blue, BlueEdge, icon = Icons.Pc, height = 64.dp) { play(KIND_PC) } }
-                    Rise(round, order()) {
-                        if (gate == Gate.ASK) MoreTime(round, db.prefs.askMinutes, more)
-                        else Key(if (gate == Gate.SHORTS) "Wróć do YouTube’a" else "Wyjdź z TikToka", c.surface, c.edge, icon = Icons.Back, ink = Shell, height = 56.dp, onClick = leave)
-                    }
-                }
+            if (!typing) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (gate == Gate.ASK) Key("Tak, kończę", Weight.MAIN, onClick = done)
+                if (gate == Gate.FAILED) Key("Szukaj w przeglądarce", Weight.SECOND) { browser(text) }
+                Key("Gram na 3DS", if (gate == Gate.ASK) Weight.SECOND else Weight.MAIN, icon = Icons.Console) { play(KIND_3DS) }
+                Key("Gram na komputerze", Weight.SECOND, icon = Icons.Pc) { play(KIND_PC) }
+                if (gate == Gate.ASK) MoreTime(round, db.prefs.askMinutes, more)
+                else Key(if (gate == Gate.SHORTS) "Wróć do YouTube’a" else "Wyjdź z TikToka", Weight.QUIET, onClick = leave)
             }
         }
     }
 }
 
-val GreenEdge = androidx.compose.ui.graphics.Color(0xFF167A52)
-
-/** Przypomnienie, do czego warto wrócić. */
-@Composable
-private fun Remember(db: Db) {
-    val (s, g) = db.lastGame() ?: return
-    Spacer(Modifier.height(28.dp))
-    Label("Ostatnio", Type.small, ShellSoft)
-    Spacer(Modifier.height(8.dp))
-    LastGame(s, g)
-}
-
-/** Klawisze wsuwają się od dołu jeden po drugim, zaraz za klapką. */
-@Composable
-private fun Rise(key: Any, order: Int, content: @Composable () -> Unit) {
-    val a = remember(key) { Animatable(0f) }
-    LaunchedEffect(key) { kotlinx.coroutines.delay(50L * order); a.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 320f)) }
-    Box(Modifier.graphicsLayer { translationY = (1 - a.value) * 60.dp.toPx(); alpha = a.value.coerceIn(0f, 1f) }) { content() }
-}
-
 /** Kolejne minuty dopiero po trzech sekundach, żeby odpowiedź nie była odruchem. */
 @Composable
 private fun MoreTime(key: Any, minutes: Int, more: () -> Unit) {
-    val c = LocalColors.current
     var fill by remember(key) { mutableFloatStateOf(0f) }
     LaunchedEffect(key) {
         val t0 = withFrameMillis { it }
         while (fill < 1f) withFrameMillis { fill = ((it - t0) / 3000f).coerceAtMost(1f) }
     }
-    Key("Jeszcze $minutes min", c.surface, c.edge, ink = Shell, height = 56.dp, enabled = fill >= 1f, fill = fill, onClick = more)
+    Key("Jeszcze $minutes min", Weight.QUIET, enabled = fill >= 1f, fill = fill, onClick = more)
 }

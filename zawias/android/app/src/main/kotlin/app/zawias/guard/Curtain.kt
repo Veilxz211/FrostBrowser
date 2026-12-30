@@ -28,19 +28,19 @@ class Curtain(private val service: AccessibilityService) {
         }
         val dp = service.resources.displayMetrics.density
         val box = FrameLayout(service).apply {
-            setBackgroundColor(service.getColor(R.color.zaslona))
+            setBackgroundColor(service.getColor(R.color.tlo))
             isClickable = true  // dotyk nie przechodzi do filmu
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         box.addView(ImageView(service).apply { setImageResource(R.drawable.znak_duzy) },
-            FrameLayout.LayoutParams((132 * dp).toInt(), (132 * dp).toInt(), Gravity.CENTER))
+            FrameLayout.LayoutParams((72 * dp).toInt(), (72 * dp).toInt(), Gravity.CENTER))
         label = TextView(service).apply {
             this.text = text
-            textSize = 20f
+            textSize = 18f
             gravity = Gravity.CENTER
-            setTextColor(service.getColor(R.color.na_klapce))
-            typeface = ResourcesCompat.getFont(service, R.font.gabarito)
-            setPadding((32 * dp).toInt(), (200 * dp).toInt(), (32 * dp).toInt(), 0)
+            setTextColor(service.getColor(R.color.tekst))
+            typeface = ResourcesCompat.getFont(service, R.font.onest_500)
+            setPadding((32 * dp).toInt(), (140 * dp).toInt(), (32 * dp).toInt(), 0)
         }
         box.addView(label, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         val p = WindowManager.LayoutParams(

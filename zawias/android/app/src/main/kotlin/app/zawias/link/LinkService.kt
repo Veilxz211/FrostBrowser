@@ -139,7 +139,7 @@ class LinkService : Service() {
         private fun action(c: Context, a: String) = PendingIntent.getService(c, a.hashCode(), Intent(c, LinkService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
 
         private fun base(c: Context, channel: String) = NotificationCompat.Builder(c, channel)
-            .setSmallIcon(R.drawable.ic_znak).setColor(0xFFE5364B.toInt()).setContentIntent(open(c))
+            .setSmallIcon(R.drawable.ic_znak).setColor(0xFF1A66F5.toInt()).setContentIntent(open(c))
 
         private fun idle(c: Context): Notification = base(c, CH_LIVE).setContentTitle("Zawias").build().also { manager(c) }
 

@@ -1,27 +1,27 @@
 #include "draw.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "obrazy_t3x.h"
 #include "obrazy.h"
-#include "gabarito_bcfnt.h"
+#include "onest_bcfnt.h"
 
 #define COVERS 6
 
 static C2D_SpriteSheet sheet;
 static C2D_Font        font;
 static C2D_TextBuf     buf;
-static C2D_Image       corner, disc;
+static C2D_Image       corner;
 static C3D_Tex         cover_tex[COVERS];
 static bool            cover_ok[COVERS];
 static const Tex3DS_SubTexture cover_sub = { 48, 48, 0.0f, 1.0f, 0.75f, 0.25f };
 
 bool draw_init(void) {
     sheet = C2D_SpriteSheetLoadFromMem(obrazy_t3x, obrazy_t3x_size);
-    font = C2D_FontLoadFromMem(gabarito_bcfnt, gabarito_bcfnt_size);
+    font = C2D_FontLoadFromMem(onest_bcfnt, onest_bcfnt_size);
     buf = C2D_TextBufNew(4096);
     if (!sheet || !font || !buf) return false;
     corner = C2D_SpriteSheetGetImage(sheet, obrazy_rog_idx);
-    disc = C2D_SpriteSheetGetImage(sheet, obrazy_kolo_idx);
     C3D_TexSetFilter(corner.tex, GPU_LINEAR, GPU_LINEAR);
     C2D_FontSetFilter(font, GPU_LINEAR, GPU_LINEAR);
     return true;
@@ -61,7 +61,6 @@ void slab(float x, float y, float w, float h, float r, u32 color) {
     C2D_DrawRectSolid(x + w - r, y + r, 0.5f, r, h - 2 * r, color);
 }
 
-void dot(float x, float y, float r, u32 color) { r *= 32.0f / 30.0f; tinted(disc, x - r, y - r, r / 32.0f, r / 32.0f, color); }  // 2 px marginesu w obrazku
 
 // Tytuły bywają po japońsku; czego nie ma w naszym foncie, rysuje font systemowy.
 static C2D_Font font_for(const char *s) {
@@ -119,18 +118,29 @@ void icon(IconId id, float x, float y, float scale, u32 tint, bool with_tint) {
     else C2D_DrawImageAt(im, x, y, 0.5f, NULL, scale, scale);
 }
 
-void key_button(char key, const char *label, float x, float y, float w, float h, float px, float press) {
-    u32 face = key == 'A' ? RED : PLUM_UP, edge = key == 'A' ? RED_LOW : PLUM_LOW;
-    u32 key_face = key == 'A' ? SHELL : key == 'B' ? YELLOW : key == 'X' ? BLUE : GREEN;
-    u32 letter = key == 'A' ? RED : key == 'B' ? PLUM : SHELL;
-    float down = press * 4, r = h > 60 ? 22 : 14, d = h > 60 ? 21 : 12;
-    slab(x, y + 5, w, h - 5, r, edge);
-    slab(x, y + down, w, h - 5, r, face);
+// Litera przycisku stoi przed napisem, spokojniejszym kolorem; całość wyśrodkowana.
+void key_button(char key, const char *label, float x, float y, float w, float h, float px, bool down) {
+    bool main = key == 'A';
+    slab(x, y, w, h, h > 60 ? 18 : 12, main ? (down ? BLUE_DOWN : BLUE) : (down ? TINT_DOWN : TINT));
     char s[2] = { key, 0 };
-    float mid = y + down + (h - 5) / 2, kx = x + (h > 60 ? 38 : 20);
-    dot(kx, mid, d, key_face);
-    text(s, kx, mid - d * 0.82f, d * 1.55f, letter, CENTER);
-    text_fit(label, kx + d + (h > 60 ? 16 : 8), mid - px * 0.52f, px, w - (kx - x) - d - (h > 60 ? 30 : 16), SHELL, LEFT);
+    C2D_Text t;
+    float gap = px * 0.45f, kw = parse(&t, s, px / 30.0f), lw = parse(&t, label, px / 30.0f), max = w - 24 - kw - gap;
+    if (lw > max) lw = max;
+    float at = x + (w - kw - gap - lw) / 2, top = y + h / 2 - px * 0.62f;
+    text(s, at, top, px, main ? C2D_Color32(168, 199, 255, 255) : C2D_Color32(130, 165, 230, 255), LEFT);
+    text_fit(label, at + kw + gap, top, px, max + 1, main ? WHITE : BLUE, LEFT);
+}
+
+// Rogi okładki przechodzą w biel tła.
+static u16 rounded(u16 c, int x, int y) {
+    const float r = 11;
+    float dx = x < 24 ? r - 0.5f - (float)x : (float)x - 47.5f + r, dy = y < 24 ? r - 0.5f - (float)y : (float)y - 47.5f + r;
+    if (dx <= 0 || dy <= 0) return c;
+    float a = sqrtf(dx * dx + dy * dy) - r + 0.5f;
+    if (a <= 0) return c;
+    if (a > 1) a = 1;
+    int R = c >> 11, G = c >> 5 & 63, B = c & 31;
+    return (u16)((R + (int)((float)(31 - R) * a)) << 11 | (G + (int)((float)(63 - G) * a)) << 5 | (B + (int)((float)(31 - B) * a)));
 }
 
 bool cover_load(int slot, const u8 *rgb565) {
@@ -143,7 +153,7 @@ bool cover_load(int slot, const u8 *rgb565) {
         for (int x = 0; x < 48; x++) {
             int m = 0;
             for (int b = 0; b < 3; b++) m |= (x >> b & 1) << (2 * b) | (y >> b & 1) << (2 * b + 1);
-            to[(y / 8 * 8 + x / 8) * 64 + m] = from[y * 48 + x];
+            to[(y / 8 * 8 + x / 8) * 64 + m] = rounded(from[y * 48 + x], x, y);
         }
     C3D_TexSetFilter(&cover_tex[slot], GPU_LINEAR, GPU_LINEAR);
     C3D_TexFlush(&cover_tex[slot]);
