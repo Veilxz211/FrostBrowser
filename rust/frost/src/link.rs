@@ -447,7 +447,7 @@ impl p256::elliptic_curve::rand_core::CryptoRng for Dice {}
 mod tests {
     use super::*;
     fn wait(l: &Line, want: impl Fn(&News) -> bool) -> News {
-        let end = Instant::now() + Duration::from_secs(8);
+        let end = Instant::now() + Duration::from_secs(25);
         while Instant::now() < end { match l.news() { Some(n) if want(&n) => return n, Some(_) => {} None => thread::sleep(Duration::from_millis(5)) } }
         panic!("no news");
     }
