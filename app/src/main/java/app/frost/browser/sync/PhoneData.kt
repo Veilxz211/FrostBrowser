@@ -67,6 +67,8 @@ class PhoneData(private val context: Context) {
         }
     }
 
+    suspend fun deleteVisits(url: String) = withContext(Dispatchers.IO) { runCatching { history.deleteVisitsFor(url) }; Unit }
+
     fun recordTitle(url: String, title: String) {
         if (!url.startsWith("http") || title.isBlank()) return
         scope.launch(Dispatchers.IO) {

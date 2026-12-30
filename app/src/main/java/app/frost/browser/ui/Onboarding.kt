@@ -187,7 +187,7 @@ fun Onboarding(language: Language, onLanguage: (Language) -> Unit, onDone: () ->
                 }
                 Spacer(Modifier.height(28.dp))
                 Text(
-                    page.title, color = p.content, fontSize = 30.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
+                    page.title, color = p.content, fontSize = 28.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                     modifier = Modifier.graphicsLayer { translationX = off * 60.dp.toPx(); alpha = (1f - abs(off) * 1.6f).coerceIn(0f, 1f) },
                 )
                 Spacer(Modifier.height(10.dp))

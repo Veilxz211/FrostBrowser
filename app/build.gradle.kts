@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// -Ppictures=<folder> draws the app's screens without a phone (src/pictures), to look at them
+val pictures = providers.gradleProperty("pictures").orNull
+
 android {
     namespace = "app.frost.browser"
     // GeckoView 161 requires compileSdk 37.2; Compose requires AGP 9.1+.
@@ -61,6 +64,18 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    if (pictures != null) {
+        sourceSets.getByName("test").kotlin.directories.add("src/pictures/java")
+        testOptions.unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("pictures", pictures)
+                it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.maxHeapSize = "3g"
+                it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging {
@@ -126,4 +141,10 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    if (pictures != null) {
+        testImplementation(composeBom)
+        testImplementation("androidx.compose.ui:ui-test-junit4")
+        debugImplementation("androidx.compose.ui:ui-test-manifest")
+        testImplementation("org.robolectric:robolectric:4.18.1")
+    }
 }

@@ -1,34 +1,34 @@
 package app.frost.browser.ui
 
-import app.frost.browser.util.tr
-
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -40,14 +40,15 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,6 +65,7 @@ import app.frost.browser.engine.Downloads
 import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.util.Favorite
 import app.frost.browser.util.Urls
+import app.frost.browser.util.tr
 
 class PlusMenuItem(
     val icon: ImageVector,
@@ -174,115 +176,64 @@ fun plusMenuItems(
 fun DownloadsSheet(downloads: Downloads, onDismiss: () -> Unit) {
     val p = palette()
     val haptics = LocalHaptics.current
-    val context = LocalContext.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(p.base)
-            .combinedClickableNoRipple { },
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(tr("Pobrane"), color = p.content, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                RoundButton(Icons.Rounded.Close, tr("Zamknij")) { haptics.fall(); onDismiss() }
+    Column(Modifier.fillMaxSize().background(p.base).combinedClickableNoRipple { }.statusBarsPadding()) {
+        SheetHead(tr("Pobrane"), modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { haptics.fall(); onDismiss() }
+        if (downloads.items.isEmpty()) Nothing(Icons.Outlined.FileDownload, tr("Nic jeszcze nie pobrano"), tr("Pliki trafiają do folderu Pobrane w telefonie"))
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+            itemsIndexed(downloads.items, key = { _, d -> d.id }) { i, d ->
+                DownloadRow(
+                    d, Modifier.inGroup(i, downloads.items.size),
+                    onOpen = { if (d.state == DownloadState.Done) { haptics.tap(); downloads.open(d) } },
+                    onCancel = { haptics.dismiss(); downloads.cancel(d) },
+                    onRetry = { haptics.confirm(); downloads.retry(d) },
+                ) { haptics.dismiss(); downloads.remove(d) }
             }
-            if (downloads.items.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Download, null, Modifier.size(40.dp), tint = p.secondary)
-                        Spacer(Modifier.height(10.dp))
-                        Text(tr("Nic jeszcze nie pobrano"), color = p.content, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(tr("Pliki trafiają do folderu Pobrane w telefonie"), color = p.secondary, fontSize = 13.sp)
-                    }
-                }
-            } else LazyColumn(
-                contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.navigationBarsPadding(),
-            ) {
-                items(downloads.items, key = { it.id }) { d ->
-                    DownloadRow(
-                        d,
-                        onOpen = { if (d.state == DownloadState.Done) { haptics.tap(); downloads.open(d) } },
-                        onCancel = { haptics.dismiss(); downloads.cancel(d) },
-                        onRetry = { haptics.confirm(); downloads.retry(d) },
-                    ) {
-                        haptics.dismiss(); downloads.remove(d)
-                    }
-                }
-                item(key = "clear") {
-                    Text(
-                        tr("Przytrzymaj, aby usunąć z listy (plik zostaje w telefonie)"),
-                        color = p.secondary, fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 8.dp, top = 6.dp),
-                    )
-                }
-            }
+            item(key = "foot") { GroupNote(tr("Przytrzymaj, aby usunąć z listy (plik zostaje w telefonie)")) }
         }
     }
 }
 
 @Composable
-private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onRemove: () -> Unit) {
+private fun DownloadRow(d: DownloadItem, modifier: Modifier, onOpen: () -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onRemove: () -> Unit) {
     val p = palette()
     val context = LocalContext.current
+    val failed = d.state == DownloadState.Failed
     val icon = when {
-        d.state == DownloadState.Failed -> Icons.Rounded.ErrorOutline
-        d.mime.startsWith("image/") -> Icons.Rounded.Image
-        d.mime.startsWith("video/") -> Icons.Rounded.Movie
-        d.mime.startsWith("audio/") -> Icons.Rounded.MusicNote
-        d.mime == "application/pdf" -> Icons.Rounded.PictureAsPdf
-        else -> Icons.Rounded.Description
+        failed -> Icons.Outlined.ErrorOutline
+        d.mime.startsWith("image/") -> Icons.Outlined.Image
+        d.mime.startsWith("video/") -> Icons.Outlined.Movie
+        d.mime.startsWith("audio/") -> Icons.Outlined.MusicNote
+        d.mime == "application/pdf" -> Icons.Outlined.PictureAsPdf
+        else -> Icons.Outlined.Description
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(p.card)
-            .bouncyClick(0.97f, onLongClick = onRemove, onClick = onOpen)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(
-                    if (d.state == DownloadState.Failed) Brush.linearGradient(listOf(p.danger, p.danger))
-                    else Brush.linearGradient(listOf(p.accent, p.accent2))
-                ),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(22.dp), tint = Color.White) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(d.name, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val size = if (d.total > 0) Formatter.formatShortFileSize(context, d.total) else null
-            val sub = when (d.state) {
-                DownloadState.Running -> (if (size != null) tr("%s z %s", Formatter.formatShortFileSize(context, d.done), size) else tr("Pobieram… %s", Formatter.formatShortFileSize(context, d.done))) + (if (d.speed > 0) " · ${Formatter.formatShortFileSize(context, d.speed)}/s" else "")
-                DownloadState.Failed -> tr("Nie udało się")
-                DownloadState.Done -> listOfNotNull(size, Urls.displayHost(d.url).ifEmpty { null },
-                    DateUtils.getRelativeTimeSpanString(d.startedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()).joinToString(" · ")
+    val size = if (d.total > 0) Formatter.formatShortFileSize(context, d.total) else null
+    val sub = when (d.state) {
+        DownloadState.Running -> (if (size != null) tr("%s z %s", Formatter.formatShortFileSize(context, d.done), size) else tr("Pobieram… %s", Formatter.formatShortFileSize(context, d.done))) + (if (d.speed > 0) " · ${Formatter.formatShortFileSize(context, d.speed)}/s" else "")
+        DownloadState.Failed -> tr("Nie udało się")
+        DownloadState.Done -> listOfNotNull(size, Urls.displayHost(d.url).ifEmpty { null },
+            DateUtils.getRelativeTimeSpanString(d.startedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()).joinToString(" · ")
+    }
+    Entry(
+        d.name, sub, modifier, detailInk = if (failed) p.danger else p.secondary, onLongClick = onRemove, onClick = onOpen,
+        end = {
+            if (d.state != DownloadState.Done) Spacer(Modifier.width(10.dp))
+            when (d.state) {
+                DownloadState.Done -> Unit
+                DownloadState.Running -> RowButton(Icons.Rounded.Close, tr("Anuluj"), onCancel)
+                DownloadState.Failed -> RowButton(Icons.Rounded.Refresh, tr("Spróbuj ponownie"), onRetry)
             }
-            Text(sub, color = if (d.state == DownloadState.Failed) p.danger else p.secondary, fontSize = 12.sp, maxLines = 1)
+        },
+        below = {
             if (d.state == DownloadState.Running) {
-                Spacer(Modifier.height(6.dp))
                 val f = if (d.total > 0) (d.done.toFloat() / d.total).coerceIn(0f, 1f) else 0.3f
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(p.content.copy(alpha = 0.1f))) {
-                    Box(Modifier.fillMaxWidth(f).height(4.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(p.accent, p.accent2))))
+                Box(Modifier.padding(top = 8.dp, bottom = 3.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(p.content.copy(alpha = 0.1f))) {
+                    Box(Modifier.fillMaxWidth(f).height(4.dp).clip(CircleShape).background(p.accent))
                 }
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        when (d.state) {
-            DownloadState.Done -> Icon(Icons.Rounded.CheckCircle, null, Modifier.size(20.dp), tint = p.accent)
-            DownloadState.Running -> RowButton(Icons.Rounded.Close, tr("Anuluj"), onCancel)
-            DownloadState.Failed -> RowButton(Icons.Rounded.Refresh, tr("Spróbuj ponownie"), onRetry)
+        },
+    ) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(if (failed) p.danger.copy(alpha = 0.14f) else p.chip), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = if (failed) p.danger else p.content.copy(alpha = 0.82f))
         }
     }
 }
@@ -290,8 +241,8 @@ private fun DownloadRow(d: DownloadItem, onOpen: () -> Unit, onCancel: () -> Uni
 @Composable
 private fun RowButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val p = palette()
-    Box(Modifier.size(40.dp).clip(CircleShape).background(p.chip).bouncyClick(0.8f, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(20.dp), tint = p.content)
+    Box(Modifier.size(36.dp).clip(CircleShape).background(p.chip).bouncyClick(0.85f, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(18.dp), tint = p.content)
     }
 }
 
@@ -316,15 +267,16 @@ fun FavoritesGrid(items: List<Favorite>, ink: Color, onOpen: (Favorite) -> Unit,
                     ) {
                         Box(
                             Modifier
-                                .size(56.dp)
-                                .floating(RoundedCornerShape(19.dp), p, elevation = 6.dp)
+                                .size(60.dp)
+                                .floating(RoundedCornerShape(19.dp), p, elevation = 5.dp)
                                 .clip(RoundedCornerShape(19.dp))
-                                .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
+                                .background(p.tile)
+                                .border(1.dp, p.outline, RoundedCornerShape(19.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            SiteIcon(f.url, 23f)
+                            SiteIcon(f.url, 23f, 0.54f)
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             f.title.ifBlank { Urls.displayHost(f.url) }, color = ink, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,

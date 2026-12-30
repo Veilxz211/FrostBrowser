@@ -50,9 +50,9 @@ fun BlockedChip(
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(30.dp).background(p.accent.copy(alpha = 0.16f), CircleShape),
+                    Modifier.size(30.dp).background(p.accentInk.copy(alpha = 0.14f), CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.GppGood, null, tint = p.accent, modifier = Modifier.size(18.dp)) }
+                ) { Icon(Icons.Rounded.GppGood, null, tint = p.accentInk, modifier = Modifier.size(18.dp)) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     val title = if (b.redirect) tr("Zablokowano przekierowanie") else tr("Zablokowano wyskakujące okno")

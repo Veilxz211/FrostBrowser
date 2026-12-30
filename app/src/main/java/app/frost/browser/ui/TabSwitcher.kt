@@ -2,6 +2,8 @@ package app.frost.browser.ui
 
 import app.frost.browser.util.tr
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -807,7 +809,7 @@ fun CardFace(
         ) {
             Text(
                 Urls.displayHost(tab.url).take(1).uppercase().ifEmpty { "✦" },
-                color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Black,
+                color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold,
             )
             Box(Modifier.fillMaxSize().drawBehind { drawRect(plain, alpha = asPage().coerceIn(0f, 1f)) })
         }
@@ -827,10 +829,10 @@ fun CornerFavicon(tab: Tab, modifier: Modifier = Modifier) {
             .size(40.dp)
             .shadow(6.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.35f))
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
+            .background(p.tile),
         contentAlignment = Alignment.Center,
     ) {
-        SiteIcon(tab.url, 19f)
+        SiteIcon(tab.url, 18f, 0.6f)
     }
 }
 
@@ -843,15 +845,41 @@ class InsetRound(private val top: Float, private val radius: Float) : androidx.c
 /** Where site icons come from (compose state: null until the icon is known). */
 val LocalSiteIcons = androidx.compose.runtime.staticCompositionLocalOf<(String?) -> androidx.compose.ui.graphics.ImageBitmap?> { { null } }
 
-/** The site's own icon on white, or its initial while there is none. Fills the badge around it. */
+/** How a site's icon wants to be shown. */
+private enum class IconKind { Full, Dark, Loose }
+
+/** [IconKind.Full] covers its whole square; [IconKind.Dark] is dark ink on nothing and would drown on a dark tile. */
+private fun kindOf(icon: androidx.compose.ui.graphics.ImageBitmap): IconKind {
+    val b = icon.asAndroidBitmap().let { if (it.config == android.graphics.Bitmap.Config.HARDWARE) return IconKind.Loose else it }
+    val n = 12
+    var solid = 0; var rim = 0; var light = 0f
+    for (y in 0 until n) for (x in 0 until n) {
+        val c = b.getPixel(((x + 0.5f) * b.width / n).toInt(), ((y + 0.5f) * b.height / n).toInt())
+        if (c ushr 24 < 160) continue
+        solid++
+        if (x == 0 || y == 0 || x == n - 1 || y == n - 1) rim++
+        light += maxOf((c shr 16) and 255, (c shr 8) and 255, c and 255) / 255f
+    }
+    return when {
+        rim >= 4 * (n - 1) - 8 -> IconKind.Full
+        solid > 0 && light / solid < 0.38f -> IconKind.Dark
+        else -> IconKind.Loose
+    }
+}
+
+/** The site's own icon, or its initial while there is none. Fills the tile around it. */
 @Composable
-fun SiteIcon(url: String?, letterSize: Float) {
+fun SiteIcon(url: String?, letterSize: Float, part: Float = 0.7f) {
+    val p = palette()
     val icon = LocalSiteIcons.current(url)
-    if (icon != null) Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
-        Image(icon, null, Modifier.fillMaxSize(0.68f), contentScale = ContentScale.Fit, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+    if (icon != null) {
+        val kind = remember(icon) { kindOf(icon) }
+        Box(Modifier.fillMaxSize().then(if (kind == IconKind.Dark && p.dark) Modifier.background(Color(0xFFF1F1F4)) else Modifier), contentAlignment = Alignment.Center) {
+            Image(icon, null, Modifier.fillMaxSize(if (kind == IconKind.Full) 1f else part), contentScale = ContentScale.Fit, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+        }
     } else Text(
         Urls.displayHost(url).take(1).uppercase().ifEmpty { "✦" },
-        color = Color.White, fontSize = letterSize.sp, fontWeight = FontWeight.Bold,
+        color = p.accentInk, fontSize = letterSize.sp, fontWeight = FontWeight.SemiBold,
     )
 }
 
@@ -865,7 +893,7 @@ fun Favicon(url: String?, size: Dp = 18.dp) {
         Modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.3f))
-            .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
+            .background(p.tile),
         contentAlignment = Alignment.Center,
     ) {
         SiteIcon(url, size.value * 0.55f)
@@ -902,32 +930,18 @@ fun ArchiveSheet(
     val haptics = LocalHaptics.current
     PopCard(Spot.Bar(), 480.dp, onOutside = { haptics.fall(); onDismiss() }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(18.dp)) {
-            Text(tr("Archiwum"), color = p.content, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Archiwum"), color = p.content, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
             Text(
                 tr("Karty nieużywane przez dłuższy czas trafiają tutaj automatycznie."),
-                color = p.secondary, fontSize = 13.sp,
+                color = p.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(start = 4.dp, top = 3.dp, bottom = 12.dp),
             )
-            Spacer(Modifier.height(12.dp))
-            if (items.isEmpty()) {
-                Text(tr("Pusto ✨"), color = p.secondary, fontSize = 15.sp, modifier = Modifier.padding(vertical = 18.dp))
-            }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(items) { item ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .bouncyClick(0.97f) { haptics.confirm(); onOpen(item) }
-                            .padding(vertical = 10.dp, horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Favicon(item.url, 28.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.title.ifBlank { item.url }, color = p.content, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(Urls.displayHost(item.url), color = p.secondary, fontSize = 12.sp, maxLines = 1)
-                        }
-                    }
+            if (items.isEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 26.dp), contentAlignment = Alignment.Center) { Text(tr("Pusto"), color = p.secondary, fontSize = 15.sp) }
+            LazyColumn(Modifier.clip(RoundedCornerShape(20.dp))) {
+                itemsIndexed(items) { i, item ->
+                    Entry(
+                        item.title.ifBlank { item.url }, Urls.displayHost(item.url), Modifier.inGroup(i, items.size),
+                        onClick = { haptics.confirm(); onOpen(item) },
+                    ) { Favicon(item.url, 34.dp) }
                 }
             }
         }

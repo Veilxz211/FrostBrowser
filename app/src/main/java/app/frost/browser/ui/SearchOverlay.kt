@@ -486,18 +486,14 @@ private fun ActionGrid(actions: List<QuickAction>) {
                                 .size(52.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    when {
-                                        a.highlight -> Brush.linearGradient(listOf(p.accent, p.accent2))
-                                        a.active -> SolidColor(p.accent.copy(alpha = 0.3f))
-                                        else -> SolidColor(p.chip)
-                                    }
+                                    if (a.active) p.accentInk.copy(alpha = 0.2f) else p.chip
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(a.icon, null, Modifier.size(22.dp), tint = if (a.highlight) Color.White else if (a.active) p.accent else p.content)
+                            Icon(a.icon, null, Modifier.size(22.dp), tint = if (a.highlight || a.active) p.accentInk else p.content)
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text(a.label, color = p.content, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(a.label, color = p.content, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(5 - chunk.size) { Spacer(Modifier.weight(1f)) }
@@ -529,17 +525,17 @@ private fun SuggestionRow(
             }
             .fillMaxWidth()
             .height(48.dp)
-            .background(if (accent) p.accent.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(18.dp))
+            .background(if (accent) p.accentInk.copy(alpha = if (p.dark) 0.14f else 0.09f) else Color.Transparent, RoundedCornerShape(18.dp))
             .bouncyClick(0.96f, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = if (accent) p.accent else p.secondary)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (accent) p.accentInk else p.secondary)
         Spacer(Modifier.width(12.dp))
         Text(
             text, color = p.content, fontSize = 16.sp, fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
-        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = p.secondary)
+        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(16.dp), tint = p.secondary.copy(alpha = 0.6f))
     }
 }

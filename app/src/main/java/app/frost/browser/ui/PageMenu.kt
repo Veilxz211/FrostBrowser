@@ -68,7 +68,7 @@ fun FloatingCard(onDismiss: () -> Unit, spot: Spot = Spot.Bar(), width: Dp = 480
 fun SiteHeader(url: String?, title: String, subtitle: String, trailing: @Composable () -> Unit = {}) {
     val p = palette()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Favicon(url, 40.dp)
+        Favicon(url, 42.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = p.content, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -92,23 +92,17 @@ fun ActionTiles(actions: List<QuickAction>) {
                             .weight(1f)
                             .graphicsLayer { alpha = if (a.enabled) 1f else 0.35f }
                             .height(76.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(
-                                when {
-                                    a.highlight -> Brush.linearGradient(listOf(p.accent, p.accent2))
-                                    a.active -> SolidColor(p.accentInk.copy(alpha = if (p.dark) 0.20f else 0.12f))
-                                    else -> SolidColor(p.chip)
-                                }
-                            )
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (a.active) p.accentInk.copy(alpha = if (p.dark) 0.20f else 0.12f) else p.chip)
                             .bouncyClick(0.88f) { if (a.enabled) { haptics.tap(); a.onClick() } else haptics.error() }
                             .padding(horizontal = 4.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Icon(a.icon, null, Modifier.size(21.dp), tint = if (a.highlight) Color.White else if (a.active) p.accentInk else p.content)
-                        Spacer(Modifier.height(5.dp))
+                        Icon(a.icon, null, Modifier.size(21.dp), tint = if (a.highlight || a.active) p.accentInk else p.content)
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            a.label, color = if (a.highlight) Color.White else p.content, fontSize = 11.sp, lineHeight = 12.sp,
+                            a.label, color = if (a.active) p.accentInk else p.content, fontSize = 11.sp, lineHeight = 12.sp,
                             fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -237,14 +231,14 @@ fun ActionChip(text: String, action: String, icon: ImageVector = Icons.AutoMirro
         Row(
             Modifier
                 .clip(CircleShape)
-                .background(p.accent)
+                .background(p.chip)
                 .bouncyClick(0.9f) { haptics.confirm(); onAction() }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, Modifier.size(16.dp), tint = Color.White)
+            Icon(icon, null, Modifier.size(16.dp), tint = p.accentInk)
             Spacer(Modifier.width(6.dp))
-            Text(action, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(action, color = p.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

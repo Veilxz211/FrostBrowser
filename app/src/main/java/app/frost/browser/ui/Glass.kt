@@ -52,25 +52,32 @@ class FrostPalette(
     /** How much of what is under the bar its colour hides, 0..1. */
     val barFill: Float = 0.7f,
 ) {
-    val content = if (dark) Color(0xFFF2F4F8) else Color(0xFF12151C)
-    val secondary = if (dark) Color(0xFFA3ABBA) else Color(0xFF5D6575)
+    val accent = Color(accentSet.a)
+    val accent2 = Color(accentSet.b)
+
+    // greys with a breath of the chosen colour, so that everything belongs together (the same as on the computer)
+    private fun grey(hex: Long, k: Float) = androidx.compose.ui.graphics.lerp(Color(hex), accent, k).let { Color(it.red, it.green, it.blue) }
+    val content = if (dark) grey(0xFFEEEFF2, 0.02f) else grey(0xFF18191D, 0.03f)
+    val secondary = if (dark) grey(0xFFA0A2AA, 0.05f) else grey(0xFF656871, 0.05f)
     /** Behind everything: the start screen and whole-screen sheets. */
-    val base = if (dark) Color(0xFF0C0E13) else Color(0xFFF1F3F8)
+    val base = if (dark) grey(0xFF0E0F12, 0.03f) else grey(0xFFF4F4F6, 0.025f)
     /** Things lying on the base: bars, cards. */
     val surface = if (dark) Color(0xFF1B1E26) else Color.White
     /** Menus, questions and chips: solid, and a step lighter than the rest in the dark so they stand out. */
-    val pop = if (dark) Color(0xFF232731) else Color.White
+    val pop = if (dark) grey(0xFF222328, 0.035f) else Color.White
+    /** What is chosen lies a little higher than the rest. */
+    val raised = if (dark) grey(0xFF3F4047, 0.05f) else Color.White
     val fallback = surface.copy(alpha = 0.96f)
     /** Fill of buttons and fields that lie on a surface. */
     val chip = if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF10204A).copy(alpha = 0.055f)
     /** Groups of rows on a sheet (settings, library). */
-    val card = if (dark) Color.White.copy(alpha = 0.065f) else Color.White.copy(alpha = 0.86f)
+    /** Behind a site's icon: solid, it also lies on pictures. */
+    val tile = if (dark) grey(0xFF2C2D32, 0.04f) else grey(0xFFF0F1F4, 0.02f)
+    val card = if (dark) Color.White.copy(alpha = 0.055f) else Color.White
     /** Thin line between rows. */
     val divider = content.copy(alpha = if (dark) 0.08f else 0.07f)
     /** Edge of blurred surfaces and tiles: even all the way round, never a highlight. */
     val outline = if (dark) Color.White.copy(alpha = 0.09f) else Color(0xFF10204A).copy(alpha = 0.08f)
-    val accent = Color(accentSet.a)
-    val accent2 = Color(accentSet.b)
     /** The accent for icons and words: lighter on dark, so it can be read. */
     val accentInk = if (dark) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.42f) else accent
     val danger = Color(0xFFFF5A5F)

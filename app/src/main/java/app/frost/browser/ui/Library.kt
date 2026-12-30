@@ -1,41 +1,27 @@
 package app.frost.browser.ui
 
-import app.frost.browser.util.tr
-
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,19 +30,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.frost.browser.haptics.LocalHaptics
 import app.frost.browser.sync.PhoneData
+import app.frost.browser.util.I18n
 import app.frost.browser.util.Urls
-import kotlinx.coroutines.delay
+import app.frost.browser.util.tr
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.launch
 import mozilla.components.concept.storage.BookmarkNode
 import mozilla.components.concept.storage.VisitInfo
@@ -88,78 +73,66 @@ fun LibrarySheet(
         }
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(p.base)
-            .combinedClickableNoRipple { },
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(tr("Biblioteka"), color = p.content, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                RoundButton(Icons.Rounded.Close, tr("Zamknij")) { haptics.fall(); onDismiss() }
+    LibraryView(
+        ids, section, onSection = { section = it; haptics.tick() }, computer.peer?.name.orEmpty(), computer.tabs.map { Found(it.url, it.title, it.lastUsed) },
+        bookmarks?.mapNotNull { b -> b.url?.let { Found(it, b.title.orEmpty(), 0L, b.guid) } },
+        history?.map { Found(it.url, it.title.orEmpty(), it.visitTime) },
+        onRemove = { f ->
+            haptics.dismiss()
+            scope.launch {
+                if (section == 1) { data.deleteBookmark(f.id); bookmarks = data.allBookmarks() } else { data.deleteVisits(f.url); history = data.recentHistory() }
             }
-            Box(Modifier.padding(horizontal = 16.dp)) {
-                SegmentTabs(ids.map { tr(sections[it]) }, ids.indexOf(section)) { section = ids[it]; haptics.tick() }
+        },
+        onOpen = { haptics.confirm(); onOpen(it) },
+    ) { haptics.fall(); onDismiss() }
+}
+
+/** A page in the library. */
+class Found(val url: String, val title: String, val time: Long, val id: String = "")
+
+/** What the library shows; it knows nothing of where that comes from. */
+@Composable
+fun LibraryView(
+    ids: List<Int>, section: Int, onSection: (Int) -> Unit, computer: String, tabs: List<Found>, bookmarks: List<Found>?, history: List<Found>?,
+    onRemove: (Found) -> Unit, onOpen: (String) -> Unit, onDismiss: () -> Unit,
+) {
+    val p = palette()
+    var query by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(p.base).combinedClickableNoRipple { }.statusBarsPadding()) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SheetHead(tr("Biblioteka"), onClose = onDismiss)
+            Segments(ids, section, { tr(sections[it]) }) { onSection(it) }
+            Finder(query, tr("Szukaj w bibliotece")) { query = it }
+        }
+        AnimatedContent(section, transitionSpec = { fadeIn(Motion.snappy(p)) togetherWith fadeOut(Motion.snappy(p)) }, label = "library", modifier = Modifier.weight(1f)) { s ->
+            val all = when (s) { 0 -> tabs; 1 -> bookmarks; else -> history }
+            val q = query.trim()
+            val shown = remember(all, q) { all?.filter { q.isEmpty() || it.title.contains(q, true) || it.url.contains(q, true) } }
+            // the same page once a day is enough
+            val groups = remember(shown, s) {
+                if (s == 2) shown.orEmpty().groupBy { dayOf(it.time) }.map { (d, l) -> dayName(d) to l.distinctBy { it.url } }
+                else listOf((if (s == 0) computer else "") to shown.orEmpty())
             }
-            Spacer(Modifier.height(8.dp))
-
-            AnimatedContent(
-                section,
-                transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(Motion.bouncy(p)) { it / 4 * dir } + fadeIn(Motion.snappy(p))) togetherWith
-                        (slideOutHorizontally(Motion.bouncy(p)) { -it / 4 * dir } + fadeOut(Motion.snappy(p)))
-                },
-                label = "library",
-                modifier = Modifier.weight(1f),
-            ) { s ->
-                when (s) {
-                    0 -> if (computer.tabs.isEmpty()) Empty(tr("Brak kart z komputera. Pojawią się, gdy otworzysz na nim Frosta."))
-                    else LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp)) {
-                        item(key = "head") {
-                            Row(Modifier.padding(top = 8.dp, bottom = 6.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Computer, null, Modifier.size(16.dp), tint = p.secondary)
-                                Spacer(Modifier.width(8.dp))
-                                Text(computer.peer?.name.orEmpty(), color = p.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        itemsIndexed(computer.tabs, key = { i, _ -> "t$i" }) { i, t -> Entry(i, t.url, t.title, ago(t.lastUsed)) { onOpen(t.url) } }
-                    }
-
-                    1 -> when {
-                        bookmarks == null -> Empty(tr("Wczytuję…"))
-                        bookmarks!!.isEmpty() -> Empty(tr("Brak zakładek. Dodasz je w narzędziach strony."))
-                        else -> LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp)) {
-                            itemsIndexed(bookmarks!!, key = { _, b -> b.guid }) { i, b ->
-                                Entry(
-                                    i, b.url ?: "", b.title?.ifBlank { null } ?: b.url ?: "", Urls.displayHost(b.url),
-                                    onLongClick = {
-                                        haptics.dismiss()
-                                        scope.launch { data.deleteBookmark(b.guid); bookmarks = data.allBookmarks() }
-                                    },
-                                ) { onOpen(b.url ?: return@Entry) }
-                            }
+            when {
+                shown == null -> Box(Modifier.fillMaxSize())
+                shown.isEmpty() -> when {
+                    q.isNotEmpty() -> Nothing(Icons.Outlined.SearchOff, tr("Nic nie pasuje"))
+                    s == 0 -> Nothing(Icons.Outlined.Computer, tr("Brak kart z komputera"), tr("Pojawią się, gdy otworzysz na nim Frosta."))
+                    s == 1 -> Nothing(Icons.Outlined.BookmarkBorder, tr("Brak zakładek"), tr("Dodasz je w narzędziach strony."))
+                    else -> Nothing(Icons.Outlined.History, tr("Historia jest pusta."))
+                }
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+                    groups.forEachIndexed { g, (name, list) ->
+                        if (name.isNotEmpty()) item(key = "g$g") { GroupTitle(name) }
+                        itemsIndexed(list, key = { i, _ -> "$g/$i" }) { i, f ->
+                            val site = Urls.displayHost(f.url)
+                            Entry(
+                                f.title.ifBlank { site }, listOf(site, if (s == 0) ago(f.time) else if (s == 2) clock(f.time) else "").filter { it.isNotBlank() }.joinToString(" · "),
+                                Modifier.inGroup(i, list.size), onLongClick = if (s == 0) null else ({ onRemove(f) }), onClick = { onOpen(f.url) },
+                            ) { Favicon(f.url, 34.dp) }
                         }
                     }
-
-                    else -> when {
-                        history == null -> Empty(tr("Wczytuję…"))
-                        history!!.isEmpty() -> Empty(tr("Historia jest pusta."))
-                        else -> LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp)) {
-                            itemsIndexed(history!!, key = { _, v -> v.url + v.visitTime }) { i, v ->
-                                Entry(i, v.url, v.title?.ifBlank { null } ?: v.url, ago(v.visitTime) + if (v.isRemote) tr(" · z innego urządzenia") else "") {
-                                    onOpen(v.url)
-                                }
-                            }
-                        }
-                    }
+                    if (s != 0) item(key = "foot") { GroupNote(tr("Przytrzymaj, aby usunąć")) }
                 }
             }
         }
@@ -169,81 +142,12 @@ fun LibrarySheet(
 private fun ago(t: Long): String =
     if (t <= 0) "" else DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
-@Composable
-private fun Entry(index: Int, url: String, title: String, subtitle: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    val p = palette()
-    val haptics = LocalHaptics.current
-    // rows cascade in
-    val t = remember { Animatable(if (p.reduceMotion) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        delay((index.coerceAtMost(12)) * 18L)
-        t.animateTo(1f, Motion.bouncy(p))
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                alpha = t.value.coerceIn(0f, 1f)
-                translationY = (1f - t.value) * 24.dp.toPx()
-            }
-            .clip(RoundedCornerShape(18.dp))
-            .bouncyClick(0.97f, onLongClick = onLongClick) { haptics.confirm(); onClick() }
-            .padding(vertical = 10.dp, horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Favicon(url, 32.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOf(Urls.displayHost(url), subtitle).filter { it.isNotBlank() }.distinct().joinToString(" · "),
-                color = p.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun Empty(text: String, action: String? = null, onAction: () -> Unit = {}) {
-    val p = palette()
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text, color = p.secondary, fontSize = 15.sp, textAlign = TextAlign.Center)
-        if (action != null) {
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.width(240.dp)) { PrimaryButton(action, onAction) }
-        }
-    }
-}
-
-@Composable
-private fun SegmentTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val p = palette()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(p.chip)
-            .padding(4.dp),
-    ) {
-        labels.forEachIndexed { i, l ->
-            val on = i == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .background(if (on) p.accent else p.chip.copy(alpha = 0f))
-                    .bouncyClick(0.92f) { if (!on) onSelect(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(l, color = if (on) androidx.compose.ui.graphics.Color.White else p.content, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
-        }
-    }
+private fun at(t: Long) = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault())
+private fun dayOf(t: Long): LocalDate = at(t).toLocalDate()
+private fun clock(t: Long): String = if (t <= 0) "" else at(t).format(DateTimeFormatter.ofPattern("H:mm", Locale.ROOT))
+private fun dayName(d: LocalDate): String = when (d) {
+    LocalDate.now() -> tr("Dzisiaj")
+    LocalDate.now().minusDays(1) -> tr("Wczoraj")
+    else -> d.format(DateTimeFormatter.ofPattern(if (d.year == LocalDate.now().year) "EEEE, d MMMM" else "d MMMM yyyy", Locale.forLanguageTag(I18n.language.tags.first())))
+        .replaceFirstChar { it.uppercase() }
 }

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,8 +51,6 @@ import androidx.compose.material.icons.rounded.VideoCall
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -282,14 +282,15 @@ private fun SwitchLine(title: String, detail: String?, checked: Boolean, onChang
     val p = palette()
     var on by remember(checked) { mutableStateOf(checked) }
     Row(
-        Modifier.fillMaxWidth().combinedClickableNoRipple { on = !on; onChange(on) }.padding(horizontal = 6.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().combinedClickableNoRipple { on = !on; onChange(on) }.heightIn(min = 54.dp).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = p.content, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (detail != null) Text(detail, color = p.secondary, fontSize = 12.sp)
         }
-        Switch(on, { on = it; onChange(it) }, colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = Color.White, uncheckedTrackColor = p.chip, uncheckedThumbColor = p.secondary, uncheckedBorderColor = Color.Transparent))
+        Spacer(Modifier.width(14.dp))
+        Knob(on)
     }
 }
 

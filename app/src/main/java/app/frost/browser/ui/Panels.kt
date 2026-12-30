@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -78,12 +79,12 @@ fun SummarySheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(p.accent, p.accent2))),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(p.accentInk.copy(alpha = if (p.dark) 0.18f else 0.10f)),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp), tint = Color.White) }
-                Spacer(Modifier.width(10.dp))
+                ) { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(19.dp), tint = p.accentInk) }
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(tr("Streszczenie"), color = p.content, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     if (title.isNotBlank()) Text(title, color = p.secondary, fontSize = 12.sp, maxLines = 1)
@@ -299,7 +300,7 @@ fun StartScreen(
                     tint = content,
                 )
                 Spacer(Modifier.height(8.dp))
-                Text(tr("Prywatnie"), color = content, fontSize = 36.sp, fontWeight = FontWeight.Black)
+                Text(tr("Prywatnie"), color = content, fontSize = 30.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.Bold)
                 Text(tr("Bez historii i ciasteczek"), color = content.copy(alpha = 0.65f), fontSize = 16.sp)
             } else {
                 if (showGreeting) Welcome(content, onPhoto, settled)
@@ -380,7 +381,7 @@ private fun Welcome(textInk: Color, onPhoto: Boolean, settled: Boolean) {
         Spacer(Modifier.height(22.dp))
         Text(
             text,
-            color = textInk, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+            color = textInk, fontSize = 28.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.graphicsLayer {
                 val w = words.value
                 alpha = w.coerceIn(0f, 1f)
