@@ -136,6 +136,10 @@ def tabs():
     p.hotkey("ctrl", "shift", "w"); time.sleep(3)
     print("ctrl+shift+w:", f.proc.poll(), flush=True); assert f.proc.poll() == 0
 
+def google():
+    "Google as it is today; its side strip should be gone."
+    f = Frost("google", "https://www.google.com/search?q=exploration+indie+game&hl=pl").size(1280, 820); time.sleep(9); f.shot("google"); f.close()
+
 def clear():
     "Pages without a ground of their own. There is no graphics chip here, so what is behind the window stays black."
     f = Frost("clear", HOME, clear="1").size(1280, 820); time.sleep(7); f.shot("clear-page")
@@ -192,7 +196,7 @@ def rest():
     assert spent < .5 and any(t > 8 for _, t in told)
 
 failed = 0
-for s in [start, page, rest, more, tabs, clear, big, web, ads, install, dark]:
+for s in [start, page, rest, more, tabs, clear, big, web, google, ads, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:

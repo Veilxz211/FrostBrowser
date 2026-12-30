@@ -163,6 +163,51 @@
     return false;
   };
 
+  // ---- the narrow strip Google puts along the left of its results: it only repeats what Frost has ----
+  let rail = FROST_RAIL && /^www\.google\.[a-z.]+$/.test(location.hostname) && location.pathname === "/search", railing = 0;
+  const put = (el, k, v) => el.style.setProperty(k, v, "important");
+  const unrail = () => {
+    railing = 0;
+    if (!rail || !document.body) return;
+    const H = innerHeight;
+    let found = null, wide = 0;
+    for (const y of [0.35, 0.6, 0.8]) {
+      for (let el = document.elementFromPoint(6, H * y); el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 100) break;
+        if (r.left <= 12 && r.width >= 40 && r.height >= H * 0.7 && el.querySelector("svg,img") && el.querySelector("a,button,[role=button]")) { found = el; wide = r.right; }
+      }
+      if (found) break;
+    }
+    if (!found) return;
+    const home = found.parentElement;
+    put(found, "display", "none");
+    // the rest moves over to where the strip was
+    if (home && /grid/.test(getComputedStyle(home).display)) for (const k of home.children) if (k !== found && getComputedStyle(k).position !== "fixed") put(k, "grid-column", "1 / -1");
+    const near = (v) => Math.abs(parseFloat(v) - wide) <= 10;
+    let queue = [document.documentElement], left = 600;
+    while (queue.length && left > 0) {
+      const next = [];
+      for (const el of queue) {
+        if (left-- <= 0) break;
+        const r = el.getBoundingClientRect();
+        if (r.left > wide + 10 || r.width < innerWidth * 0.5) continue;
+        const s = getComputedStyle(el);
+        for (const k of ["margin-left", "padding-left"]) if (near(s.getPropertyValue(k))) put(el, k, "0");
+        if (/fixed|absolute|sticky/.test(s.position) && near(s.left)) put(el, "left", "0");
+        if (near(s.borderLeftWidth)) put(el, "border-left-width", "0");
+        next.push(...el.children);
+      }
+      queue = next;
+    }
+  };
+  if (rail) {
+    const look = () => { if (!railing) railing = requestAnimationFrame(unrail); };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+    addEventListener("load", () => { for (const t of [0, 300, 1200]) setTimeout(unrail, t); });
+    addEventListener("resize", look);
+  }
+
   // ---- class names and ids, for the rules that hide by them ----
   const known = new Set();
   let names = 0;

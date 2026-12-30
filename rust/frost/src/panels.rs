@@ -334,6 +334,7 @@ impl Frost {
             Page::Web => {
                 if phone { self.flip(&mut l, tr("Otwieraj karty z ostatniego razu", "Open the tabs from last time"), "", &mut pr.restore); }
                 self.flip(&mut l, tr("Ciemne strony", "Dark pages"), tr("Przy ciemnym motywie przyciemnia strony, które same tego nie potrafią", "With the dark theme, darkens pages that can't do it themselves"), &mut pr.dark_pages);
+                if !phone { self.flip(&mut l, tr("Ukryj boczny pasek Google", "Hide Google's side strip"), tr("Wąski pasek z „G” po lewej stronie wyników wyszukiwania", "The narrow strip with the “G” along the left of the results"), &mut pr.hide_rail); }
                 self.flip(&mut l, tr("Pytaj, gdzie zapisać pliki", "Ask where to save files"), "", &mut pr.ask_where);
                 if self.form == Form::Desktop && self.button_row(&mut l, tr("Domyślna przeglądarka", "Default browser"), tr("Linki z innych programów otworzą się w Froście", "Links from other programs open in Frost"), tr("Ustaw", "Set")) { self.cmds.push(Cmd::MakeDefault); }
             }

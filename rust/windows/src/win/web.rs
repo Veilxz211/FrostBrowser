@@ -373,8 +373,8 @@ impl Web {
         let Some(p) = self.pages.get(&id) else { return };
         unsafe {
             for s in p.scripts.borrow_mut().drain(..) { let _ = p.view.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(s)); }
-            let (refuse, block) = self.sh.prefs(|p| (p.refuse_cookies, p.block_ads));
-            let mut all = vec![include_str!("../page.js").replace("FROST_REFUSE", if refuse { "true" } else { "false" }).replace("FROST_CLEAR", if self.clear { "true" } else { "false" })];
+            let (refuse, block, rail) = self.sh.prefs(|p| (p.refuse_cookies, p.block_ads, p.hide_rail));
+            let mut all = vec![include_str!("../page.js").replace("FROST_REFUSE", if refuse { "true" } else { "false" }).replace("FROST_RAIL", if rail { "true" } else { "false" }).replace("FROST_CLEAR", if self.clear { "true" } else { "false" })];
             if block {
                 let y = self.sh.guard.borrow().look("https://www.youtube.com/watch?v=x").script;
                 if !y.is_empty() { all.push(format!("if(/(^|\\.)youtube\\.com$/.test(location.hostname)){{{y}}}")); }

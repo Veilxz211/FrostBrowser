@@ -42,6 +42,8 @@ pub struct Prefs {
     pub clean_links: bool,
     pub save_passwords: bool,
     pub dark_pages: bool,
+    /// Without the narrow strip Google has along the left of its results.
+    pub hide_rail: bool,
     pub restore: bool,
     pub ask_where: bool,
     pub greeting: bool,
@@ -110,7 +112,7 @@ impl Prefs {
         let d = Prefs::default();
         Prefs {
             language: self.language, engine: self.engine, suggestions: self.suggestions, keep_history: self.keep_history, block_ads: self.block_ads, block_popups: self.block_popups,
-            refuse_cookies: self.refuse_cookies, clean_links: self.clean_links, save_passwords: self.save_passwords, dark_pages: self.dark_pages, restore: self.restore, ask_where: self.ask_where, tour: self.tour, ..d
+            refuse_cookies: self.refuse_cookies, clean_links: self.clean_links, save_passwords: self.save_passwords, dark_pages: self.dark_pages, hide_rail: self.hide_rail, restore: self.restore, ask_where: self.ask_where, tour: self.tour, ..d
         }
     }
     /// A file changed by hand can't bring the window out of shape.
@@ -128,7 +130,7 @@ impl Default for Prefs {
         Prefs {
             theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, reduce_motion: false, hide_on_scroll: true,
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
-            refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, restore: true, ask_where: false, greeting: true, tour: 0,
+            refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, hide_rail: true, restore: true, ask_where: false, greeting: true, tour: 0,
             glass: 40.0, page_glass: 30.0, blur: 24.0,
             side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, top_bar: true, address: 680.0, corner: false, brand: true, tiles: 8,
             whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_cards: true,
