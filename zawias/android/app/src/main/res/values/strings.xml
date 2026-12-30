@@ -1,4 +1,4 @@
 <resources>
-    <string name="straz_opis">Zawias sprawdza, czy na ekranie są Shorts w YouTubie albo główna karta TikToka, i wtedy je zasłania. Nie dostaje niczego z innych aplikacji i niczego nie wysyła do internetu.</string>
-    <string name="straz_krotko">Zasłania Shorts i główną kartę TikToka</string>
+    <string name="straz_opis">Zawias sprawdza, czy na ekranie są Shorts w YouTubie albo karta „Dla Ciebie” w TikToku, i wtedy je zasłania. Nie dostaje niczego z innych aplikacji i niczego nie wysyła do internetu.</string>
+    <string name="straz_krotko">Zasłania Shorts i „Dla Ciebie” na TikToku</string>
 </resources>

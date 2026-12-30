@@ -8,6 +8,9 @@ android {
     productFlavors {
         create("youtube") { dimension = "co"; applicationId = "com.google.android.youtube" }
         create("tiktok") { dimension = "co"; applicationId = "com.zhiliaoapp.musically" }
+        // Mod o obcej nazwie, z tymi samymi oknami w środku.
+        create("mod") { dimension = "co"; applicationId = "you.tiktok.mod" }
     }
+    sourceSets.getByName("mod") { java.directories.add("src/tiktok/java"); manifest.srcFile("src/tiktok/AndroidManifest.xml") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

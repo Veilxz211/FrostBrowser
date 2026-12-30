@@ -77,7 +77,7 @@ class ScreensTest {
 
     private fun shot(name: String, ms: Long = 1500, content: @Composable () -> Unit) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { Box(Modifier.fillMaxSize().background(White)) { content() } }
+        rule.setContent { Box(Modifier.fillMaxSize().background(Back)) { content() } }
         repeat(6) { rule.mainClock.advanceTimeBy(ms / 6); Thread.sleep(30) }
         val v = rule.activity.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
@@ -85,8 +85,8 @@ class ScreensTest {
         File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun gate(g: Gate, d: Db = db, q: String = "", ms: Long = 1500, name: String = "bramka-${g.name.lowercase()}") =
-        shot(name, ms) { GateScreen(g, 0, q, d, {}, {}, {}, {}, {}, {}) }
+    private fun gate(g: Gate, d: Db = db, ms: Long = 1500, name: String = "bramka-${g.name.lowercase()}") =
+        shot(name, ms) { GateScreen(g, 0, d, {}, {}, {}, {}) }
 
     private fun home(d: Db, name: String, guard: Boolean = true) { Hub.update { d }; shot(name) { Pages(d, guard) } }
 
@@ -103,10 +103,14 @@ class ScreensTest {
     @Test @Config(qualifiers = "pl-w360dp-h1700dp-xhdpi") fun settingsTasks() = shot("ustawienia-zgody") { SettingsScreen(db, Health()) }
     @Test fun gateShorts() = gate(Gate.SHORTS)
     @Test fun gateOpening() = gate(Gate.SHORTS, ms = 200, name = "bramka-otwieranie")
-    @Test fun gateTikTok() = gate(Gate.TIKTOK)
-    @Test fun gateNew() = gate(Gate.TIKTOK, Db(), name = "bramka-pusta")
-    @Test fun gateAsk() = gate(Gate.ASK, q = "jak uszyć pokrowiec na konsolę")
-    @Test fun gateFailed() = gate(Gate.FAILED, q = "pierogi")
-    @Test @Config(qualifiers = "pl-w320dp-h600dp-xhdpi") fun gateSmall() = gate(Gate.ASK, q = "jak uszyć pokrowiec na konsolę", name = "bramka-maly-ekran")
+    @Test fun gateAsk() = gate(Gate.ASK)
+    @Test @Config(qualifiers = "pl-w360dp-h620dp-xhdpi") fun cover() = shot("zaslona") { CoverScreen(db) {} }
+    @Test @Config(qualifiers = "pl-w360dp-h620dp-xhdpi") fun coverDark() = dark { shot("zaslona-ciemna") { CoverScreen(db) {} } }
+    @Test fun homeDark() = dark { home(db, "dom-ciemny") }
+    @Test fun journalDark() = dark { shot("dziennik-ciemny") { JournalScreen(db) } }
+    @Test fun gateDark() = dark { gate(Gate.SHORTS, name = "bramka-ciemna") }
+    @Test @Config(qualifiers = "pl-w360dp-h1500dp-xhdpi") fun settingsDark() = dark { shot("ustawienia-ciemne") { SettingsScreen(db, Health(guard = true, notify = true, battery = true)) } }
+    private fun dark(draw: () -> Unit) { Night.on = true; try { draw() } finally { Night.on = false } }
+    @Test @Config(qualifiers = "pl-w320dp-h600dp-xhdpi") fun gateSmall() = gate(Gate.ASK, name = "bramka-maly-ekran")
     @Test @Config(qualifiers = "pl-w320dp-h600dp-xhdpi") fun homeSmall() = home(db, "dom-maly-ekran")
 }

@@ -8,41 +8,26 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.TextView
-import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.graphics.toArgb
 import app.zawias.R
+import app.zawias.ui.Back
 
-/** Natychmiastowa zasłona na film, zanim otworzy się bramka. Ma ten sam kolor co bramka, więc przejście nie miga. */
+/** Natychmiastowa zasłona na Shorts, zanim otworzy się bramka. Ma ten sam kolor co bramka, więc przejście nie miga. */
 class Curtain(private val service: AccessibilityService) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var view: FrameLayout? = null
-    private var label: TextView? = null
     private var leaving = false
 
-    fun show(query: String?, searching: Boolean = false) {
-        val text = if (query != null) "Szukam „$query”" else if (searching) "Otwieram wyszukiwarkę" else ""
-        view?.let { v ->
-            if (leaving) { leaving = false; v.animate().cancel(); v.alpha = 1f }
-            if (text.isNotEmpty() || searching) label?.text = text
-            return
-        }
+    fun show() {
+        view?.let { v -> if (leaving) { leaving = false; v.animate().cancel(); v.alpha = 1f }; return }
         val dp = service.resources.displayMetrics.density
         val box = FrameLayout(service).apply {
-            setBackgroundColor(service.getColor(R.color.tlo))
+            setBackgroundColor(Back.toArgb())
             isClickable = true  // dotyk nie przechodzi do filmu
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         box.addView(ImageView(service).apply { setImageResource(R.drawable.znak_duzy) },
             FrameLayout.LayoutParams((72 * dp).toInt(), (72 * dp).toInt(), Gravity.CENTER))
-        label = TextView(service).apply {
-            this.text = text
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(service.getColor(R.color.tekst))
-            typeface = ResourcesCompat.getFont(service, R.font.onest_500)
-            setPadding((32 * dp).toInt(), (140 * dp).toInt(), (32 * dp).toInt(), 0)
-        }
-        box.addView(label, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         val p = WindowManager.LayoutParams(
             -1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,

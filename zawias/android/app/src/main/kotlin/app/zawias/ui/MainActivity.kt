@@ -34,6 +34,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,26 +48,34 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.zawias.core.Db
 import app.zawias.core.Hub
+import app.zawias.guard.GuardService
 import app.zawias.link.LinkService
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
+        bars()
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         setContent {
+            LaunchedEffect(Night.on) { bars() }
             val db by Hub.db.collectAsStateWithLifecycle()
-            Box(Modifier.fillMaxSize().background(White), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().background(Back), contentAlignment = Alignment.TopCenter) {
                 Box(Modifier.widthIn(max = 560.dp).fillMaxSize()) { if (db.prefs.onboarded) Pages(db) else SetupScreen(db) }
             }
         }
     }
 
-    override fun onStart() { super.onStart(); LinkService.refresh(this) }
+    override fun onStart() { super.onStart(); LinkService.refresh(this); GuardService.live?.findApps() }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent) }
+}
+
+/** Zegar i ikony systemu w kolorze, który widać na naszym tle. */
+fun ComponentActivity.bars() {
+    val style = if (Night.on) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+    enableEdgeToEdge(style, style)
 }
 
 private val TABS = listOf("Granie" to Icons.Console, "Dziennik" to Icons.Journal, "Ustawienia" to Icons.Sliders)
@@ -94,7 +103,7 @@ fun Pages(db: Db, forceGuard: Boolean? = null) {
 
 /** Dolny pasek. Niebieski przechodzi między ikonami dokładnie tak, jak palec przesuwa strony. */
 @Composable
-private fun Bar(pager: PagerState, go: (Int) -> Unit) = Column(Modifier.fillMaxWidth().background(White).navigationBarsPadding()) {
+private fun Bar(pager: PagerState, go: (Int) -> Unit) = Column(Modifier.fillMaxWidth().background(Back).navigationBarsPadding()) {
     Rule()
     Row(Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 12.dp)) {
         TABS.forEachIndexed { i, (name, icon) ->
@@ -104,7 +113,7 @@ private fun Bar(pager: PagerState, go: (Int) -> Unit) = Column(Modifier.fillMaxW
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val near = (1 - abs(pager.currentPage + pager.currentPageOffsetFraction - i)).coerceIn(0f, 1f)
-                val color = lerp(Soft, Blue, near)
+                val color = lerp(Soft, Accent, near)
                 Glyph(icon, color, 26.dp)
                 Spacer(Modifier.height(4.dp))
                 Label(name, Type.small, color, lines = 1)

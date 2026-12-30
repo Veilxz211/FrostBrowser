@@ -19,10 +19,14 @@
         <package android:name="com.ss.android.ugc.trill" />
         <package android:name="com.zhiliaoapp.musically.go" />
         <package android:name="com.tiktok.lite.go" />
+        <!-- Mody TikToka o innych nazwach poznajemy po linkach, które otwierają. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
-            <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="https" />
+            <data android:scheme="snssdk1233" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="snssdk1180" />
         </intent>
     </queries>
 
@@ -40,6 +44,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:configChanges="uiMode"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -52,6 +57,7 @@
             android:name=".guard.GateActivity"
             android:excludeFromRecents="true"
             android:exported="false"
+            android:configChanges="uiMode"
             android:launchMode="singleTask"
             android:taskAffinity="app.zawias.bramka"
             android:theme="@style/Zawias.Bramka"

@@ -150,7 +150,7 @@ private fun SessionRow(s: Session) {
             Spacer(Modifier.height(8.dp))
             NoteField(s)
             Line(onClick = { if (sure) Hub.update { it.copy(sessions = it.sessions.filter { x -> x.id != s.id }) } else sure = true }) {
-                Label(if (sure) "Dotknij jeszcze raz, żeby usunąć" else "Usuń z dziennika", Type.body, if (sure) Blue else Soft)
+                Label(if (sure) "Dotknij jeszcze raz, żeby usunąć" else "Usuń z dziennika", Type.body, if (sure) Accent else Soft)
             }
         }
     }

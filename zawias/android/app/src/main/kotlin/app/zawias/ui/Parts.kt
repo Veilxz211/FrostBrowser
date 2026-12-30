@@ -98,8 +98,11 @@ fun Glyph(icon: ImageVector, color: Color, size: Dp = 24.dp, modifier: Modifier 
 fun Mark(size: Dp, modifier: Modifier = Modifier) = Image(painterResource(R.drawable.znak_duzy), null, modifier.size(size))
 
 /** Jeden główny na ekranie, reszta spokojniejsza. */
-enum class Weight(val back: Color, val down: Color, val ink: Color) {
-    MAIN(Blue, BlueDown, White), SECOND(Tint, TintDown, Blue), QUIET(White, Tint, Soft)
+enum class Weight {
+    MAIN, SECOND, QUIET;
+    val back get() = when (this) { MAIN -> Blue; SECOND -> Tint; QUIET -> Back }
+    val down get() = when (this) { MAIN -> BlueDown; SECOND -> TintDown; QUIET -> Tint }
+    val ink get() = when (this) { MAIN -> White; SECOND -> Accent; QUIET -> Soft }
 }
 
 /** Płaski przycisk. [fill] od 0 do 1 pokazuje, ile zostało do odblokowania. */
@@ -121,11 +124,11 @@ fun Key(label: String, weight: Weight, modifier: Modifier = Modifier, icon: Imag
     }
 }
 
-/** Przewijana treść rozpływa się w bieli, zamiast ucinać się nad przyciskiem. */
+/** Przewijana treść rozpływa się w tle, zamiast ucinać się nad przyciskiem. */
 fun Modifier.softEnd() = drawWithContent {
     drawContent()
     val h = 24.dp.toPx()
-    drawRect(Brush.verticalGradient(listOf(White.copy(alpha = 0f), White), size.height - h, size.height), Offset(0f, size.height - h), Size(size.width, h))
+    drawRect(Brush.verticalGradient(listOf(Back.copy(alpha = 0f), Back), size.height - h, size.height), Offset(0f, size.height - h), Size(size.width, h))
 }
 
 /** Cienka linia między wierszami. */
@@ -153,7 +156,7 @@ fun SwitchLine(title: String, sub: String?, on: Boolean, change: (Boolean) -> Un
             if (sub != null) Label(sub, Type.small, Soft)
         }
         Canvas(Modifier.size(50.dp, 30.dp)) {
-            drawRoundRect(lerp(Color(0xFFC6D1E3), Blue, x), cornerRadius = CornerRadius(size.height / 2))
+            drawRoundRect(lerp(Off, Blue, x), cornerRadius = CornerRadius(size.height / 2))
             drawCircle(White, size.height / 2 - 3.dp.toPx(), Offset(size.height / 2 + x * (size.width - size.height), size.height / 2))
         }
     }
@@ -168,14 +171,14 @@ fun <T> Choice(options: List<Pair<T, String>>, value: T, modifier: Modifier = Mo
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Tint).drawBehind {
             val w = size.width / options.size; val m = 4.dp.toPx()
-            drawRoundRect(White, Offset(x * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius(10.dp.toPx()))
+            drawRoundRect(Raised, Offset(x * w + m, m), Size(w - 2 * m, size.height - 2 * m), CornerRadius(10.dp.toPx()))
         },
     ) {
         for ((v, label) in options) Box(
             Modifier.weight(1f).semantics { selected = v == value }.clickable(remember { MutableInteractionSource() }, null, role = Role.RadioButton) {
                 if (v != value) { haptic.performHapticFeedback(HapticFeedbackType.ContextClick); change(v) }
             }.heightIn(min = 48.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center,
-        ) { Label(label, Type.body, if (v == value) Blue else Soft, lines = 1, align = TextAlign.Center) }
+        ) { Label(label, Type.body, if (v == value) Accent else Soft, lines = 1, align = TextAlign.Center) }
     }
 }
 
@@ -185,7 +188,7 @@ fun Field(
     single: Boolean = true, end: @Composable (() -> Unit)? = null, change: (String) -> Unit,
 ) = BasicTextField(
     text, change, modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Tint), textStyle = Type.body.copy(color = Ink), singleLine = single, maxLines = 4,
-    cursorBrush = SolidColor(Blue), keyboardOptions = options, keyboardActions = actions,
+    cursorBrush = SolidColor(Accent), keyboardOptions = options, keyboardActions = actions,
     decorationBox = { inner ->
         Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 14.dp), contentAlignment = Alignment.CenterStart) {
@@ -213,8 +216,8 @@ fun Cover(game: Game?, size: Dp, modifier: Modifier = Modifier, empty: ImageVect
     Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).background(Tint), contentAlignment = Alignment.Center) {
         val i = image
         if (i != null) Image(i, null, Modifier.size(size), contentScale = ContentScale.Crop, filterQuality = if (i.width <= 64) FilterQuality.None else FilterQuality.Medium)
-        else if (game != null) Label(game.name.first().uppercase(), Type.head.copy(fontSize = Type.head.fontSize * (size.value / 48f)), Blue)
-        else Glyph(empty, Blue, size * 0.5f)
+        else if (game != null) Label(game.name.first().uppercase(), Type.head.copy(fontSize = Type.head.fontSize * (size.value / 48f)), Accent)
+        else Glyph(empty, Accent, size * 0.5f)
     }
 }
 

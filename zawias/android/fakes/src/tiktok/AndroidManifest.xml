@@ -3,6 +3,7 @@
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <activity android:name="com.ss.android.ugc.aweme.search.pages.core.ui.activity.SearchResultActivity" android:exported="true"/>
 <activity android:name="com.ss.android.ugc.aweme.detail.ui.DetailActivity" android:exported="true"/>
+<activity android:name="com.ss.android.ugc.aweme.im.sdk.chat.ChatRoomActivity" android:exported="true"/>
 <activity android:name="com.ss.android.ugc.aweme.live.LivePlayActivity" android:exported="true"/>
 <activity android:name="com.ss.android.ugc.aweme.deeplink.DeepLinkActivityV2" android:exported="true" android:launchMode="singleTask">
 <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="snssdk1233"/></intent-filter></activity>

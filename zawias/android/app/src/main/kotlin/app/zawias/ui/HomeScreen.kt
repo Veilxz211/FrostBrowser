@@ -155,7 +155,7 @@ private fun Status(db: Db, guardOn: Boolean, showSettings: () -> Unit) {
         ).joinToString(", ").ifEmpty { "Blokada działa" }
     }
     Line(onClick = showSettings) {
-        Glyph(if (well) Icons.Shield else Icons.Warn, Blue, 22.dp)
+        Glyph(if (well) Icons.Shield else Icons.Warn, Accent, 22.dp)
         Spacer(Modifier.width(10.dp))
         Label(text, Type.body, if (well) Soft else Ink, Modifier.weight(1f), lines = 2)
         Glyph(Icons.Chevron, Soft, 18.dp)
@@ -166,7 +166,7 @@ private fun Status(db: Db, guardOn: Boolean, showSettings: () -> Unit) {
 @Composable
 private fun Middle(icon: ImageVector, title: String, text: String, big: Boolean = false, extra: @Composable ColumnScope.() -> Unit = {}) =
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-        Glyph(icon, Blue, 48.dp, Modifier.offset(x = if (icon == Icons.Console) (-6).dp else (-3).dp))  // równo z tekstem
+        Glyph(icon, Accent, 48.dp, Modifier.offset(x = if (icon == Icons.Console) (-6).dp else (-3).dp))  // równo z tekstem
         Spacer(Modifier.height(20.dp))
         if (big) BigLine(title, Type.timer) else Label(title, Type.title)
         Spacer(Modifier.height(8.dp))

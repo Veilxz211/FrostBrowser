@@ -52,12 +52,14 @@ data class Waiting(val kind: String, val since: Long)
 data class DayStat(val shorts: Int = 0, val feeds: Int = 0, val tiktok: Long = 0, val finished: Int = 0)
 
 @Serializable
+enum class Look { AUTO, LIGHT, DARK }
+
+@Serializable
 data class Prefs(
     val blockShorts: Boolean = true,
     val blockTikTok: Boolean = true,
-    /** Film otwarty z linku od znajomego, bez szukania. */
-    val allowShared: Boolean = false,
     val askMinutes: Int = 5,
+    val look: Look = Look.AUTO,
     val onboarded: Boolean = false,
     val screenOff: Boolean = false,
     val phoneName: String = "",

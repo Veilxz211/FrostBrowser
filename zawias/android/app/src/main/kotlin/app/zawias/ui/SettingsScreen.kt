@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.zawias.core.Db
 import app.zawias.core.Hub
+import app.zawias.core.Look
 import app.zawias.core.duration
 import app.zawias.core.nowSeconds
 
@@ -34,9 +35,7 @@ fun SettingsScreen(db: Db, h: Health) {
         Section("Blokada")
         SwitchLine("YouTube Shorts", "Zwykłe filmy działają normalnie", p.blockShorts) { v -> Hub.prefs { it.copy(blockShorts = v) } }
         Rule()
-        SwitchLine("Główna karta TikToka", "Zostaje tylko wyszukiwarka", p.blockTikTok) { v -> Hub.prefs { it.copy(blockTikTok = v) } }
-        Rule()
-        SwitchLine("Filmy z linków", "Pozwól obejrzeć TikToka, którego ktoś Ci przysłał", p.allowShared) { v -> Hub.prefs { it.copy(allowShared = v) } }
+        SwitchLine("„Dla Ciebie” na TikToku", "Szukanie, wiadomości i profil działają normalnie", p.blockTikTok) { v -> Hub.prefs { it.copy(blockTikTok = v) } }
         Rule()
         Label("Jak często pytać na TikToku, czy skończyłem", Type.body, Ink, Modifier.padding(top = 16.dp, bottom = 10.dp))
         Choice(listOf(3 to "3 min", 5 to "5 min", 10 to "10 min", 15 to "15 min"), p.askMinutes) { v -> Hub.prefs { it.copy(askMinutes = v) } }
@@ -49,6 +48,9 @@ fun SettingsScreen(db: Db, h: Health) {
         Section("Urządzenia")
         Devices(db) { d -> Hub.update { it.copy(devices = it.devices.filter { x -> x.id != d.id }) } }
         Pairing()
+
+        Section("Wygląd")
+        Choice(listOf(Look.AUTO to "Jak telefon", Look.LIGHT to "Jasny", Look.DARK to "Ciemny"), p.look, Modifier.padding(top = 8.dp)) { Hub.setLook(it) }
 
         Label("Wszystko zostaje w telefonie i w Twojej sieci Wi-Fi.", Type.small, Soft, Modifier.padding(top = 28.dp))
     }

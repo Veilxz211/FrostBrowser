@@ -101,7 +101,7 @@ fun Permissions(h: Health, all: Boolean) {
         if (h.guardStuck) "System uśpił blokadę. Wyłącz ją i włącz ponownie." else "Dzięki niej Zawias widzi Shorts i TikToka. Innych aplikacji nie widzi.", "Włącz") { openAccessibility(c) }
     if (!h.guard) {
         Label("Przełącznik jest szary? Otwórz informacje o aplikacji, dotknij ⋮ w rogu i wybierz „Zezwól na ustawienia z ograniczeniami”.", Type.small, Soft)
-        Line(onClick = { openAppInfo(c) }) { Label("Informacje o aplikacji", Type.key, Blue, Modifier.weight(1f)); Glyph(Icons.Chevron, Blue, 18.dp) }
+        Line(onClick = { openAppInfo(c) }) { Label("Informacje o aplikacji", Type.key, Accent, Modifier.weight(1f)); Glyph(Icons.Chevron, Accent, 18.dp) }
         Rule()
     }
     if (all || !h.notify) Task(h.notify, "Powiadomienia", "Czas trwającej sesji i wynik po zakończeniu.", "Zezwól") {
@@ -118,8 +118,8 @@ private fun Task(done: Boolean, title: String, text: String, button: String, act
         if (!done) Label(text, Type.small, Soft)
     }
     Spacer(Modifier.width(16.dp))
-    if (done) Glyph(Icons.Check, Blue, 24.dp)
-    else Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Tint).clickable(role = Role.Button, onClick = act).heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Label(button, Type.key, Blue) }
+    if (done) Glyph(Icons.Check, Accent, 24.dp)
+    else Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Tint).clickable(role = Role.Button, onClick = act).heightIn(min = 48.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { Label(button, Type.key, Accent) }
 }
 
 /** Pierwsze uruchomienie: jedna strona, wszystko widać naraz i samo się odhacza. */
@@ -150,7 +150,7 @@ fun Devices(db: Db, forget: ((Device) -> Unit)? = null) {
         var sure by rememberSaveable(d.id) { mutableStateOf(false) }
         DeviceLine(d.kind, d.name, "Połączone", true) {
             if (forget != null) Box(Modifier.clickable(role = Role.Button) { if (sure) forget(d) else sure = true }.heightIn(min = 48.dp).padding(start = 12.dp), contentAlignment = Alignment.Center) {
-                Label(if (sure) "Na pewno?" else "Zapomnij", Type.body, if (sure) Blue else Soft)
+                Label(if (sure) "Na pewno?" else "Zapomnij", Type.body, if (sure) Accent else Soft)
             }
         }
         Rule()
@@ -163,8 +163,8 @@ fun Devices(db: Db, forget: ((Device) -> Unit)? = null) {
 @Composable
 private fun DeviceLine(kind: String, name: String, text: String, on: Boolean, end: @Composable () -> Unit = {}) =
     Row(Modifier.heightIn(min = 64.dp).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(if (kind == KIND_PC) Icons.Pc else Icons.Console, if (on) Blue else Soft, 24.dp)
+        Glyph(if (kind == KIND_PC) Icons.Pc else Icons.Console, if (on) Accent else Soft, 24.dp)
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) { Label(name, Type.key); Label(text, Type.small, if (on) Blue else Soft) }
+        Column(Modifier.weight(1f)) { Label(name, Type.key); Label(text, Type.small, if (on) Accent else Soft) }
         end()
     }

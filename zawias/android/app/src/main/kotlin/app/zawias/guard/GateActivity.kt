@@ -6,10 +6,9 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,34 +16,33 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.zawias.core.Hub
 import app.zawias.ui.GateScreen
 import app.zawias.ui.MainActivity
+import app.zawias.ui.Night
+import app.zawias.ui.bars
 
-enum class Gate { SHORTS, TIKTOK, ASK, FAILED }
+enum class Gate { SHORTS, ASK }
 
-/** Pełnoekranowa bramka nad YouTubem albo TikTokiem. Zasłania aplikację pod spodem, więc film cichnie. */
+/** Pełnoekranowa bramka nad YouTubem, a co kilka minut też nad TikTokiem. Zasłania aplikację pod spodem, więc film cichnie. */
 class GateActivity : ComponentActivity() {
-    private var gate by mutableStateOf(Gate.TIKTOK)
-    private var query by mutableStateOf("")
+    private var gate by mutableStateOf(Gate.SHORTS)
     private var round by mutableStateOf(0)
-    private var searching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
+        bars()
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         read(intent)
         setContent {
+            LaunchedEffect(Night.on) { bars() }
             val db by Hub.db.collectAsStateWithLifecycle()
             BackHandler { if (gate != Gate.ASK) leave() }
-            GateScreen(gate, round, query, db, ::play, ::search, ::browser, ::leave, ::more, ::done)
+            GateScreen(gate, round, db, ::play, ::leave, ::more, ::done)
         }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); read(intent); round++ }
 
     private fun read(i: Intent) {
-        gate = runCatching { Gate.valueOf(i.getStringExtra(KIND).orEmpty()) }.getOrDefault(Gate.TIKTOK)
-        query = i.getStringExtra(QUERY).orEmpty()
-        searching = false
+        gate = runCatching { Gate.valueOf(i.getStringExtra(KIND).orEmpty()) }.getOrDefault(Gate.SHORTS)
     }
 
     override fun onResume() { super.onResume(); GuardService.live?.gateShown() }
@@ -57,26 +55,13 @@ class GateActivity : ComponentActivity() {
     }
 
     private fun play(kind: String) {
-        if (gate == Gate.ASK) GuardService.live?.let { it.moreTime() }
+        if (gate == Gate.ASK) GuardService.live?.moreTime()
         Hub.waitFor(kind)
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
 
-    private fun search(text: String) {
-        if (searching) return
-        searching = true
-        GuardService.live?.search(text)
-        if (TikTokApp.search(this, text)) finish() else { searching = false; browser(text) }
-    }
-
-    private fun browser(text: String) { if (TikTokApp.searchInBrowser(this, text)) finish() }
-
-    /** Z Shorts wracamy do YouTube’a, z TikToka na pulpit, bo pod spodem czeka tylko główna karta. */
-    private fun leave() {
-        if (gate == Gate.SHORTS) GuardService.live?.backToYouTube() else GuardService.live?.goHome()
-        finish()
-    }
+    private fun leave() { GuardService.live?.backToYouTube(); finish() }
 
     private fun more() { GuardService.live?.moreTime(); finish() }
 
@@ -88,9 +73,8 @@ class GateActivity : ComponentActivity() {
 
     companion object {
         private const val KIND = "kind"
-        private const val QUERY = "query"
-        fun open(c: Context, gate: Gate, query: String?) = try {
-            c.startActivity(Intent(c, GateActivity::class.java).putExtra(KIND, gate.name).putExtra(QUERY, query)
+        fun open(c: Context, gate: Gate) = try {
+            c.startActivity(Intent(c, GateActivity::class.java).putExtra(KIND, gate.name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         } catch (e: Exception) { Log.w("Zawias", "bramka się nie otwiera", e); Unit }
     }

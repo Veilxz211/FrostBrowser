@@ -1,6 +1,6 @@
 # Zawias
 
-Zagraj zamiast scrollować. Zawias zamyka YouTube Shorts i główną kartę TikToka, a w ich miejsce proponuje 3DS albo komputer. Potem zapisuje, ile i w co grałeś.
+Zagraj zamiast scrollować. Zawias zamyka YouTube Shorts, zasłania „Dla Ciebie” na TikToku i w ich miejsce proponuje 3DS albo komputer. Potem zapisuje, ile i w co grałeś.
 
 Składa się z trzech części, które rozmawiają ze sobą w domowej sieci Wi-Fi. Nic nie wychodzi do internetu.
 
@@ -34,7 +34,7 @@ Składa się z trzech części, które rozmawiają ze sobą w domowej sieci Wi-F
 
 **YouTube.** Zwykłe filmy działają normalnie. Otwarcie Shorts zasłania ekran, cofa do YouTube’a i pokazuje bramkę.
 
-**TikTok.** Zostaje tylko wyszukiwarka. Bramka pyta, czego szukasz, i otwiera wyniki w TikToku. Filmy z wyników można oglądać. Co 5 minut na cały ekran wraca pytanie, czy skończyłeś.
+**TikTok.** Zasłona leży tylko na filmach „Dla Ciebie” i wycisza multimedia. Górne zakładki, lupa i dolny pasek zostają odkryte, więc można szukać, pisać, sprawdzić skrzynkę i profil. Co 5 minut na cały ekran wraca pytanie, czy skończyłeś; w połowie pisania czeka, aż schowasz klawiaturę. Czas pod zasłoną się nie liczy. Działa też w modach TikToka, bo Zawias poznaje je po linkach, które otwierają, i po oknach w środku.
 
 **3DS.** „Gram na 3DS” i telefon czeka. Na konsoli naciskasz A, Zawias wraca do menu HOME i grasz. Po graniu otwierasz go jeszcze raz i naciskasz A. Konsola wysyła gry i czasy, telefon je zapisuje. Bez zasięgu wynik poczeka na karcie SD do następnego otwarcia Zawiasa.
 
@@ -43,6 +43,7 @@ Składa się z trzech części, które rozmawiają ze sobą w domowej sieci Wi-F
 ## Ograniczenia
 
 - Blokada rozpoznaje ekrany po nazwach z wnętrza YouTube’a i TikToka. Duża aktualizacja tych aplikacji może ją zepsuć; nazwy są w `android/app/src/main/kotlin/app/zawias/guard/Classifier.kt`.
+- Zasłonięte jest tylko „Dla Ciebie”. „Obserwowani”, „Znajomi” i „Odkrywaj” są wolne, pilnuje ich samo pytanie co 5 minut.
 - Na komputerze liczą się tylko gry uruchomione przez Steama.
 - Na 3DS lista gier pochodzi z historii systemu, więc działa w wersji CIA. Wersja `.3dsx` liczy sam czas od startu do końca.
 

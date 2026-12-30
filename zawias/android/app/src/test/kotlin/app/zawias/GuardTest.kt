@@ -2,50 +2,66 @@ package app.zawias
 
 import app.zawias.guard.*
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
-private const val TT = "com.zhiliaoapp.musically"
-private const val YT = "com.google.android.youtube"
 private const val AWEME = "com.ss.android.ugc.aweme"
 
 class ClassifierTest {
-    private fun tt(activity: String?, tabs: Set<String> = emptySet(), field: Boolean = false) =
-        classify(Scene(TT, activity, tabs = tabs, searchField = field))
+    private val main = "$AWEME.main.MainActivity"
+    private fun nav(picked: String?, vararg names: String = arrayOf("Strona główna", "Znajomi", "Skrzynka odbiorcza", "Profil")) =
+        names.mapIndexed { i, n -> Tab(n, false, n == picked, (i + 0.5f) / names.size) }
+    private fun top(picked: String?, vararg names: String = arrayOf("Odkrywaj", "Obserwowani", "Dla Ciebie")) = names.map { Tab(it, true, it == picked) }
+    private fun tt(activity: String?, tabs: List<Tab> = emptyList(), field: Boolean = false, before: Surface? = null) =
+        classify(Scene(App.TIKTOK, activity, tabs = tabs, searchField = field, before = before))
 
     @Test fun shortsOnlyWhenPlayerIsOpen() {
-        assertEquals(Surface.SHORTS, classify(Scene(YT, bigViews = setOf("reel_recycler"))))
-        assertEquals(Surface.OTHER, classify(Scene(YT, "com.google.android.apps.youtube.app.watchwhile.MainActivity")))
-        assertEquals(Surface.SHORTS, classify(Scene("app.revanced.android.youtube", bigViews = setOf("reel_time_bar"))))
-        assertEquals(Surface.OTHER, classify(Scene("com.android.chrome", bigViews = setOf("reel_recycler"))))
+        assertEquals(Surface.SHORTS, classify(Scene(App.YOUTUBE, bigViews = setOf("reel_recycler"))))
+        assertEquals(Surface.OTHER, classify(Scene(App.YOUTUBE, "com.google.android.apps.youtube.app.watchwhile.MainActivity")))
     }
 
-    @Test fun tiktokScreens() {
+    @Test fun onlyForYouIsCovered() {
+        assertEquals(Surface.FEED, tt(main, nav("Strona główna") + top("Dla Ciebie")))
+        assertEquals(Surface.OTHER, tt(main, nav("Strona główna") + top("Obserwowani")))
+        assertEquals(Surface.OTHER, tt(main, nav("Strona główna") + top("Odkrywaj")))
+        for (n in listOf("Znajomi", "Skrzynka odbiorcza", "Profil")) assertEquals(n, Surface.OTHER, tt(main, nav(n)))
+    }
+
+    @Test fun ownWindowsAreFree() {
+        for (a in listOf("search.pages.core.ui.activity.SearchResultActivity", "detail.ui.DetailActivity", "im.sdk.chat.ChatRoomActivity", "live.LivePlayActivity", "account.login.v2.ui.SignUpOrLoginActivity"))
+            assertEquals(a, Surface.OTHER, tt("$AWEME.$a", before = Surface.FEED))
+        assertEquals(Surface.OTHER, tt(main, field = true))
+    }
+
+    @Test fun coversWhileLoading() {
         assertEquals(Surface.FEED, tt("$AWEME.splash.SplashActivity"))
-        assertEquals(Surface.FEED, tt("$AWEME.main.MainActivity"))
-        assertEquals(Surface.FEED, tt("$AWEME.homepage.msadapt.DoubleFragmentMainActivity"))
-        assertEquals(Surface.SEARCH, tt("$AWEME.search.pages.core.ui.activity.SearchResultActivity"))
-        assertEquals(Surface.DETAIL, tt("$AWEME.detail.ui.DetailActivity"))
-        assertEquals(Surface.LIVE, tt("$AWEME.live.LivePlayActivity"))
-        assertEquals(Surface.OTHER, tt("$AWEME.account.login.v2.ui.SignUpOrLoginActivity"))
-        assertEquals(Surface.OTHER, tt("$AWEME.deeplink.DeepLinkActivityV2"))
-    }
-
-    @Test fun searchInsideMainActivityIsSearch() {
-        assertEquals(Surface.SEARCH, tt("$AWEME.main.MainActivity", field = true))
-        assertEquals(Surface.FEED, tt("$AWEME.main.MainActivity", setOf("Główna", "Profil"), field = true))
-    }
-
-    @Test fun unknownActivityFallsBackToLabels() {
-        assertEquals(Surface.FEED, tt(null, setOf("Główna", "Skrzynka odbiorcza", "Profil")))
-        assertEquals(Surface.FEED, tt(null, setOf("For You", "Following")))
+        assertEquals(Surface.FEED, tt(main, nav("Strona główna")))
         assertEquals(Surface.OTHER, tt(null))
-        assertEquals(Surface.SEARCH, tt(null, field = true))
+        assertEquals(Surface.FEED, tt(null, nav("Strona główna") + top("Dla Ciebie")))
+    }
+
+    @Test fun hiddenBarsKeepWhatWasThere() {
+        assertEquals("czysty ekran na Obserwowanych", Surface.OTHER, tt(main, before = Surface.OTHER))
+        assertEquals(Surface.FEED, tt(main, before = Surface.FEED))
+    }
+
+    @Test fun unreadCountIsPartOfTheLabel() {
+        assertEquals(Surface.OTHER, tt(main, listOf(Tab("Home", false, false, 0.1f), Tab("Inbox, 4 unread", false, true, 0.7f))))
+    }
+
+    @Test fun missingSelectionStillWorks() {
+        assertEquals("zakładki u góry są tylko na Głównej", Surface.FEED, tt(main, nav(null) + top(null)))
+        assertEquals(Surface.OTHER, tt(main, nav(null), before = Surface.FEED))
+    }
+
+    @Test fun unknownLanguageGoesByPosition() {
+        val names = arrayOf("Inicio", "Amigos", "Bandeja", "Perfil")
+        assertEquals(Surface.FEED, tt(main, nav("Inicio", *names)))
+        assertEquals(Surface.OTHER, tt(main, nav("Bandeja", *names)))
     }
 }
 
 class MachineTest {
-    private val rules = Rules(shorts = true, tiktok = true, shared = false, askSeconds = 300)
+    private val rules = Rules(shorts = true, tiktok = true, askSeconds = 300)
     private val m = Machine()
     private var now = 1_000_000L
 
@@ -63,75 +79,46 @@ class MachineTest {
         assertEquals(Act.UNCOVER, m.seeYouTube(Surface.SHORTS, rules.copy(paused = true)))
     }
 
-    @Test fun feedIsBlockedAndSearchIsNot() {
-        assertEquals(Act.BLOCK_FEED, watch(Surface.FEED, 1))
-        assertEquals(Act.UNCOVER, watch(Surface.SEARCH, 1))
-        assertEquals(Act.UNCOVER, watch(Surface.DETAIL, 1))
-        assertEquals(Act.BLOCK_FEED, watch(Surface.LIVE, 1))
-        assertEquals(Act.BLOCK_FEED, watch(Surface.FEED, 1))
-    }
-
-    @Test fun videoWithoutSearchingIsBlocked() {
-        assertEquals(Act.BLOCK_FEED, watch(Surface.DETAIL, 1))
-        assertEquals(Act.UNCOVER, watch(Surface.DETAIL, 1, rules.copy(shared = true)))
-        watch(Surface.SEARCH, 1); watch(Surface.FEED, 1)  // karta główna kasuje przepustkę
-        assertEquals(Act.BLOCK_FEED, watch(Surface.DETAIL, 1))
+    @Test fun coversFeedAndNothingElse() {
+        assertEquals(Act.COVER_FEED, watch(Surface.FEED, 1))
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 1))
+        assertEquals(Act.COVER_FEED, watch(Surface.FEED, 1))
+        assertEquals(Act.UNCOVER, watch(Surface.FEED, 1, rules.copy(tiktok = false)))
+        assertEquals(Act.UNCOVER, watch(Surface.FEED, 1, rules.copy(paused = true)))
     }
 
     @Test fun asksEveryFiveMinutes() {
-        assertEquals(Act.UNCOVER, watch(Surface.SEARCH, 299))
-        assertEquals(Act.ASK, watch(Surface.DETAIL, 3))
-        assertEquals("bez odpowiedzi pyta dalej", Act.ASK, watch(Surface.DETAIL, 1))
-        m.moreTime()
-        assertEquals(Act.UNCOVER, watch(Surface.DETAIL, 298))
-        assertEquals(Act.ASK, watch(Surface.DETAIL, 4))
-        m.finish()
-        assertEquals(Act.BLOCK_FEED, watch(Surface.DETAIL, 1))
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 299))
+        assertEquals(Act.ASK, watch(Surface.OTHER, 3))
+        assertEquals("bez odpowiedzi pyta dalej", Act.ASK, watch(Surface.OTHER, 1))
+        m.restart()
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 298))
+        assertEquals(Act.ASK, watch(Surface.OTHER, 4))
+    }
+
+    @Test fun coveredTimeDoesNotCount() {
+        watch(Surface.OTHER, 200)
+        assertEquals(Act.COVER_FEED, watch(Surface.FEED, 400))
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 90))
+        assertEquals(Act.ASK, watch(Surface.OTHER, 15))
     }
 
     @Test fun awayTimeDoesNotCount() {
-        watch(Surface.SEARCH, 200)
+        watch(Surface.OTHER, 200)
         now += 60_000  // zgaszony ekran bez wywołania away()
-        assertEquals(Act.UNCOVER, watch(Surface.SEARCH, 90))
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 90))
         m.away(); now += 120_000
-        assertEquals(Act.ASK, watch(Surface.SEARCH, 15))
+        assertEquals(Act.ASK, watch(Surface.OTHER, 15))
     }
 
     @Test fun longBreakStartsNewVisit() {
-        m.expectSearch("pierogi", now)
-        assertEquals(Act.UNCOVER, watch(Surface.SEARCH, 299))
-        assertEquals("pierogi", m.query)
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 299))
         now += Machine.FORGET_MS + 1
-        assertEquals(Act.UNCOVER, watch(Surface.SEARCH, 299))
-        assertNull(m.query)
-    }
-
-    @Test fun waitsForSearchFromGate() {
-        watch(Surface.FEED, 1)
-        m.expectSearch("jak zszyć guzik", now)
-        assertEquals(Act.COVER_SEARCH, watch(Surface.FEED, 2))
-        assertEquals(Act.COVER_SEARCH, watch(Surface.OTHER, 1))
-        assertEquals(Act.UNCOVER, watch(Surface.SEARCH, 1))
-        assertEquals(Act.BLOCK_FEED, watch(Surface.FEED, 1))
-    }
-
-    @Test fun tellsWhenSearchDidNotOpen() {
-        m.expectSearch("x", now)
-        var failed = 0
-        repeat(30) { now += 500; if (m.seeTikTok(Surface.FEED, now, rules) == Act.SEARCH_FAILED) failed++ }
-        assertEquals(1, failed)
-        assertEquals(Act.BLOCK_FEED, m.seeTikTok(Surface.FEED, now, rules))
-    }
-
-    @Test fun expectingSearchSurvivesLongBreak() {
-        watch(Surface.SEARCH, 10); now += Machine.FORGET_MS * 2
-        m.expectSearch("mapa", now); now += 500
-        assertEquals(Act.COVER_SEARCH, m.seeTikTok(Surface.FEED, now, rules))
-        assertEquals("mapa", m.query)
+        assertEquals(Act.UNCOVER, watch(Surface.OTHER, 299))
     }
 
     @Test fun countsSecondsForStats() {
-        watch(Surface.SEARCH, 61); watch(Surface.FEED, 30)
+        watch(Surface.OTHER, 61); watch(Surface.FEED, 30)
         assertEquals(60L, m.takeWatchedSeconds().coerceAtMost(60))
         assertEquals(0L, m.takeWatchedSeconds())
     }

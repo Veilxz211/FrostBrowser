@@ -1,6 +1,8 @@
 package app.zawias.core
 
 import android.app.Application
+import android.app.UiModeManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -12,6 +14,7 @@ import app.zawias.link.Icon
 import app.zawias.link.LinkEvent
 import app.zawias.link.LinkServer
 import app.zawias.link.LinkService
+import app.zawias.ui.Night
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
@@ -28,6 +31,8 @@ class ZawiasApp : Application() {
         Hub.open(this)
         LinkServer.start()
     }
+
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Hub.paint(c) }
 }
 
 /** Jedyne miejsce ze stanem aplikacji. Zapis na dysk idzie w tle, w kolejności zmian. */
@@ -66,6 +71,20 @@ object Hub {
             runCatching { file.baseFile.copyTo(File(a.filesDir, "zawias-uszkodzony.json"), overwrite = true) }
             Db()
         }
+        paint()
+    }
+
+    /** Jasno czy ciemno. System dostaje ten sam wybór, żeby ekran startowy miał od razu właściwe tło. */
+    fun paint(c: Configuration = app.resources.configuration) {
+        val look = now.prefs.look
+        Night.on = if (look == Look.AUTO) c.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES else look == Look.DARK
+    }
+
+    fun setLook(look: Look) {
+        prefs { it.copy(look = look) }
+        if (Build.VERSION.SDK_INT >= 31) app.getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (look) { Look.AUTO -> UiModeManager.MODE_NIGHT_AUTO; Look.LIGHT -> UiModeManager.MODE_NIGHT_NO; Look.DARK -> UiModeManager.MODE_NIGHT_YES })
+        paint()
     }
 
     @Synchronized
