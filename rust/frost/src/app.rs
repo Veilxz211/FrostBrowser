@@ -418,7 +418,7 @@ impl Frost {
                 s.go(1.0);
                 self.leaving.push((id, s));
             } else if t.live { self.cmds.push(Cmd::Close { id }); }
-            if let Some(n) = next { self.selected = Some(n); self.wake(n); }
+            if let Some(n) = next { self.selected = Some(n); let now = self.time; if let Some(t) = self.tab_mut(n) { t.used = now; } self.wake(n); }
             self.cmds.push(Cmd::Select { id: next });
         } else if t.live { self.cmds.push(Cmd::Close { id }); }
         if t.private && !self.tabs.iter().any(|t| t.private) { self.cmds.push(Cmd::ForgetPrivate); }
