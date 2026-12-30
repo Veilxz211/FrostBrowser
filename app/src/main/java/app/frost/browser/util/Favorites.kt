@@ -11,6 +11,7 @@ data class Favorite(val url: String, val title: String)
 class Favorites(context: Context) {
     private val sp = context.getSharedPreferences("frost_favorites", Context.MODE_PRIVATE)
     val items = mutableStateListOf<Favorite>()
+    var onChange: () -> Unit = {}
 
     init {
         runCatching {
@@ -36,9 +37,13 @@ class Favorites(context: Context) {
 
     fun remove(f: Favorite) { items.remove(f); save() }
 
+    /** The whole list, as agreed with another device. */
+    fun replace(all: List<Favorite>) { if (all != items.toList()) { items.clear(); items.addAll(all); save() } }
+
     private fun save() {
         val arr = JSONArray()
         items.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)) }
         sp.edit().putString("items", arr.toString()).apply()
+        onChange()
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FindInPage
@@ -124,7 +125,7 @@ class PageMenuActions(
 )
 
 @Composable
-fun PageMenuCard(tab: Tab, bookmarked: Boolean, dark: Boolean, canSend: Boolean, actions: PageMenuActions, onDismiss: () -> Unit) {
+fun PageMenuCard(tab: Tab, bookmarked: Boolean, dark: Boolean, canSend: Boolean, sendLabel: String, actions: PageMenuActions, onDismiss: () -> Unit) {
     FloatingCard(onDismiss) {
         SiteHeader(tab.url, tab.title.ifBlank { hostOrUrl(tab.url) }, hostOrUrl(tab.url)) {
             RoundButton(if (tab.secure) Icons.Rounded.Lock else Icons.Rounded.Warning, tr("O stronie"), size = 42.dp) { actions.site() }
@@ -144,7 +145,7 @@ fun PageMenuCard(tab: Tab, bookmarked: Boolean, dark: Boolean, canSend: Boolean,
                 QuickAction(Icons.AutoMirrored.Rounded.ArrowForward, tr("Dalej"), enabled = tab.canGoForward, onClick = actions.forward),
                 QuickAction(Icons.Rounded.Print, tr("Drukuj, PDF"), onClick = actions.print),
                 QuickAction(Icons.AutoMirrored.Rounded.AddToHomeScreen, tr("Na pulpit"), enabled = !tab.private, onClick = actions.homeScreen),
-                QuickAction(Icons.AutoMirrored.Rounded.Send, tr("Wyślij do Zen"), onClick = actions.send).takeIf { canSend },
+                QuickAction(Icons.AutoMirrored.Rounded.Send, sendLabel, onClick = actions.send).takeIf { canSend },
             )
         )
     }
@@ -296,13 +297,18 @@ private fun SwitchLine(title: String, detail: String?, checked: Boolean, onChang
 // ------------------------------------------------------------------ send to another device
 
 @Composable
-fun SendTabCard(sync: SyncService, onPick: (SyncService.Target) -> Unit, onDismiss: () -> Unit) {
+fun SendTabCard(sync: SyncService, computer: app.frost.browser.sync.Computer, onPage: () -> Unit, onClipboard: () -> Unit, onPick: (SyncService.Target) -> Unit, onDismiss: () -> Unit) {
     val p = palette()
     var targets by remember { mutableStateOf<List<SyncService.Target>?>(null) }
     LaunchedEffect(Unit) { targets = sync.sendTargets() }
     FloatingCard(onDismiss) {
         Text(tr("Wyślij kartę"), color = p.content, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp, bottom = 6.dp))
+        computer.peer?.let { c ->
+            MenuLine(Icons.Rounded.Computer, c.name) { onPage() }
+            MenuLine(Icons.Rounded.ContentPaste, tr("Schowek na: %s", c.name)) { onClipboard() }
+        }
         when {
+            computer.peer != null && (sync.account !is app.frost.browser.sync.AccountState.SignedIn || targets?.isEmpty() == true) -> Unit
             targets == null -> Text(tr("Szukam urządzeń…"), color = p.secondary, fontSize = 14.sp, modifier = Modifier.padding(10.dp))
             targets!!.isEmpty() -> Text(tr("Nie widzę innych urządzeń na tym koncie. Zaloguj się w Zen tym samym kontem Mozilla."), color = p.secondary, fontSize = 14.sp, modifier = Modifier.padding(10.dp))
             else -> targets!!.forEach { t -> MenuLine(if (t.desktop) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid, t.name) { onPick(t) } }

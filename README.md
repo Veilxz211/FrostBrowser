@@ -53,6 +53,8 @@ It's still young and not fully polished. Some things will be rough around the ed
 
 **Works like a browser should.** Fullscreen video with picture-in-picture, music that plays on in the background with controls in the notification, camera, microphone and location with a question per site, web notifications, photo and file uploads, passkeys, encrypted DNS, clear error pages and undo for closed tabs.
 
+**Together with your PC.** Connect Frost on Windows once, by comparing six digits, and the two share open tabs, history, favourites and the clipboard, and send pages to each other. Straight over your own Wi-Fi, encrypted, with no account and no server ([how it works](docs/link.md)).
+
 **And also**
 - Hold a link or an image to open it in a new, background or private tab, copy, share or save it
 - Dark pages: sites without a dark look get one, with a switch per site

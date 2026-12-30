@@ -212,6 +212,11 @@ class Prefs(context: Context) {
     /** Tabs untouched for this long are moved to the archive. 0 = never. */
     var archiveAfterHours by int("archive_hours", 24)
 
+    // ---- shared with Frost on a computer ----
+    var shareTabs by bool("share_tabs", true)
+    var shareHistory by bool("share_history", true)
+    var shareFavorites by bool("share_favorites", true)
+
     // ---- state ----
     var tabsJson by string("tabs", "[]")
     var archiveJson by string("archive", "[]")

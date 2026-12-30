@@ -680,8 +680,12 @@ fun BrowserScreen(
     // ---- tabs sent from Zen or another phone ----
     var arrived by remember { mutableStateOf<List<SyncService.ReceivedTab>>(emptyList()) }
     DisposableEffect(app.sync) {
-        app.sync.onTabsReceived = { list -> haptics.magic(); arrived = list }
-        onDispose { app.sync.onTabsReceived = {} }
+        app.sync.onTabsReceived = { list ->
+            haptics.magic()
+            list.filter { it.keep }.forEach { t -> tabs.open(t.url, select = false).also { if (t.title.isNotBlank()) it.title = t.title } }
+            arrived = (list + arrived).distinct()
+        }
+        onDispose { app.sync.onTabsReceived = null }
     }
     LaunchedEffect(arrived) { if (arrived.isNotEmpty()) { delay(20_000); arrived = emptyList() } }
 
@@ -717,10 +721,9 @@ fun BrowserScreen(
 
     // ---- open tabs -> other devices (Zen sees them after the debounced upload) ----
     fun publishTabs() {
-        if (app.sync.account !is AccountState.SignedIn) return
-        app.sync.publishLocalTabs(
-            tabs.tabs.filter { !it.private }.map { SyncService.LocalTab(it.url, it.title, it.lastActive) }
-        )
+        val open = tabs.tabs.filter { !it.private }.map { SyncService.LocalTab(it.url, it.title, it.lastActive) }
+        app.computer.publish(open)
+        if (app.sync.account is AccountState.SignedIn) app.sync.publishLocalTabs(open)
     }
     LaunchedEffect(tabs.tabs.size, selected?.id, app.sync.account) { delay(800); publishTabs() }
     LaunchedEffect(showLibrary) { if (showLibrary) app.sync.syncTabsNow() }
@@ -1258,7 +1261,10 @@ fun BrowserScreen(
                 val first = remember { arrived.first() }
                 ActionChip(tr("Z %s: %s", first.from ?: "Zen", first.title.ifBlank { hostOrUrl(first.url) }), tr("Otwórz"), Icons.AutoMirrored.Rounded.ArrowForward) {
                     pageEnter = PageEnter.Pop
-                    arrived.forEachIndexed { i, t -> tabs.open(t.url, select = i == 0) }
+                    arrived.forEachIndexed { i, t ->
+                        val here = if (t.keep) tabs.tabs.lastOrNull { !it.private && it.url == t.url } else null
+                        if (here == null) tabs.open(t.url, select = i == 0) else if (i == 0) tabs.select(here)
+                    }
                     arrived = emptyList()
                 }
             }
@@ -1323,7 +1329,7 @@ fun BrowserScreen(
         PopHost(current.takeIf { pageMenu }) { t ->
             fun go(block: () -> Unit): () -> Unit = { pageMenu = false; block() }
             PageMenuCard(
-                t, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = app.sync.account is AccountState.SignedIn && !t.private,
+                t, bookmarked, dark = prefs.isDark(PopupGuard.siteOf(t.url)), canSend = (app.sync.account is AccountState.SignedIn || app.computer.peer != null) && !t.private, sendLabel = if (app.computer.peer != null) tr("Wyślij") else tr("Wyślij do Zen"),
                 actions = PageMenuActions(
                     dark = { PopupGuard.siteOf(t.url)?.let { site -> prefs.flipDark(site); app.pages.refreshLooks(); haptics.confirm() } },
                     forward = go { tabs.goForward(t) },
@@ -1340,7 +1346,16 @@ fun BrowserScreen(
         }
         PopHost(current.takeIf { siteInfo }) { t -> SiteCard(t, app) { siteInfo = false } }
         PopHost(current.takeIf { sendTab }) { t ->
-            SendTabCard(app.sync, onPick = { target ->
+            val done = { ok: Boolean? ->
+                sendTab = false
+                if (ok == null) haptics.error() else haptics.magic()
+                Toast.makeText(context, when (ok) {
+                    null -> tr("W schowku nie ma tekstu")
+                    true -> tr("Wysłano do: %s", app.computer.peer?.name.orEmpty())
+                    false -> tr("Komputer dostanie to, gdy będzie w zasięgu")
+                }, Toast.LENGTH_SHORT).show()
+            }
+            SendTabCard(app.sync, app.computer, onPage = { done(app.computer.sendPage(t.url, t.title)) }, onClipboard = { done(app.computer.sendClipboard()) }, onPick = { target ->
                 sendTab = false
                 scope.launch {
                     val ok = app.sync.sendTab(target, t.url, t.title)
@@ -1498,6 +1513,7 @@ fun BrowserScreen(
             LibrarySheet(
                 initialSection = librarySection,
                 sync = app.sync,
+                computer = app.computer,
                 onOpen = { openUrl(it) },
                 onSignIn = { signIn() },
                 onDismiss = { showLibrary = false },

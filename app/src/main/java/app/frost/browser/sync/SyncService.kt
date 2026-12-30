@@ -184,7 +184,7 @@ class SyncService(private val context: Context) {
                         .mapNotNull { it.command as? mozilla.components.concept.sync.DeviceCommandIncoming.TabReceived }
                         .flatMap { c -> c.entries.map { ReceivedTab(it.url, it.title, c.from?.displayName) } }
                         .filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
-                    if (received.isNotEmpty()) post { onTabsReceived(received) }
+                    if (received.isNotEmpty()) post { received(received) }
                 }
             },
             ProcessLifecycleOwner.get(),
@@ -400,10 +400,15 @@ class SyncService(private val context: Context) {
 
     // ---- "send tab" ----
 
-    data class ReceivedTab(val url: String, val title: String, val from: String?)
+    /** [keep]: it opens in the background right away, so it can't get lost. */
+    data class ReceivedTab(val url: String, val title: String, val from: String?, val keep: Boolean = false)
 
     /** Tabs another device sent here. */
-    var onTabsReceived: (List<ReceivedTab>) -> Unit = {}
+    var onTabsReceived: ((List<ReceivedTab>) -> Unit)? = null
+        set(v) { field = v; if (v != null && early.isNotEmpty()) { val l = early.toList(); early.clear(); v(l) } }
+    /** What came before there was a screen to show it on. */
+    private val early = mutableListOf<ReceivedTab>()
+    fun received(list: List<ReceivedTab>) { onTabsReceived?.invoke(list) ?: early.addAll(list) }
 
     /** A device that can take a tab. */
     data class Target(val id: String, val name: String, val desktop: Boolean)

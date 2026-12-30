@@ -82,6 +82,11 @@ class MainActivity : ComponentActivity() {
         app.sync.checkForTabs()
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.computer.onStart()
+    }
+
     override fun onPause() {
         super.onPause()
         app.tabs.persist()
@@ -89,6 +94,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) app.computer.onStop()
         if (app.prefs.lockPrivate && !pip.value && !isChangingConfigurations && app.tabs.tabs.any { it.private }) app.privateLocked = true
         // the floating window was closed: that means stop, not "play on in secret"
         if (pip.value && !isChangingConfigurations) app.media.pause()

@@ -28,6 +28,8 @@ class BrowserApp : Application() {
     val webChannel by lazy { WebChannel(sync) }
     val downloads by lazy { app.frost.browser.engine.Downloads(this) { runtime } }
     val favorites by lazy { app.frost.browser.util.Favorites(this) }
+    /** Frost on the user's computer, in the same network. */
+    val computer by lazy { app.frost.browser.sync.Computer(this) }
     val adBlock by lazy { app.frost.browser.engine.AdBlock(prefs) }
     val popupGuard by lazy { app.frost.browser.engine.PopupGuard(prefs, pages) }
     val pages by lazy {
@@ -101,7 +103,7 @@ class BrowserApp : Application() {
             tm.popupGuard = popupGuard
             tm.media = media
             pages.onIcon = { session, page, icon -> if (tm.tabOf(session)?.private == false) icons.learn(page, icon) }
-            tm.onVisit = { url, typed -> if (prefs.recordHistory) sync.recordVisit(url, typed) }
+            tm.onVisit = { url, typed -> if (prefs.recordHistory) { sync.recordVisit(url, typed); computer.visited() } }
             tm.onTitle = { url, title -> if (prefs.recordHistory) sync.recordTitle(url, title) }
             tm.isVisited = { urls -> sync.history.getVisited(urls) }
             tm.onDownload = { response, private -> downloads.start(response, private) }

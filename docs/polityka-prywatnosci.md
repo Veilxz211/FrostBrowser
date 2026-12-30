@@ -25,6 +25,7 @@ Wszystkie te dane możesz usunąć w Ustawieniach (Prywatność i bezpieczeństw
 - **Pobieranie plików.** Pliki trafiają do folderu Pobrane w telefonie.
 - **Ochrona silnika Gecko.** Silnik przeglądarki (Gecko, Mozilla) może pobierać listy znanych elementów śledzących i niebezpiecznych stron, żeby je blokować.
 - **Szyfrowany DNS (domyślnie wyłączony).** Jeśli go włączysz, zapytania o adresy stron trafiają do wybranego dostawcy (Cloudflare, Quad9 albo AdGuard) zamiast do Twojego operatora.
+- **Połączenie z Frostem na komputerze (tylko gdy je włączysz).** Otwarte karty (bez prywatnych), historia, polubione oraz strony i schowek, które wyślesz, idą prosto z telefonu do Twojego komputera w tej samej sieci, zaszyfrowane kluczem, który znają tylko te dwa urządzenia. Nie przechodzą przez żaden serwer. Każdą z tych rzeczy możesz wyłączyć, a całe połączenie rozłączyć w Ustawieniach.
 - **Tłumaczenie stron** odbywa się w telefonie. Silnik pobiera tylko modele języków z serwerów Mozilli.
 - **Szukanie obrazem i głosem (tylko gdy ich użyjesz).** „Szukaj tym obrazem” wysyła adres obrazu do Google Lens. Szukanie głosem korzysta z rozpoznawania mowy zainstalowanego w telefonie.
 - **Przycisk „Zostaw napiwek na GitHubie”.** Otwiera stronę GitHub Sponsors. Frost niczego tam nie przekazuje, a ewentualne wsparcie obsługuje GitHub według swojej polityki prywatności.

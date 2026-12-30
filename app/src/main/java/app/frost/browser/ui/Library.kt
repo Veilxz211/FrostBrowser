@@ -69,6 +69,7 @@ private val sections = listOf("Inne urządzenia", "Zakładki", "Historia")
 @Composable
 fun LibrarySheet(
     sync: SyncService,
+    computer: app.frost.browser.sync.Computer,
     initialSection: Int = 0,
     onOpen: (String) -> Unit,
     onSignIn: () -> Unit,
@@ -78,15 +79,20 @@ fun LibrarySheet(
     val haptics = LocalHaptics.current
     val scope = rememberCoroutineScope()
     // without a Firefox account (public edition) there are no other devices to show
-    val ids = if (sync.available) listOf(0, 1, 2) else listOf(1, 2)
+    val ids = if (sync.available || computer.peer != null) listOf(0, 1, 2) else listOf(1, 2)
     var section by remember { mutableIntStateOf(if (initialSection in ids) initialSection else ids.first()) }
     var devices by remember { mutableStateOf<List<DeviceTabs>?>(null) }
     var bookmarks by remember { mutableStateOf<List<BookmarkNode>?>(null) }
     var history by remember { mutableStateOf<List<VisitInfo>?>(null) }
 
-    LaunchedEffect(section, sync.lastSyncedAt) {
+    LaunchedEffect(section, sync.lastSyncedAt, computer.tabs) {
         when (section) {
-            0 -> devices = sync.otherDevicesTabs()
+            0 -> {
+                // the computer at home first; what comes through the account takes longer
+                val here = computer.peer?.takeIf { computer.tabs.isNotEmpty() }?.let { listOf(DeviceTabs("computer", it.name, true, computer.tabs)) }.orEmpty()
+                if (here.isNotEmpty() && devices == null) devices = here
+                devices = here + sync.otherDevicesTabs()
+            }
             1 -> bookmarks = sync.allBookmarks()
             else -> history = sync.recentHistory()
         }
@@ -127,7 +133,8 @@ fun LibrarySheet(
                 val signedIn = sync.account is AccountState.SignedIn
                 when (s) {
                     0 -> when {
-                        !signedIn -> Empty(tr("Zaloguj się kontem Mozilla, żeby zobaczyć karty otwarte w Zen na komputerze."), tr("Zaloguj się"), onSignIn)
+                        devices.isNullOrEmpty() && !signedIn && computer.peer != null -> Empty(tr("Brak kart z komputera. Pojawią się, gdy otworzysz na nim Frosta."))
+                        devices.isNullOrEmpty() && !signedIn -> Empty(tr("Zaloguj się kontem Mozilla, żeby zobaczyć karty otwarte w Zen na komputerze."), tr("Zaloguj się"), onSignIn)
                         devices == null -> Empty(tr("Wczytuję…"))
                         devices!!.isEmpty() -> Empty(
                             if (sync.syncing) tr("Synchronizuję…") else tr("Brak kart z innych urządzeń. Otwórz coś w Zen i zsynchronizuj."),

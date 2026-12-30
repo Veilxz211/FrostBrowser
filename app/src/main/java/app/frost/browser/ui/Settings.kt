@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Https
@@ -124,6 +125,7 @@ import org.mozilla.geckoview.StorageController
 /** The rooms of the settings; the first screen lists them. */
 private enum class Room(val title: String, val icon: ImageVector) {
     Account("Konto Firefox", Icons.Rounded.AccountCircle),
+    Computer("Komputer", Icons.Rounded.Computer),
     Look("Wygląd", Icons.Rounded.Palette),
     Start("Ekran główny", Icons.Rounded.Home),
     Bar("Pasek, gesty i wibracje", Icons.Rounded.Swipe),
@@ -138,6 +140,7 @@ private enum class Room(val title: String, val icon: ImageVector) {
 
 /** What the settings' own search looks through: the name of each switch and where it is. */
 private val index: List<Pair<String, Room>> = listOf(
+    Room.Computer to listOf("Połącz z komputerem", "Wyślij schowek", "Rozłącz komputer"),
     Room.Look to listOf("Motyw", "Ciemne strony", "Rozmycie", "Kolor", "Ogranicz animacje"),
     Room.Start to listOf("Tło", "Powitanie", "Polubione na ekranie głównym", "Często odwiedzane"),
     Room.Bar to listOf("Rozmiar paska", "Krycie paska", "Chowaj pasek przy przewijaniu", "Przesuń pasek, aby zmienić kartę", "Pociągnij w dół, aby odświeżyć", "Ściśnij, aby streścić", "Wibracje"),
@@ -199,6 +202,7 @@ fun SettingsSheet(app: BrowserApp, onSignIn: () -> Unit, onDismiss: () -> Unit, 
                 when (r) {
                     null -> Hall(app, query, onQuery = { query = it }) { haptics.tap(); room = it }
                     Room.Account -> AccountRoom(app, onSignIn)
+                    Room.Computer -> ComputerRoom(app)
                     Room.Look -> LookRoom(app)
                     Room.Start -> StartRoom(app)
                     Room.Bar -> BarRoom(app)
@@ -259,6 +263,11 @@ private fun Hall(app: BrowserApp, query: String, onQuery: (String) -> Unit, onOp
             },
             strong = true,
         ) { onOpen(it) }
+    }
+
+    Rows(listOf(Room.Computer)) {
+        val c = app.computer
+        RoomRow(it.icon, c.peer?.name ?: tr(it.title), if (c.peer == null) tr("Połącz z Frostem na Windows") else computerState(c), strong = !app.sync.available) { onOpen(it) }
     }
 
     // the switches people reach for most
@@ -588,6 +597,88 @@ private fun BlockingRoom(app: BrowserApp, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ Frost on the computer
+
+private fun computerState(c: app.frost.browser.sync.Computer): String = when {
+    c.up -> tr("Połączony")
+    c.seen == 0L -> tr("Czekam na komputer")
+    else -> tr("Ostatnio: %s", android.text.format.DateUtils.getRelativeTimeSpanString(c.seen, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS))
+}
+
+@Composable
+private fun ComputerRoom(app: BrowserApp) {
+    val c = app.computer
+    val p = palette()
+    val prefs = app.prefs
+    val haptics = LocalHaptics.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // nobody may find the phone once this screen is gone
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { c.wait(false) } }
+    LaunchedEffect(c.peer) { if (c.peer != null) haptics.magic() }
+    @Composable fun Text2(text: String) = Text(text, color = p.secondary, fontSize = 14.sp, lineHeight = 20.sp)
+
+    val code = c.code
+    val peer = c.peer
+    if (peer == null) {
+        Card {
+            if (code != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(code.first, color = p.content, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text2(tr("Czy komputer pokazuje te same cyfry?"))
+                Text(code.second.take(3) + " " + code.second.drop(3), color = p.content, fontSize = 46.sp, lineHeight = 60.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
+                if (code.third) Text(tr("Potwierdź jeszcze na komputerze"), color = p.accentInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                else {
+                    PrimaryButton(tr("Tak, te same")) { haptics.confirm(); c.answer(true) }
+                    Spacer(Modifier.height(8.dp))
+                    SoftButton(tr("Nie")) { haptics.dismiss(); c.answer(false) }
+                }
+            } else {
+                Label(tr("Połącz z komputerem"))
+                Text2(tr("Karty, historia, polubione i schowek po obu stronach. Bez konta, prosto przez Wi-Fi."))
+                Gap()
+                listOf(tr("Połącz telefon i komputer z tą samą siecią Wi-Fi"), tr("Naciśnij tutaj Połącz"), tr("We Froście na komputerze naciśnij Alt+T i wybierz ten telefon")).forEachIndexed { i, t ->
+                    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(p.chip), contentAlignment = Alignment.Center) { Text("${i + 1}", color = p.accentInk, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.width(12.dp))
+                        Text(t, color = p.content, fontSize = 15.sp, lineHeight = 20.sp)
+                    }
+                }
+                Gap()
+                if (c.failed) { Text(tr("Nie połączono. Spróbuj jeszcze raz."), color = p.danger, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp)) }
+                if (c.waiting) SoftButton(tr("Czekam na komputer…")) { haptics.fall(); c.wait(false) }
+                else PrimaryButton(tr("Połącz")) { haptics.tap(); c.wait(true) }
+            }
+        }
+        return
+    }
+
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(if (c.up) Color(0xFF22B86B) else p.secondary.copy(alpha = 0.5f)))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(peer.name, color = p.content, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(computerState(c), color = p.secondary, fontSize = 13.sp)
+            }
+        }
+        Gap()
+        SoftButton(tr("Wyślij schowek")) {
+            val ok = c.sendClipboard()
+            if (ok == null) haptics.error() else haptics.magic()
+            android.widget.Toast.makeText(context, when (ok) { null -> tr("W schowku nie ma tekstu"); true -> tr("Wysłano do: %s", peer.name); false -> tr("Komputer dostanie to, gdy będzie w zasięgu") }, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    Card {
+        Toggle(tr("Otwarte karty"), tr("Prywatne nigdy. Karty z komputera są w Bibliotece."), prefs.shareTabs) { prefs.shareTabs = it; c.changed() }
+        Line()
+        Toggle(tr("Historia"), tr("Strony odwiedzone tu i tam trafiają do obu historii"), prefs.shareHistory) { prefs.shareHistory = it; c.changed() }
+        Line()
+        Toggle(tr("Polubione"), tr("Dodane lub usunięte na jednym zmienią się też na drugim"), prefs.shareFavorites) { prefs.shareFavorites = it; c.changed() }
+    }
+    Text(tr("Urządzenia widzą się w tej samej sieci Wi-Fi, gdy Frost jest na ekranie telefonu. Wszystko idzie prosto między nimi i jest zaszyfrowane."), color = p.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 8.dp))
+    ConfirmButton(tr("Rozłącz komputer")) { c.disconnect() }
 }
 
 @Composable
