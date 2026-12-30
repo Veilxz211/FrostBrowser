@@ -3,7 +3,7 @@ use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{coun
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Which { History, Downloads, Favorites, Settings }
+pub enum Which { History, Downloads, Favorites, Phone, Settings }
 
 pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, search: String, fresh: bool, sure: Option<(&'static str, f64)>, page: usize, late: bool }
 /// The page of the settings with all shortcuts.
@@ -15,18 +15,21 @@ impl Panels {
     pub fn open_at(&mut self, w: Which, page: usize) { self.open(w); self.page = page; }
     pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
     pub fn is_open(&self) -> bool { self.open }
+    pub fn which(&self) -> Which { self.which }
+    /// Another one in the same place.
+    pub fn swap(&mut self, w: Which) { let s = self.s; self.open(w); self.s = s; self.s.go(1.0); }
 }
 
 /// Lays rows out one under another inside a scrolled area.
-struct List<'a> { ui: &'a Ui, p: Painter, view: Rect, y: f32, alpha: f32, live: bool, i: usize }
+pub(crate) struct List<'a> { pub ui: &'a Ui, pub p: Painter, pub view: Rect, pub y: f32, pub alpha: f32, live: bool, i: usize }
 impl List<'_> {
-    fn row(&mut self, h: f32) -> Option<Rect> {
+    pub fn row(&mut self, h: f32) -> Option<Rect> {
         let r = Rect::from_min_size(pos2(self.view.left(), self.y), vec2(self.view.width(), h));
         self.y += h;
         self.i += 1;
         r.intersects(self.view).then_some(r)
     }
-    fn click(&self, r: Rect, id: impl std::hash::Hash + std::fmt::Debug) -> egui::Response { self.ui.interact(if self.live { r.intersect(self.view) } else { Rect::NOTHING }, self.ui.scope_id().with(("panel", id)), Sense::click()) }
+    pub fn click(&self, r: Rect, id: impl std::hash::Hash + std::fmt::Debug) -> egui::Response { self.ui.interact(if self.live { r.intersect(self.view) } else { Rect::NOTHING }, self.ui.scope_id().with(("panel", id)), Sense::click()) }
 }
 
 enum Do { Open(String), Forget(String), ClearHistory, File(String), Show(String), Cancel(u64), Drop(u64), Unlike(String), ClearDownloads }
@@ -64,19 +67,20 @@ impl Frost {
         draw::panel(&painter, r, 28.0, a(if p.dark { p.pop } else { p.base }, al), a(p.outline, al));
 
         let which = self.panels.which;
-        let title = match which { Which::History => tr("Historia", "History"), Which::Downloads => tr("Pobrane", "Downloads"), Which::Favorites => tr("Ulubione", "Favourites"), Which::Settings => tr("Ustawienia", "Settings") };
+        let title = match which { Which::History => tr("Historia", "History"), Which::Downloads => tr("Pobrane", "Downloads"), Which::Favorites => tr("Ulubione", "Favourites"), Which::Phone => tr("Telefon", "Phone"), Which::Settings => tr("Ustawienia", "Settings") };
         let head = Rect::from_min_size(r.min, vec2(r.width(), 68.0));
         let mut x = head.left() + 28.0;
         // history, downloads and favourites live side by side
-        let sides = [(Which::History, tr("Historia", "History")), (Which::Favorites, tr("Ulubione", "Favourites")), (Which::Downloads, tr("Pobrane", "Downloads"))];
+        let sides = [(Which::History, tr("Historia", "History")), (Which::Favorites, tr("Ulubione", "Favourites")), (Which::Downloads, tr("Pobrane", "Downloads")), (Which::Phone, if phone { tr("Komputer", "Computer") } else { tr("Telefon", "Phone") })];
+        let sides = &sides[..if phone { 3 } else { 4 }];
         if which == Which::Settings { draw::label(&painter, pos2(x, head.center().y + 2.0), Align2::LEFT_CENTER, title, draw::bold(22.0), a(p.content, al), 400.0); }
         else {
-            for (w, name) in sides {
+            for &(w, name) in sides {
                 let on = w == which;
                 let g = draw::line(&painter, name, if on { draw::bold(20.0) } else { draw::semi(16.0) }, a(if on { p.content } else { p.secondary }, al), 220.0);
                 let q = Rect::from_min_size(pos2(x, head.top()), vec2(g.size().x + 18.0, head.height()));
                 draw::put(&painter, g, pos2(x, head.center().y + 2.0), Align2::LEFT_CENTER);
-                if ui.interact(q, ui.scope_id().with(("side", name)), Sense::click()).clicked() && !on { let s = self.panels.s; self.panels.open(w); self.panels.s = s; }
+                if ui.interact(q, ui.scope_id().with(("side", name)), Sense::click()).clicked() && !on { self.panels.swap(w); }
                 x += q.width();
             }
         }
@@ -103,7 +107,7 @@ impl Frost {
         let clip = painter.with_clip_rect(view);
         let mut l = List { ui, p: clip, view, y: view.top() - self.panels.scroll.at, alpha: al, live: self.panels.open, i: 0 };
         let top = l.y;
-        let todo = match which { Which::History => self.history_list(&mut l), Which::Downloads => self.download_list(&mut l), _ => self.favorite_list(&mut l) };
+        let todo = match which { Which::History => self.history_list(&mut l), Which::Downloads => self.download_list(&mut l), Which::Phone => self.phone_list(&mut l).map(Do::Open), _ => self.favorite_list(&mut l) };
         let most = l.y - top + 16.0 - view.height();
         let mut sc = std::mem::replace(&mut self.panels.scroll, Scroll::new());
         sc.run(ui, view, "panel list", most, self.dt, &mut self.moving, false);
@@ -129,7 +133,7 @@ impl Frost {
     }
 
     /// A button that wants to be pressed twice.
-    fn twice(&mut self, l: &mut List, name: &'static str, what: &str) -> bool {
+    pub(crate) fn twice(&mut self, l: &mut List, name: &'static str, what: &str) -> bool {
         let Some(r) = l.row(46.0) else { return false };
         let p = self.p;
         let armed = self.panels.sure.is_some_and(|(n, t)| n == name && self.time - t < 4.0);
@@ -163,7 +167,7 @@ impl Frost {
         if xq.clicked() { return Some(cross); }
         q.clicked().then(|| Do::Open(url.into()))
     }
-    fn section(&self, l: &mut List, name: &str) {
+    pub(crate) fn section(&self, l: &mut List, name: &str) {
         if let Some(r) = l.row(38.0) { draw::label(&l.p, pos2(r.left() + 12.0, r.bottom() - 14.0), Align2::LEFT_CENTER, name, draw::semi(12.5), a(self.p.ink, l.alpha), r.width()); }
     }
 
@@ -237,9 +241,9 @@ impl Frost {
         let phone = self.form == Form::Phone;
         let mut pages = vec![
             (Page::Bar, icon::SIDEBAR_SIMPLE, tr("Pasek i układ", "Bar and layout")), (Page::Tabs, icon::CARDS_THREE, tr("Karty", "Tabs")), (Page::Look, icon::PAINT_BRUSH, tr("Wygląd", "Look")), (Page::Start, icon::HOUSE, tr("Ekran startowy", "Start screen")),
-            (Page::Search, icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (Page::Privacy, icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (Page::Web, icon::BROWSER, tr("Strony", "Pages")), (Page::Keys, icon::KEYBOARD, tr("Skróty", "Shortcuts")), (Page::About, icon::INFO, tr("O Froście", "About Frost")),
+            (Page::Search, icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (Page::Privacy, icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (Page::Web, icon::BROWSER, tr("Strony", "Pages")), (Page::Keys, icon::KEYBOARD, tr("Skróty", "Shortcuts")), (Page::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone")), (Page::About, icon::INFO, tr("O Froście", "About Frost")),
         ];
-        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Tabs | Page::Start | Page::Keys)); }
+        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Tabs | Page::Start | Page::Keys | Page::Phone)); }
         let cur = self.panels.page.min(pages.len() - 1);
         let mut list = view;
         if phone { list.min.y += 52.0; } else { list.min.x += 196.0; }
@@ -346,6 +350,7 @@ impl Frost {
                     crate::dock::keys(&l.p, pos2(r.right() - 12.0, r.center().y), k, p, al);
                 }
             },
+            Page::Phone => self.phone_page(&mut l, &mut pr),
             Page::About => {
                 if let Some(r) = l.row(150.0) {
                     let c = pos2(r.center().x, r.top() + 52.0);
@@ -417,7 +422,7 @@ impl Frost {
         if side != Side::Bottom && !slim && !pr.top_bar { self.flip(l, tr("Przyciski okna w rogu", "Window buttons in the corner"), tr("Wyłączone: są na pasku, a strona ma więcej miejsca", "Off: they are on the bar and the page has more room"), &mut pr.corner); }
     }
 
-    fn note(&mut self, l: &mut List, words: &str) {
+    pub(crate) fn note(&mut self, l: &mut List, words: &str) {
         let Some(r) = l.row(52.0) else { return };
         let g = l.p.layout(words.into(), draw::text(13.0), a(self.p.secondary, l.alpha), r.width() - 24.0);
         l.p.galley(pos2(r.left() + 12.0, r.top() + 8.0), g, self.p.secondary);
@@ -479,7 +484,7 @@ impl Frost {
         draw::label(&l.p, pos2(r.left() + 12.0, r.center().y - dy), Align2::LEFT_CENTER, title, draw::semi(14.5), a(p.content, l.alpha), r.width() - room);
         if !sub.is_empty() { draw::label(&l.p, pos2(r.left() + 12.0, r.center().y + 10.5), Align2::LEFT_CENTER, sub, draw::text(12.5), a(p.secondary, l.alpha), r.width() - room); }
     }
-    fn flip(&mut self, l: &mut List, title: &str, sub: &str, v: &mut bool) {
+    pub(crate) fn flip(&mut self, l: &mut List, title: &str, sub: &str, v: &mut bool) {
         let Some(r) = l.row(58.0) else { return };
         let q = l.click(r, ("flip", l.i));
         if q.hovered() { l.p.rect_filled(r.shrink2(vec2(0.0, 1.0)), draw::radius(16.0), a(self.p.hover, l.alpha)); }
@@ -487,7 +492,7 @@ impl Frost {
         switch(&l.p, pos2(r.right() - 34.0, r.center().y), *v, self.p, l.alpha);
         if q.clicked() { *v = !*v; self.cmds.push(Cmd::Tick(0.5)); }
     }
-    fn button_row(&mut self, l: &mut List, title: &str, sub: &str, what: &str) -> bool {
+    pub(crate) fn button_row(&mut self, l: &mut List, title: &str, sub: &str, what: &str) -> bool {
         let Some(r) = l.row(60.0) else { return false };
         self.words(l, r, title, sub, 130.0);
         let g = draw::line(&l.p, what, draw::semi(13.5), a(self.p.ink, l.alpha), 100.0);
@@ -536,7 +541,7 @@ impl Frost {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Bar, Tabs, Look, Start, Search, Privacy, Web, Keys, About }
+enum Page { Bar, Tabs, Look, Start, Search, Privacy, Web, Keys, Phone, About }
 
 /// A window in small: the bar and the page as they would lie.
 fn little(p: &Painter, r: Rect, (side, style, slim): (Side, Style, bool), pal: Palette, al: f32) {

@@ -7,6 +7,8 @@
 pub mod app;
 pub mod draw;
 pub mod i18n;
+pub mod link;
+mod linked;
 pub mod math;
 pub mod store;
 pub mod theme;

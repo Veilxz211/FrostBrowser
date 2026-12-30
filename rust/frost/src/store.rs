@@ -42,6 +42,10 @@ pub struct Prefs {
     pub clean_links: bool,
     pub save_passwords: bool,
     pub dark_pages: bool,
+    /// What a computer and a phone have in common.
+    pub share_tabs: bool,
+    pub share_history: bool,
+    pub share_favorites: bool,
     /// Without the narrow strip Google has along the left of its results.
     pub hide_rail: bool,
     pub restore: bool,
@@ -84,6 +88,7 @@ pub struct Prefs {
     pub show_favorites: bool,
     pub show_downloads: bool,
     pub show_private: bool,
+    pub show_phone: bool,
     pub show_cards: bool,
     pub tab_height: f32,
     pub tab_round: f32,
@@ -97,6 +102,8 @@ pub struct Prefs {
     // ---- the start screen
     pub start_search: bool,
     pub start_tiles: bool,
+    /// What is open on the phone.
+    pub start_phone: bool,
     pub aurora: f32,
 
     /// The shade of an accent of one's own, in degrees.
@@ -112,7 +119,7 @@ impl Prefs {
         let d = Prefs::default();
         Prefs {
             language: self.language, engine: self.engine, suggestions: self.suggestions, keep_history: self.keep_history, block_ads: self.block_ads, block_popups: self.block_popups,
-            refuse_cookies: self.refuse_cookies, clean_links: self.clean_links, save_passwords: self.save_passwords, dark_pages: self.dark_pages, hide_rail: self.hide_rail, restore: self.restore, ask_where: self.ask_where, tour: self.tour, ..d
+            refuse_cookies: self.refuse_cookies, clean_links: self.clean_links, save_passwords: self.save_passwords, dark_pages: self.dark_pages, hide_rail: self.hide_rail, share_tabs: self.share_tabs, share_history: self.share_history, share_favorites: self.share_favorites, restore: self.restore, ask_where: self.ask_where, tour: self.tour, ..d
         }
     }
     /// A file changed by hand can't bring the window out of shape.
@@ -130,12 +137,12 @@ impl Default for Prefs {
         Prefs {
             theme: ThemeMode::System, accent: Accent::Frost, bar: BarSize::Normal, reduce_motion: false, hide_on_scroll: true,
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
-            refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, hide_rail: true, restore: true, ask_where: false, greeting: true, tour: 0,
+            refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, hide_rail: true, share_tabs: true, share_history: true, share_favorites: true, restore: true, ask_where: false, greeting: true, tour: 0,
             glass: 40.0, page_glass: 30.0, blur: 24.0,
             side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, top_bar: true, address: 680.0, corner: false, brand: true, tiles: 8,
-            whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_cards: true,
+            whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_phone: true, show_cards: true,
             tab_height: 40.0, tab_round: 14.0, tab_look: TabLook::Soft, cross_always: false, previews: true, new_first: true, turn: Turn::Fade,
-            start_search: true, start_tiles: true, aurora: 60.0, hue: 210.0, pace: 100.0, size: 100.0,
+            start_search: true, start_tiles: true, start_phone: true, aurora: 60.0, hue: 210.0, pace: 100.0, size: 100.0,
         }
     }
 }
@@ -220,6 +227,11 @@ impl Store {
         if d & PERMITS != 0 { write(&self.dir, "permits.json", &self.permits); }
         if d & DOWNLOADS != 0 { write(&self.dir, "downloads.json", &self.downloads.iter().filter(|d| !d.private).collect::<Vec<_>>()); }
     }
+
+    pub fn save_as<T: Serialize>(&self, name: &str, what: &T) { write(&self.dir, name, what); }
+    pub fn load<T: DeserializeOwned + Default>(&self, name: &str) -> T { read(&self.dir, name) }
+    pub fn history_changed(&mut self) { if self.history.len() > MOST_VISITS { self.history.drain(..self.history.len() - MOST_VISITS); } self.dirty |= HISTORY; }
+    pub fn set_favorites(&mut self, all: Vec<Link>) { self.favorites = all; self.dirty |= FAVORITES; }
 
     pub fn set_session(&mut self, s: Session) { self.session = s; self.dirty |= SESSION; }
     pub fn permit(&mut self, origin: &str, kind: &str) -> Option<bool> { self.permits.get(&format!("{origin} {kind}")).copied() }

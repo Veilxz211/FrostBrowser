@@ -1,5 +1,5 @@
 //! The state of the browser, what the platform tells it and what it wants from the platform.
-use crate::{bar::Bar, dock::Dock, draw, i18n::{self, tr}, math::{Spring, lerp, lerp_rect, ramp}, menu::{Act, Crank}, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Download, DownloadState, Language, Link, Session, Side, Store, Style, Turn}, theme::{Palette, ThemeMode, mix}, urls};
+use crate::{bar::Bar, dock::Dock, draw, i18n::{self, tr}, linked::Linked, math::{Spring, lerp, lerp_rect, ramp}, menu::{Act, Crank}, overview::Overview, panels::Panels, popups::Popups, search::Search, store::{self, Download, DownloadState, Language, Link, Session, Side, Store, Style, Turn}, theme::{Palette, ThemeMode, mix}, urls};
 use egui::{Color32, Context, Key, Modifiers, Pos2, Rect, TextureHandle, Ui, pos2, vec2};
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
@@ -50,6 +50,8 @@ pub enum Cmd {
     OpenFile { path: String },
     ShowFile { path: String },
     CopyText(String),
+    /// Answered with [`Event::Clipboard`].
+    ReadClipboard,
     PrefsChanged,
     MakeDefault,
     Fullscreen(bool),
@@ -98,6 +100,9 @@ pub enum Event {
     AskLogin { id: TabId, token: u64, host: String },
     Download(Download),
     Toast { text: String },
+    Clipboard { text: String },
+    /// There is news from the other device.
+    Linked,
 }
 
 fn point<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Pos2, D::Error> { serde::Deserialize::deserialize(d).map(|[x, y]: [f32; 2]| pos2(x, y)) }
@@ -222,6 +227,7 @@ pub struct Frost {
     pub(crate) search: Search,
     pub(crate) panels: Panels,
     pub(crate) popups: Popups,
+    pub(crate) linked: Linked,
     saved_at: f64,
     pub(crate) start_in: Spring,
     turn: u64,
@@ -237,7 +243,7 @@ impl Frost {
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
             time: 0.0, dt: 0.0, moving: false, hits: vec![], holds: vec![], grips: vec![], veil: -1.0, frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
             fullscreen: false, strip: [-1.0; 3], corner_max: Rect::NOTHING, insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
-            panels: Panels::new(), popups: Popups::new(), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
+            panels: Panels::new(), popups: Popups::new(), linked: Linked::read(store.load("link.json")), saved_at: 0.0, start_in: Spring::glide(0.0), turn: 0, store,
         };
         f.speak();
         if f.store.prefs.restore {
@@ -400,6 +406,7 @@ impl Frost {
             tabs.push(Link { url: t.url.clone(), title: t.title.clone() });
         }
         self.store.set_session(Session { tabs, selected });
+        self.link_tabs();
     }
 
     // ---------------------------------------------------------------- icons
@@ -441,7 +448,7 @@ impl Frost {
                 if error.is_some() { t.top = None; }
                 t.snap_due = Some(time + 0.9);
                 let (url, title, private) = (t.url.clone(), t.title.clone(), t.private);
-                if error.is_none() && !private { self.store.visit(&url, &title); }
+                if error.is_none() && !private { self.store.visit(&url, &title); self.link_visit(); }
             }
             // what went wrong stays in sight until there is something better to show: engines try again by themselves
             Event::Painted { id } => if let Some(t) = self.tab_mut(id) { t.painted = true; t.error = None; t.snap_due = Some(time + 0.9); },
@@ -500,6 +507,8 @@ impl Frost {
             }
             Event::AskLogin { id, token, host } => self.popups.ask_login(id, token, host),
             Event::Download(d) => self.download(d),
+            Event::Clipboard { text } => self.send_text(&text),
+            Event::Linked => {}
             Event::Toast { text } => self.popups.toast(draw::icon::INFO, &text),
         }
     }
@@ -566,6 +575,8 @@ impl Frost {
                 self.prefs_changed();
             }
             Key::S if m.alt && !ctrl && self.form == Form::Desktop => self.flip_slim(),
+            Key::T if m.alt && self.form == Form::Desktop => self.panels.open(crate::panels::Which::Phone),
+            Key::W if m.alt && self.form == Form::Desktop => self.send_page(),
             Key::C if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Copy) },
             Key::N if m.alt && !ctrl => if self.selected.is_some() { self.act(Act::Dark) },
             Key::P if m.alt && !ctrl => self.on_current(|id| Cmd::Pip { id }),
@@ -676,6 +687,7 @@ impl Frost {
         self.holds.clear();
         self.grips.clear();
         self.frosts.clear();
+        self.link_poll(&ctx);
         let dark = match self.store.prefs.theme { ThemeMode::System => self.system_dark, ThemeMode::Light => false, ThemeMode::Dark => true };
         self.p = if self.over.private_shown(self.private()) { Palette::private() } else { Palette::new(dark, self.store.prefs.accent, self.store.prefs.hue) };
         // whatever happens to lie behind the window, the quieter words stay readable

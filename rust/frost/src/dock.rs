@@ -377,6 +377,7 @@ impl Frost {
         let mut keys: Vec<(&'static str, &'static str, Act, (&'static str, &'static str))> = vec![("settings", icon::GEAR_SIX, Act::Settings, (tr("Ustawienia", "Settings"), "Ctrl ,"))];
         if pr.show_history { keys.push(("history", icon::CLOCK_COUNTER_CLOCKWISE, Act::History, (tr("Historia", "History"), "Ctrl H"))); }
         if pr.show_favorites { keys.push(("favorites", icon::HEART, Act::Favorites, (tr("Ulubione", "Favourites"), "Ctrl ⇧ O"))); }
+        if pr.show_phone { keys.push(("phone", icon::DEVICE_MOBILE, Act::Phone, (tr("Telefon", "Phone"), "Alt T"))); }
         if pr.show_private { keys.push(("private", icon::DETECTIVE, Act::Private, (tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"))); }
         let files = pr.show_downloads || self.downloading().is_some() || self.bar.landed_now() > 0.0;
         if slim { keys.truncate(1); }
@@ -389,6 +390,8 @@ impl Frost {
             let b = place(i);
             let go = self.tap(ui, painter, d, b, Key { name, on: true, says });
             draw::glyph(painter, b.center(), g, 18.0, self.lit(true));
+            // a small light while the phone is around
+            if act == Act::Phone && self.linked.up { painter.circle_filled(b.center() + vec2(7.0, -8.0), 3.0, p.good); }
             if go { self.act(act); }
             i += 1;
         }
@@ -1085,6 +1088,8 @@ pub(crate) fn shortcuts() -> Vec<(&'static str, Vec<(&'static str, &'static str)
             ("Alt F", tr("Menu", "Menu")),
             ("Alt B", tr("Przenieś pasek na następny bok", "Move the bar to the next side")),
             ("Alt S", tr("Pasek z samymi ikonami", "A bar with only icons")),
+            ("Alt T", tr("Telefon", "Phone")),
+            ("Alt W", tr("Wyślij stronę na telefon", "Send the page to the phone")),
             ("F11", tr("Pełny ekran", "Full screen")),
             ("Ctrl H", tr("Historia", "History")),
             ("Ctrl J", tr("Pobrane", "Downloads")),

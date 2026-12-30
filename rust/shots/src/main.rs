@@ -253,7 +253,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 13] = [("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 14] = [("link", s_link), ("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -279,6 +279,30 @@ fn s_looks(out: PathBuf) {
     for dark in [false, true] {
         let mut s = Stage::new(if dark { "ld" } else { "ll" }, out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = true; if dark { st.prefs.side = Side::Right; } });
         s.step(100); s.to(s.frost.tab_place(1).unwrap().center()); s.step(60); s.shot(if dark { "looks_slim_dark" } else { "looks_slim" });
+    }
+}
+/// The phone: before it is met, while it is met, and after.
+fn s_link(out: PathBuf) {
+    use frost::link::{Found, News, Peer};
+    let (alt, none) = (Modifiers::ALT, Modifiers::NONE);
+    for (dark, n) in [(true, "link"), (false, "link_light")] {
+        let mut s = Stage::new(n, out.clone(), Form::Desktop, dark, tabs);
+        let id = "ab".to_owned();
+        s.step(90); s.key(Key::T, alt); s.step(60); s.shot(&format!("{n}_none"));
+        s.frost.link_news(News::Found(vec![Found { id: id.clone(), name: "Samsung Galaxy S25".into(), addr: "10.0.0.2:47815".parse().unwrap() }]));
+        s.step(20); s.shot(&format!("{n}_found"));
+        s.frost.link_news(News::Code { name: "Samsung Galaxy S25".into(), code: "482913".into() });
+        s.step(20); s.shot(&format!("{n}_code"));
+        s.frost.link_news(News::Paired(Peer { id, name: "Samsung Galaxy S25".into(), key: "00".repeat(32), addr: None }));
+        s.frost.link_news(News::Up { addr: "10.0.0.2:47815".parse().unwrap() });
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let far = |u: &str, t: &str, m: u64| serde_json::json!({ "url": u, "title": t, "at": now - m * 60 });
+        s.frost.link_news(News::Msg(serde_json::json!({ "k": "tabs", "tabs": [far("https://store.steampowered.com/app/753640", "Outer Wilds na Steam", 2), far("https://pl.wikipedia.org/wiki/Szron", "Szron – Wikipedia, wolna encyklopedia", 14), far("https://www.youtube.com/watch?v=1", "Lofi do nauki – YouTube", 75), far("https://allegro.pl/", "Allegro – atrakcyjne ceny", 1600)] })));
+        s.step(200); s.shot(&format!("{n}_tabs"));
+        s.key(Key::Escape, none); s.step(40); s.shot(&format!("{n}_bar"));
+        for _ in 0..8 { s.key(Key::W, Modifiers::CTRL); s.step(30); }
+        s.step(60); s.shot(&format!("{n}_start"));
+        s.key(Key::Comma, Modifiers::CTRL); s.step(60); s.click(frost::egui::pos2(436.0, 135.0 + 46.0 * 8.0)); s.step(30); s.shot(&format!("{n}_settings"));
     }
 }
 /// How things appear, picture after picture: they fade where they are.

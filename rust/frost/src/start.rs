@@ -31,7 +31,8 @@ impl Frost {
         let field = desktop && self.store.prefs.start_search;
         let (head, lift) = if field { (164.0, 80.0) } else { (84.0, 0.0) };
         let shown = !desktop || self.store.prefs.start_tiles;
-        let grid_h = if shown { rows as f32 * 108.0 } else { 0.0 } + lift;
+        let far_pages = if desktop { self.far_pages(3) } else { vec![] };
+        let grid_h = if shown { rows as f32 * 108.0 } else { 0.0 } + lift + if far_pages.is_empty() { 0.0 } else { 104.0 };
         let top = (area.center().y - (grid_h + 90.0) / 2.0 - 30.0).max(area.top() + 40.0);
         let far = if desktop { 0.0 } else { 1.0 };
         let rise = |i: usize| if desktop { k } else { ramp(k, 0.10 + 0.035 * i as f32, 0.52 + 0.035 * i as f32) };
@@ -49,6 +50,7 @@ impl Frost {
             crate::dock::keys(&painter, pos2(b.right() - 18.0, b.center().y), "Ctrl L", p, e);
             if q.clicked() { self.search.open(true, false, ""); }
         }
+        if !far_pages.is_empty() { self.far_row(ui, &far_pages, pos2(c, top + head + if !shown { 0.0 } else if tiles.is_empty() { 30.0 } else { rows as f32 * 108.0 + 8.0 }), (area.width() - 48.0).min(780.0), k); }
         if !shown { return; }
         if tiles.is_empty() {
             draw::label(&painter, pos2(c, top + head - 10.0), Align2::CENTER_CENTER, tr("Polub stronę, a znajdziesz ją tutaj", "Pages you like will wait for you here"), draw::text(15.0), a(p.secondary, rise(2)), area.width() - 40.0);
@@ -74,6 +76,28 @@ impl Frost {
             if r.clicked() { go = Some(l.url.clone()); }
         }
         if let Some(u) = go { self.cmds.push(Cmd::Tick(0.5)); self.open(&u, false, false); }
+    }
+
+    /// What was looked at last on the phone, to go on with it here.
+    fn far_row(&mut self, ui: &mut Ui, all: &[crate::linked::Far], at: egui::Pos2, width: f32, e: f32) {
+        let p = self.p;
+        let painter = ui.painter().clone();
+        draw::label(&painter, at + vec2(0.0, 10.0), Align2::CENTER_CENTER, tr("Na telefonie", "On the phone"), draw::semi(13.0), a(p.secondary, e), width);
+        let w = ((width - 12.0 * (all.len() - 1) as f32) / all.len() as f32).min(252.0);
+        let left = at.x - (w * all.len() as f32 + 12.0 * (all.len() - 1) as f32) / 2.0;
+        for (i, t) in all.iter().enumerate() {
+            let b = Rect::from_min_size(pos2(left + i as f32 * (w + 12.0), at.y + 28.0), vec2(w, 60.0));
+            let q = ui.interact(b, ui.scope_id().with(("far", i)), Sense::click());
+            let v = ui.ctx().animate_bool_with_time(q.id, q.hovered(), 0.12);
+            draw::shadow(&painter, b, 18.0, 18.0, if p.dark { 0.26 } else { 0.08 } * e);
+            draw::panel(&painter, b, 18.0, a(p.pop, 0.92 * e), a(mix(p.outline, p.accent, 0.6 * v), e));
+            let host = crate::urls::host(&t.url);
+            let tex = self.icon(&ui.ctx().clone(), &host);
+            draw::favicon(&painter, Rect::from_center_size(pos2(b.left() + 28.0, b.center().y), Vec2::splat(24.0)), tex.as_ref(), &host, e);
+            draw::label(&painter, pos2(b.left() + 50.0, b.center().y - 9.0), Align2::LEFT_CENTER, if t.title.is_empty() { &host } else { &t.title }, draw::semi(14.0), a(p.content, e), w - 64.0);
+            draw::label(&painter, pos2(b.left() + 50.0, b.center().y + 10.0), Align2::LEFT_CENTER, &format!("{host} · {}", crate::linked::ago(t.at)), draw::text(12.0), a(p.secondary, e), w - 64.0);
+            if q.clicked() { self.open(&t.url, false, false); }
+        }
     }
 
     /// Lies over the page area when a page could not be shown.

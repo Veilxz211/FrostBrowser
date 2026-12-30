@@ -3,7 +3,7 @@ use crate::{app::{Cmd, Form, Frost}, draw::{self, fill, icon}, i18n::tr, math::{
 use egui::{Align2, Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Favorites, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys }
+pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Favorites, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys, Phone, Send }
 
 pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, like: Shot, hover: [f32; 12] }
 
@@ -49,9 +49,11 @@ impl Frost {
                 Row { on: t.is_some_and(|t| t.muted), ..r(Act::Mute, icon::SPEAKER_X, tr("Wycisz kartę", "Mute tab"), "Ctrl M") },
                 r(Act::Pip, icon::PICTURE_IN_PICTURE, tr("Obraz w obrazie", "Picture in picture"), "Alt P"),
                 r(Act::Copy, icon::LINK, tr("Kopiuj adres", "Copy address"), "Alt C"),
+                r(Act::Send, icon::PAPER_PLANE_TILT, tr("Wyślij na telefon", "Send to the phone"), "Alt W"),
                 r(Act::Pdf, icon::FILE_PDF, tr("Zapisz jako PDF", "Save as PDF"), ""),
                 r(Act::Print, icon::PRINTER, tr("Drukuj", "Print"), "Ctrl P"),
             ];
+            if self.form == Form::Phone { v.retain(|r| r.act != Act::Send); }
             if self.form == Form::Desktop { v.push(r(Act::Dev, icon::CODE, tr("Narzędzia programisty", "Developer tools"), "F12")); }
             return v;
         }
@@ -68,7 +70,7 @@ impl Frost {
         }
         v.push(r(Act::History, icon::CLOCK_COUNTER_CLOCKWISE, tr("Historia", "History"), "Ctrl H"));
         v.push(r(Act::Downloads, icon::DOWNLOAD_SIMPLE, tr("Pobrane", "Downloads"), "Ctrl J"));
-        if self.form == Form::Desktop { v.push(r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1")); }
+        if self.form == Form::Desktop { v.push(r(Act::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone"), "Alt T")); v.push(r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1")); }
         v.push(r(Act::Settings, icon::GEAR_SIX, tr("Ustawienia", "Settings"), "Ctrl ,"));
         v.push(r(Act::Private, icon::DETECTIVE, tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"));
         v.push(r(Act::New, icon::PLUS, tr("Nowa karta", "New tab"), "Ctrl T"));
@@ -176,6 +178,8 @@ impl Frost {
             Act::Downloads => self.panels.open(Which::Downloads),
             Act::Favorites => self.panels.open(Which::Favorites),
             Act::Settings => self.panels.open(Which::Settings),
+            Act::Phone => self.panels.open(Which::Phone),
+            Act::Send => self.send_page(),
             Act::Find => self.find_start(),
             Act::Tools | Act::Main => { self.crank.tools = act == Act::Tools; self.crank.s.x = 0.72; self.crank.s.v = 1.0; self.crank.s.go(1.0); }
             Act::Undo => self.undo_close(),

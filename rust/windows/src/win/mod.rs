@@ -8,7 +8,7 @@ use crate::guard::{self, Guard};
 use frost::{Cmd, Config, Event, Form, Frame, Frost, TabId, egui::{self, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2}, i18n::tr, store::Prefs};
 use gpu::Gpu;
 use scene::Scene;
-use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::mpsc, time::Instant};
+use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::{Mutex, mpsc}, time::Instant};
 use web::Web;
 use windows::{
     Win32::{
@@ -204,6 +204,9 @@ fn run(dir: PathBuf, url: Option<String>) -> windows::core::Result<()> {
         let line = sh.far();
         std::thread::spawn(move || if let Some(l) = guard::build(&lists, &sys::get) { line.post(Far::Guard(l)); });
     }
+    // the phone, if there is one
+    let line = Mutex::new(sh.far());
+    sh.frost.borrow_mut().link_start(std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into()), std::sync::Arc::new(move || if let Ok(l) = line.lock() { l.send(Event::Linked) }));
     let mut web = Web::new(sh.clone(), hwnd, &dir);
     (web.scale, web.dpi) = (scale, scale);
     let app = App { sh: sh.clone(), hwnd, ctx, web, gpu, rx, events: vec![], keys: Modifiers::default(), size, scale, dpi: scale, due: Some(0.0), ready: false, focus: None, held: None, inside: false, high: 0, full: None, title: String::new(), dark: None };
@@ -352,6 +355,7 @@ impl App {
         match c {
             Cmd::Suggest { url, turn } => { let line = self.sh.far(); std::thread::spawn(move || if let Some(words) = sys::get(&url).and_then(|b| suggestions(&b)) { line.send(Event::Suggestions { turn, words }); }); }
             Cmd::CopyText(t) => sys::copy(h, &t),
+            Cmd::ReadClipboard => self.sh.event(Event::Clipboard { text: sys::paste(h).unwrap_or_default() }),
             Cmd::OpenFile { path } => sys::launch(&path),
             Cmd::ShowFile { path } => sys::show_in_folder(&path),
             Cmd::MakeDefault => { if let Ok(e) = std::env::current_exe() { let _ = sys::register(&e); } sys::launch("ms-settings:defaultapps?registeredAppUser=Frost"); }
