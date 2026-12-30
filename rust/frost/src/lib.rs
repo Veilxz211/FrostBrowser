@@ -11,6 +11,8 @@ pub mod link;
 mod linked;
 pub mod math;
 pub mod safe;
+mod pins;
+mod tools;
 pub mod store;
 pub mod theme;
 pub mod urls;

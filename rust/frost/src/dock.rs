@@ -1,6 +1,6 @@
 //! The bar of a computer: a panel that is always there, on any side of the window. It holds the address,
 //! the buttons, the favourites and every open tab.
-use crate::{app::{Cmd, Form, Frost, MenuItem, STRIP, TabId}, bar::{button, ease}, draw::{self, fill, icon}, i18n::tr, math::{Spring, ramp}, menu::Act, store::{Side, Style, TabLook}, theme::{a, mix}, urls};
+use crate::{app::{Cmd, Form, Frost, MenuItem, STRIP, TabId}, bar::{button, ease}, draw::{self, fill, icon}, i18n::tr, math::{Spring, ramp}, menu::Act, store::{Glow, Side, Style, TabLook, Tool}, theme::{a, mix}, urls};
 use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 /// What the menu of a tab is known by; the platform's menus never have this number.
@@ -19,7 +19,7 @@ const WHITE: Color32 = Color32::WHITE;
 struct View { id: TabId, w: Spring, shift: Spring, seen: Spring, base: f32, gone: bool, hover: f32, cross: f32, host: String, name: String }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Hot { Tab(TabId), Tip(&'static str, &'static str), Link(usize) }
+pub(crate) enum Hot { Tab(TabId), Tip(&'static str, &'static str), Pin(u32) }
 
 /// The things about the layout that make the panel glide to a new place when they change.
 type Shape = (Side, Style, bool, bool, bool, bool, [i32; 2]);
@@ -28,7 +28,7 @@ pub(crate) struct Dock {
     /// Where the panel is right now.
     pub rect: Rect,
     /// Where it belongs.
-    home: Rect,
+    pub home: Rect,
     from: Rect,
     glide: Spring,
     shape: Option<Shape>,
@@ -42,16 +42,22 @@ pub(crate) struct Dock {
     /// Tabs keep their length while they are being closed with the mouse, so the next cross comes under it.
     frozen: Option<f32>,
     count: usize,
-    held: Option<(TabId, f32)>,
+    pub held: Option<(TabId, f32)>,
     row: Rect,
-    hot: Option<(Hot, Rect, f64)>,
-    now: Option<(Hot, Rect)>,
+    /// The pages with a place of their own: where they are, how they lie and which one is in the hand.
+    pub pins: Rect,
+    pub pin_size: (f32, f32),
+    pub pin_views: Vec<crate::pins::PinView>,
+    pub pin_scroll: Spring,
+    pub pin_held: Option<(u32, Vec2)>,
+    pub hot: Option<(Hot, Rect, f64)>,
+    pub now: Option<(Hot, Rect)>,
     card: Spring,
     card_at: Spring,
     shown: Option<Hot>,
     /// The button the note belongs to, when that is on the bar along the top.
     under: Option<Rect>,
-    menu_of: TabId,
+    pub menu_of: TabId,
     address: Rect,
     address_hover: f32,
     /// Where the search for a new tab and the menu grow from.
@@ -66,7 +72,7 @@ impl Dock {
         let r = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
         Dock {
             rect: r, home: r, from: r, glide: Spring::new(1.0, 1.0, 420.0), shape: None, views: vec![], scroll: Spring::new(0.0, 1.0, 260.0), left: Spring::new(0.0, 1.0, 800.0), right: Spring::new(0.0, 1.0, 800.0),
-            chosen: None, knob: None, frozen: None, count: 0, held: None, row: r, hot: None, now: None, card: Spring::new(0.0, 1.0, 900.0), card_at: Spring::new(0.0, 1.0, 800.0), shown: None, under: None, menu_of: 0,
+            chosen: None, knob: None, frozen: None, count: 0, held: None, row: r, pins: r, pin_size: (0.0, 0.0), pin_views: vec![], pin_scroll: Spring::new(0.0, 1.0, 260.0), pin_held: None, hot: None, now: None, card: Spring::new(0.0, 1.0, 900.0), card_at: Spring::new(0.0, 1.0, 800.0), shown: None, under: None, menu_of: 0,
             address: Rect::NOTHING, address_hover: 0.0, plus: r, more: r, max: Rect::NOTHING, pulling: None,
         }
     }
@@ -79,7 +85,7 @@ struct Key { name: &'static str, on: bool, says: (&'static str, &'static str) }
 
 impl Frost {
     pub(crate) fn bar_height(&self) -> f32 { self.store.prefs.bar.height() }
-    fn slim(&self) -> bool { self.store.prefs.slim && self.store.prefs.side.upright() }
+    fn slim(&self) -> bool { self.store.prefs.narrow() }
     /// The address and the buttons have a bar of their own along the top.
     pub(crate) fn topped(&self) -> bool { self.form == Form::Desktop && self.store.prefs.top_bar && !self.fullscreen }
     /// The window's buttons have a strip of their own along the top.
@@ -126,7 +132,8 @@ impl Frost {
     /// The whole panel.
     pub(crate) fn dock(&mut self, ui: &mut Ui) {
         let mut d = std::mem::replace(&mut self.dock, Dock::new());
-        let (sx, bump, name) = self.bar.beat(self.dt, self.store.prefs.reduce_motion, &mut self.moving);
+        self.dock.home = d.home;
+        let (sx, _, name) = self.bar.beat(self.dt, self.store.prefs.reduce_motion, &mut self.moving);
         d.now = None;
         d.max = Rect::NOTHING;
         if self.selected.is_none() { d.views.clear(); d.chosen = None; d.knob = None; d.count = 0; d.held = None; }
@@ -138,8 +145,8 @@ impl Frost {
         self.surface(&painter, r, rad);
         ui.interact(r, ui.scope_id().with("dock body"), Sense::click());
         let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
-        if self.topped() { self.top_bar(ui, &painter, &mut d, sx, bump, name); }
-        if up { self.upright(ui, &clip, &mut d, sx, bump, name); } else { self.level(ui, &clip, &mut d, sx, bump, name); }
+        if self.topped() { self.top_bar(ui, &painter, &mut d, sx, name); }
+        if up { self.upright(ui, &clip, &mut d, sx, name); } else { self.level(ui, &clip, &mut d, sx, name); }
         if up && !self.slim() { self.edge(ui, &mut d); }
         let _ = p;
         self.tips(ui, &mut d);
@@ -183,7 +190,7 @@ impl Frost {
     }
 
     /// Something lies over the panel, so the mouse isn't meant for it.
-    fn busy(&self) -> bool { self.search.is_open() || self.panels.is_open() || self.crank.is_open() || self.popups.menu_open() }
+    pub(crate) fn busy(&self) -> bool { self.search.is_open() || self.panels.is_open() || self.crank.is_open() || self.popups.menu_open() }
 
     /// A round button without any words.
     fn tap(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, r: Rect, k: Key) -> bool {
@@ -221,16 +228,6 @@ impl Frost {
         }
         if go { if loading { self.cmds.push(Cmd::Stop { id }); if let Some(t) = self.tab_mut(id) { t.loading = false; } } else { self.reload(false); } }
     }
-    fn cards_key(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, r: Rect, bump: f32) {
-        let n = self.deck(self.private()).len();
-        let on = n > 0;
-        let go = self.tap(ui, painter, d, r, Key { name: "cards", on, says: (tr("Wszystkie karty", "All tabs"), "Ctrl ⇧ A") });
-        let c = Rect::from_center_size(r.center(), Vec2::splat(18.0));
-        let ink = mix(self.lit(on), self.p.ink, bump);
-        painter.rect_stroke(c, draw::radius(5.5), Stroke::new(1.5, ink), StrokeKind::Middle);
-        painter.text(c.center(), Align2::CENTER_CENTER, if n > 99 { "∞".into() } else { n.to_string() }, draw::bold(if n > 9 { 9.5 } else { 10.5 }), ink);
-        if go { self.toggle_overview(); }
-    }
     fn more_key(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, r: Rect) {
         d.more = r;
         let go = self.tap(ui, painter, d, r, Key { name: "more", on: true, says: (tr("Menu", "Menu"), "Alt F") });
@@ -246,6 +243,29 @@ impl Frost {
             None => draw::glyph(painter, r.center(), g, 18.0, c),
         }
         if go { self.act(Act::Downloads); }
+    }
+    /// One of the buttons people choose for themselves.
+    fn tool_key(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, r: Rect, t: Tool) {
+        if !self.busy() && let Some(q) = ui.input(|i| if i.pointer.secondary_clicked() { i.pointer.interact_pos() } else { None }) && r.contains(q) {
+            d.menu_of = Tool::ALL.iter().position(|x| *x == t).unwrap_or(0) as u32;
+            let it = |id: i32, label: &str| MenuItem { id: crate::pins::MENU + id, label: label.into(), enabled: true, checked: false, line: false, items: vec![] };
+            self.tell_menu(q, vec![it(50, tr("Ułóż ikonki…", "Arrange the icons…")), it(51, tr("Schowaj tę ikonkę", "Put this icon away"))]);
+        }
+        if t == Tool::Downloads { self.files_key(ui, painter, d, r); return; }
+        let (g, name, act, key) = crate::tools::about(t);
+        let on = match t { Tool::Undo => !self.closed.is_empty(), Tool::Dark | Tool::Copy | Tool::Send => self.selected.is_some(), _ => true };
+        let go = self.tap(ui, painter, d, r, Key { name: act.0, on, says: (name, key) });
+        let lit = t == Tool::Dark && self.current().is_some_and(|t| t.dark);
+        draw::glyph(painter, r.center(), g, 18.0, if lit { self.p.ink } else { self.lit(on) });
+        // a small light while the phone is around
+        if t == Tool::Phone && self.linked.up { painter.circle_filled(r.center() + vec2(7.0, -8.0), 3.0, self.p.good); }
+        if go { self.act(act.1); }
+    }
+    /// Those at the end of the bar; the one for downloads comes by itself while something is on its way.
+    fn foot_tools(&self) -> Vec<Tool> {
+        let mut all = self.store.prefs.foot();
+        if !all.contains(&Tool::Downloads) && !self.store.prefs.top_tools.contains(&Tool::Downloads) && (self.downloading().is_some() || self.bar.landed_now() > 0.0) { all.push(Tool::Downloads); }
+        all
     }
     fn window_keys(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, right: f32, y: f32) {
         for (i, (g, cmd, name)) in [(icon::MINUS, Cmd::Minimize, "min"), (if self.maximized { icon::COPY_SIMPLE } else { icon::SQUARE }, Cmd::Maximize, "max"), (icon::X, Cmd::CloseWindow, "close")].into_iter().enumerate() {
@@ -266,7 +286,7 @@ impl Frost {
     // ---------------------------------------------------------------- along the top
 
     /// The buttons, the address in the middle, and the menu next to the window's own buttons.
-    fn top_bar(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, spin: f32, bump: f32, name: f32) {
+    fn top_bar(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, spin: f32, name: f32) {
         let pr = self.store.prefs.clone();
         let was = self.p;
         // it lies on the colour of the page, which may be light in a dark Frost and the other way round
@@ -296,7 +316,11 @@ impl Frost {
         // the strip draws the window's buttons, three of 46 points
         let mut right = s.right() - 138.0 - 6.0 - 18.0;
         self.more_key(ui, painter, d, b(right)); right -= 38.0;
-        if pr.show_cards && !tight { self.cards_key(ui, painter, d, b(right), bump); right -= 38.0; }
+        if !tight {
+            // the address keeps its room
+            let most = (((s.width() - 760.0) / 38.0).max(0.0) as usize).min(pr.top_tools.len());
+            for t in pr.top_tools[..most].iter().rev() { self.tool_key(ui, painter, d, b(right), *t); right -= 38.0; }
+        }
         right += 18.0;
 
         let (from, to) = (x + 12.0, right - 12.0);
@@ -316,7 +340,7 @@ impl Frost {
 
     // ---------------------------------------------------------------- standing on a side
 
-    fn upright(&mut self, ui: &mut Ui, painter: &Painter, d: &mut Dock, spin: f32, bump: f32, name: f32) {
+    fn upright(&mut self, ui: &mut Ui, painter: &Painter, d: &mut Dock, spin: f32, name: f32) {
         let pr = self.store.prefs.clone();
         let p = self.p;
         let slim = self.slim();
@@ -360,13 +384,12 @@ impl Frost {
                 y += 36.0;
             }
         } else {
-            let n = 4 + pr.show_cards as usize;
+            let n = 4;
             let w = r.width() / n as f32;
             let b = |i: usize| Rect::from_center_size(pos2(r.left() + w * (i as f32 + 0.5), y + 17.0), vec2((w - 4.0).min(46.0), 34.0));
             self.back_key(ui, painter, d, b(0));
             self.forward_key(ui, painter, d, b(1));
             self.reload_key(ui, painter, d, b(2), spin);
-            if pr.show_cards { self.cards_key(ui, painter, d, b(3), bump); }
             self.more_key(ui, painter, d, b(n - 1));
             y += 34.0;
         }
@@ -374,37 +397,23 @@ impl Frost {
 
         // ---- the foot
         let mut foot = r.bottom();
-        let mut keys: Vec<(&'static str, &'static str, Act, (&'static str, &'static str))> = vec![("settings", icon::GEAR_SIX, Act::Settings, (tr("Ustawienia", "Settings"), "Ctrl ,"))];
-        if pr.show_history { keys.push(("history", icon::CLOCK_COUNTER_CLOCKWISE, Act::History, (tr("Historia", "History"), "Ctrl H"))); }
-        if pr.show_favorites { keys.push(("favorites", icon::HEART, Act::Favorites, (tr("Ulubione", "Favourites"), "Ctrl ⇧ O"))); }
-        if pr.show_phone { keys.push(("phone", icon::DEVICE_MOBILE, Act::Phone, (tr("Telefon", "Phone"), "Alt T"))); }
-        if pr.show_private { keys.push(("private", icon::DETECTIVE, Act::Private, (tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"))); }
-        let files = pr.show_downloads || self.downloading().is_some() || self.bar.landed_now() > 0.0;
-        if slim { keys.truncate(1); }
-        let n = keys.len() + files as usize;
-        let place = |i: usize| if slim { Rect::from_center_size(pos2(mid, r.bottom() - 17.0 - 36.0 * (n - 1 - i) as f32), vec2(r.width(), 34.0)) } else { let w = r.width() / n as f32; Rect::from_center_size(pos2(r.left() + w * (i as f32 + 0.5), r.bottom() - 17.0), vec2((w - 4.0).min(46.0), 34.0)) };
-        let at = if files { 1 } else { usize::MAX };
-        let mut i = 0;
-        for (name, g, act, says) in keys {
-            if i == at { self.files_key(ui, painter, d, place(i)); i += 1; }
-            let b = place(i);
-            let go = self.tap(ui, painter, d, b, Key { name, on: true, says });
-            draw::glyph(painter, b.center(), g, 18.0, self.lit(true));
-            // a small light while the phone is around
-            if act == Act::Phone && self.linked.up { painter.circle_filled(b.center() + vec2(7.0, -8.0), 3.0, p.good); }
-            if go { self.act(act); }
-            i += 1;
+        let mut keys = self.foot_tools();
+        // the tabs come first
+        keys.truncate(if slim { ((r.height() * 0.42 / 36.0) as usize).max(1) } else { (r.width() / 32.0) as usize });
+        let n = keys.len();
+        for (i, t) in keys.into_iter().enumerate() {
+            let b = if slim { Rect::from_center_size(pos2(mid, r.bottom() - 17.0 - 36.0 * (n - 1 - i) as f32), vec2(r.width(), 34.0)) } else { let w = r.width() / n as f32; Rect::from_center_size(pos2(r.left() + w * (i as f32 + 0.5), r.bottom() - 17.0), vec2((w - 4.0).min(46.0), 34.0)) };
+            self.tool_key(ui, painter, d, b, t);
         }
-        if files && i == at { self.files_key(ui, painter, d, place(i)); }
+        if n > 0 {
         foot -= if slim { 36.0 * n as f32 } else { 34.0 } + 6.0;
         painter.hline(r.left() + 4.0..=r.right() - 4.0, foot, Stroke::new(1.0, p.outline));
         foot -= 6.0;
-
-        // ---- the favourites
-        if pr.tiles > 0 && foot - y > 240.0 {
-            let most = if slim { (pr.tiles as usize).min(4) } else { pr.tiles as usize };
-            y = self.tiles(ui, painter, d, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), foot)), if slim { 1 } else { 4 }, most);
         }
+
+        // ---- the pages with a place of their own; the tabs keep at least half of what is left
+        let space = foot - y;
+        if space > 150.0 { y = self.pins(ui, painter, d, Rect::from_min_max(pos2(r.left(), y), pos2(r.right(), y + (space * 0.5).max(48.0))), if slim { 1 } else { pr.pin_cols as usize }, true); } else { d.pins = Rect::NOTHING; }
 
         // ---- ordinary and private tabs side by side, once there are both
         let (n, m) = (self.deck(false).len(), self.deck(true).len());
@@ -473,39 +482,9 @@ impl Frost {
         }
     }
 
-    /// Favourite pages as little tiles. Says where they end.
-    fn tiles(&mut self, ui: &Ui, painter: &Painter, d: &mut Dock, r: Rect, cols: usize, most: usize) -> f32 {
-        let all: Vec<_> = self.store.favorites.iter().take(most).cloned().collect();
-        if all.is_empty() { return r.top(); }
-        let p = self.p;
-        let w = (r.width() - 6.0 * (cols - 1) as f32) / cols as f32;
-        let h = if cols == 1 { 40.0 } else { 42.0 };
-        let here = self.current().map(|t| t.host()).unwrap_or_default();
-        let rad = self.store.prefs.tab_round.min(h / 2.0);
-        for (i, l) in all.iter().enumerate() {
-            let b = Rect::from_min_size(r.min + vec2((i % cols) as f32 * (w + 6.0), (i / cols) as f32 * (h + 6.0)), vec2(w, h));
-            self.grips.push(b);
-            let q = ui.interact(b, ui.scope_id().with(("dock tile", i)), Sense::click());
-            let v = ui.ctx().animate_bool_with_time(q.id, q.hovered(), 0.10);
-            let host = urls::host(&l.url);
-            let open = self.tabs.iter().find(|t| !t.private && t.host() == host).map(|t| t.id);
-            let b2 = if q.is_pointer_button_down_on() { b.shrink(1.5) } else { b };
-            painter.rect_filled(b2, draw::radius(rad), a(p.chip, 1.0 + 0.9 * v));
-            if host == here { painter.rect_stroke(b2, draw::radius(rad), Stroke::new(1.4, a(p.accent, 0.75)), StrokeKind::Inside); }
-            let tex = self.icon(&ui.ctx().clone(), &host);
-            draw::favicon(painter, Rect::from_center_size(b.center(), Vec2::splat(20.0)), tex.as_ref(), &host, 1.0);
-            if open.is_some() && host != here { painter.circle_filled(pos2(b.center().x, b.bottom() - 5.0), 1.8, p.ink); }
-            if q.hovered() { d.now = Some((Hot::Link(i), b)); }
-            // a page that is open already isn't opened twice
-            if q.clicked() { let other = ui.input(|i| i.modifiers.command); match open.filter(|_| !other) { Some(id) => { self.over.shut(); if self.selected != Some(id) { self.turn_to(id); } } None => { self.over.shut(); self.open(&l.url, false, other && self.selected.is_some()); } } }
-            if q.middle_clicked() { let back = self.selected.is_some(); self.open(&l.url, false, back); }
-        }
-        r.top() + all.len().div_ceil(cols) as f32 * (h + 6.0) + 6.0
-    }
-
     // ---------------------------------------------------------------- lying along the top or the bottom
 
-    fn level(&mut self, ui: &mut Ui, painter: &Painter, d: &mut Dock, spin: f32, bump: f32, name: f32) {
+    fn level(&mut self, ui: &mut Ui, painter: &Painter, d: &mut Dock, spin: f32, name: f32) {
         let pr = self.store.prefs.clone();
         let cap = d.rect;
         let y = cap.center().y;
@@ -528,19 +507,9 @@ impl Frost {
         if own_buttons { self.window_keys(ui, painter, d, right, y); right -= 104.0; }
         right -= size / 2.0;
         if !topped { self.more_key(ui, painter, d, b(right)); right -= size + 2.0; }
-        if pr.show_cards && !tight && !topped { self.cards_key(ui, painter, d, b(right), bump); right -= size + 2.0; }
-        if !tight && pr.show_downloads || self.downloading().is_some() || self.bar.landed_now() > 0.0 { self.files_key(ui, painter, d, b(right)); right -= size + 2.0; }
-        for (on, name, g, act, says) in [
-            (pr.show_favorites, "favorites", icon::HEART, Act::Favorites, (tr("Ulubione", "Favourites"), "Ctrl ⇧ O")),
-            (pr.show_history, "history", icon::CLOCK_COUNTER_CLOCKWISE, Act::History, (tr("Historia", "History"), "Ctrl H")),
-        ] {
-            if !on || cap.width() < if topped { 760.0 } else { 1500.0 } { continue; }
-            let q = b(right);
-            let go = self.tap(ui, painter, d, q, Key { name, on: true, says });
-            draw::glyph(painter, q.center(), g, 18.0, self.lit(true));
-            if go { self.act(act); }
-            right -= size + 2.0;
-        }
+        let keys = self.foot_tools();
+        let most = ((cap.width() - if topped { 560.0 } else { 980.0 }) / (size + 2.0)).max(0.0) as usize;
+        for t in keys.into_iter().take(most).rev() { self.tool_key(ui, painter, d, b(right), t); right -= size + 2.0; }
         right += size / 2.0;
 
         // ---- the address
@@ -554,6 +523,9 @@ impl Frost {
             self.address(ui, painter, d, ad, name);
             x = ad.right() + 8.0;
         }
+
+        // ---- the pages with a place of their own
+        if right - x > 200.0 { x = self.pins(ui, painter, d, Rect::from_min_max(pos2(x, y - size / 2.0), pos2(x + (right - x) * 0.4, y + size / 2.0)), 1, false); } else { d.pins = Rect::NOTHING; }
 
         // ---- the tabs, and the plus right behind them
         let all = Rect::from_min_max(pos2(x, y - size / 2.0), pos2(right - 8.0 - size, y + size / 2.0));
@@ -614,8 +586,8 @@ impl Frost {
                 if q.clicked() { self.toggle_favorite(); }
             }
         }
-        // a thin line runs along the lower edge while the page loads
-        if loading {
+        self.address_glow(ui, r, rad, loading);
+        if loading && self.store.prefs.glow == Glow::Line {
             let s = self.time * 0.85;
             let f = s.fract() as f32;
             let there = if s as i64 % 2 == 0 { f } else { 1.0 - f };
@@ -629,7 +601,56 @@ impl Frost {
         if q.clicked() { self.edit_address(); }
     }
 
+    /// The light around the address: it runs while a page is on its way, and rests while something is typed.
+    fn address_glow(&mut self, ui: &Ui, r: Rect, rad: f32, loading: bool) {
+        let on = ui.ctx().animate_bool_with_time(ui.scope_id().with("dock glow"), loading && self.store.prefs.glow == Glow::Address, 0.35);
+        if on < 0.01 { return; }
+        // it may shine a little over the edge of the bar
+        let free = ui.painter().clone();
+        self.shine(&free, r, rad, 15.0, on);
+    }
+    /// Light running around something, in the two colours of the accent.
+    pub(crate) fn shine(&mut self, painter: &Painter, r: Rect, rad: f32, reach: f32, on: f32) {
+        let p = self.p;
+        let still = self.store.prefs.reduce_motion;
+        let t = if still { 0.0 } else { (self.time % 3600.0) as f32 };
+        let turn = std::f32::consts::TAU;
+        let breath = if still { 0.8 } else { 0.8 + 0.2 * (t * turn / 1.8).sin() };
+        // the colours chase each other around, and one brighter wave runs ahead of them
+        let color = |k: f32| mix(p.accent, p.accent2, 0.5 + 0.5 * (turn * (2.0 * k - t / 3.2)).cos());
+        let wave = |k: f32| if still { 0.6 } else { (0.5 + 0.5 * (turn * (k - t / 1.6)).cos()).powi(3) };
+        draw::rim(painter, r, rad, &[(0.0, 1.0), (reach * 0.22, 0.5), (reach * 0.55, 0.16), (reach, 0.0)], |k| a(color(k), on * breath * (0.30 + 0.45 * wave(k))));
+        let line = |k: f32| a(mix(color(k), WHITE, 0.45 * wave(k)), on * (0.65 + 0.35 * wave(k)));
+        draw::rim(painter, r, rad, if reach > 0.0 { &[(-1.8, 0.0), (-1.0, 1.0), (0.2, 1.0), (1.0, 0.0)] } else { &[(-2.4, 0.0), (-1.6, 1.0), (0.0, 1.0)] }, line);
+        if !still { self.moving = true; }
+    }
+    /// The same light along the edge of the page.
+    pub(crate) fn page_glow(&mut self, ui: &Ui) {
+        let loading = self.store.prefs.glow == Glow::Page && self.current().is_some_and(|t| t.loading);
+        let on = ui.ctx().animate_bool_with_time(ui.scope_id().with("page glow"), loading, 0.35);
+        if on < 0.01 { return; }
+        let rad = if self.fullscreen || self.store.prefs.style == Style::Over { 0.0 } else { self.store.prefs.page_round };
+        let painter = ui.painter().clone();
+        self.shine(&painter, self.area, rad, -26.0, on);
+    }
+
     // ---------------------------------------------------------------- the tabs
+
+    fn lamp_color(&self) -> Color32 { mix(self.p.pop, self.p.accent, if self.p.dark { 0.34 } else { 0.13 }) }
+    /// What marks the chosen one.
+    pub(crate) fn lamp(&self, c: &Painter, k: Rect, rad: f32, up: bool, o: f32) {
+        let p = self.p;
+        match self.store.prefs.tab_look {
+            TabLook::Soft => { c.rect_filled(k, draw::radius(rad), a(self.lamp_color(), o)); c.rect_stroke(k, draw::radius(rad), Stroke::new(1.0, a(p.accent, 0.32 * o)), StrokeKind::Inside); }
+            TabLook::Color => draw::gradient(c, k, rad, a(p.accent2, o), a(p.accent, o)),
+            TabLook::Line => {
+                c.rect_filled(k, draw::radius(rad), a(p.hover, 1.3 * o));
+                let b = if up { Rect::from_center_size(pos2(k.left() + 2.5, k.center().y), vec2(3.0, k.height() * 0.5)) } else { Rect::from_center_size(pos2(k.center().x, k.bottom() - 2.5), vec2(k.width() * 0.5, 3.0)) };
+                c.rect_filled(b, draw::radius(1.5), a(p.accent, o));
+            }
+            TabLook::Outline => { c.rect_stroke(k, draw::radius(rad), Stroke::new(1.6, a(p.accent, o)), StrokeKind::Inside); }
+        }
+    }
 
     /// Every open tab, one under another (`up`) or side by side.
     fn tab_row(&mut self, ui: &mut Ui, painter: &Painter, d: &mut Dock, all: Rect, up: bool) {
@@ -647,7 +668,7 @@ impl Frost {
         let each = if up { pr.tab_height } else { let fit = ((room + GAP) / n as f32 - GAP).clamp(NARROWEST, WIDEST).min(room); d.frozen.map_or(fit, |f| f.min(WIDEST).max(NARROWEST.min(room))) };
 
         // ---- who is there
-        let fresh = d.count == 0 || !d.views.iter().any(|v| deck.contains(&v.id));
+        let fresh = n > 0 && (d.count == 0 || !d.views.iter().any(|v| deck.contains(&v.id)));
         if fresh { d.views.clear(); d.scroll.set(0.0); d.knob = None; d.chosen = None; }
         d.count = n;
         let before: Vec<TabId> = d.views.iter().filter(|v| !v.gone && deck.contains(&v.id)).map(|v| v.id).collect();
@@ -742,21 +763,11 @@ impl Frost {
             if k.1 - k.0 < 24.0 { let m = (k.0 + k.1) / 2.0; k = (m - 12.0, m + 12.0); }
             d.knob = Some(k);
             knob = Some(place(k.0, k.1));
-        }
+        } else { d.knob = None; d.chosen = None; }
         let clip = painter.with_clip_rect(all.expand2(if most > 0.0 { Vec2::ZERO } else { vec2(2.0, 2.0) }).intersect(painter.clip_rect()));
-        let lamp = if p.dark { mix(p.pop, p.accent, 0.34) } else { mix(p.pop, p.accent, 0.13) };
+        let lamp = self.lamp_color();
         if let Some(k) = knob {
-            let rad = round(k);
-            match pr.tab_look {
-                TabLook::Soft => { clip.rect_filled(k, draw::radius(rad), lamp); clip.rect_stroke(k, draw::radius(rad), Stroke::new(1.0, a(p.accent, 0.32)), StrokeKind::Inside); }
-                TabLook::Color => draw::gradient(&clip, k, rad, p.accent2, p.accent),
-                TabLook::Line => {
-                    clip.rect_filled(k, draw::radius(rad), a(p.hover, 1.3));
-                    let b = if up { Rect::from_center_size(pos2(k.left() + 2.5, k.center().y), vec2(3.0, k.height() * 0.5)) } else { Rect::from_center_size(pos2(k.center().x, k.bottom() - 2.5), vec2(k.width() * 0.5, 3.0)) };
-                    clip.rect_filled(b, draw::radius(1.5), p.accent);
-                }
-                TabLook::Outline => { clip.rect_stroke(k, draw::radius(rad), Stroke::new(1.6, p.accent), StrokeKind::Inside); }
-            }
+            self.lamp(&clip, k, round(k), up, 1.0);
         }
 
         // ---- the tabs themselves, the held one on top
@@ -805,7 +816,12 @@ impl Frost {
                 draw::favicon(&inner, Rect::from_center_size(ic, Vec2::splat(if slim { 20.0 } else { 18.0 })), tex.as_ref(), &host, k * if awake || sel { 1.0 } else { 0.72 });
             }
             if slim {
-                if (audio || muted) && r.height() > 20.0 { let q = r.right_top() + vec2(-9.0, 9.0); inner.circle_filled(q, 7.0, a(p.pop, k)); draw::glyph(&inner, q, if muted { icon::SPEAKER_X } else { icon::SPEAKER_HIGH }, 10.0, a(p.ink, k)); }
+                if !v.gone && d.held.is_none() && r.height() > 20.0 && (v.hover > 0.01 || over || pr.cross_always) {
+                    let mut c = v.cross;
+                    if self.corner_cross(ui, &inner, r, all, ("tab", v.id), if pr.cross_always { k } else { k * v.hover }, &mut over, &mut c) { close = Some(v.id); }
+                    v.cross = c;
+                }
+                if (audio || muted) && r.height() > 20.0 { let q = r.right_bottom() + vec2(-9.0, -9.0); inner.circle_filled(q, 7.0, a(p.pop, k)); draw::glyph(&inner, q, if muted { icon::SPEAKER_X } else { icon::SPEAKER_HIGH }, 10.0, a(p.ink, k)); }
                 v.hover = ease(v.hover, if over && d.held.is_none() { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
                 continue;
             }
@@ -854,6 +870,25 @@ impl Frost {
             }
         }
 
+        // over the pages at the top it is shown as one of them, and let go there it stays
+        let above = d.held.is_some() && !self.private() && finger.is_some_and(|q| d.pins.expand(4.0).contains(q));
+        if above && let (Some((id, _)), Some(q)) = (d.held, finger) && let Some(host) = self.tab(id).map(|t| t.host()) {
+            let b = Rect::from_center_size(q, d.pin_size.into());
+            let free = ui.painter().clone();
+            let rad = pr.tab_round.min(b.height() / 2.0);
+            draw::shadow(&free, b, rad, 20.0, if p.dark { 0.5 } else { 0.22 });
+            draw::panel(&free, b, rad, p.pop, a(p.accent, 0.6));
+            let tex = self.icon(&ctx, &host);
+            draw::favicon(&free, Rect::from_center_size(q, Vec2::splat(20.0)), tex.as_ref(), &host, 1.0);
+        }
+        if above && !ui.input(|i| i.pointer.primary_down()) && let (Some((id, _)), Some(q)) = (d.held, finger) {
+            let (w, h) = d.pin_size;
+            let v = q - d.pins.min + if up { vec2(0.0, d.pin_scroll.x) } else { vec2(d.pin_scroll.x, 0.0) };
+            let cols = if !up { usize::MAX } else if self.slim() { 1 } else { pr.pin_cols as usize };
+            let at = (v.y / (h + 6.0)).max(0.0) as usize * if up { cols } else { 0 } + ((v.x / (w + 6.0)).max(0.0) as usize).min(cols - 1);
+            d.held = None;
+            self.pin_tab(id, at);
+        }
         if let_go || d.held.is_some() && !ui.input(|i| i.pointer.primary_down()) { if let Some((id, _)) = d.held.take() && let Some(v) = d.views.iter_mut().find(|v| v.id == id) { v.shift.go(0.0); } self.moving = true; }
         if let Some(id) = mute { self.flip_sound(id); }
         else if let Some(id) = close { d.frozen = Some(each); d.hot = None; d.now = None; self.close(id); }
@@ -884,6 +919,13 @@ impl Frost {
         let to = (i as i32 + by).clamp(0, deck.len() as i32 - 1) as usize;
         if to != i { self.move_tab(id, to); }
     }
+    pub(crate) fn reload_tab(&mut self, id: TabId) {
+        if self.selected == Some(id) { self.reload(false); return; }
+        let Some(t) = self.tab_mut(id).filter(|t| t.live) else { return };
+        t.loading = true;
+        t.error = None;
+        self.cmds.push(Cmd::Reload { id, hard: false });
+    }
     pub(crate) fn duplicate(&mut self, id: TabId) {
         let Some((url, private)) = self.tab(id).map(|t| (t.url.clone(), t.private)) else { return };
         if !url.is_empty() { self.bring(id); self.open(&url, private, false); }
@@ -903,22 +945,24 @@ impl Frost {
             it(3, if t.muted { tr("Włącz dźwięk", "Unmute") } else { tr("Wycisz", "Mute") }, true),
             it(4, tr("Kopiuj adres", "Copy address"), !t.url.is_empty()),
             it(-1, "", false),
+            it(9, tr("Dodaj do stałych", "Add to the keepers"), !t.private && t.url.starts_with("http")),
+            it(-1, "", false),
             it(5, tr("Zamknij", "Close"), true),
             it(6, tr("Zamknij pozostałe", "Close the others"), deck.len() > 1),
             it(7, if up { tr("Zamknij karty poniżej", "Close the tabs below") } else { tr("Zamknij karty po prawej", "Close tabs to the right") }, i + 1 < deck.len()),
             it(-1, "", false),
             it(8, tr("Przywróć zamkniętą", "Reopen closed tab"), !self.closed.is_empty()),
         ];
-        if self.store.prefs.side == Side::Bottom { self.popups.menu_up(OWN, pos2(at.x, self.dock.home.top().min(at.y) - 4.0), items, &mut self.cmds); } else { self.popups.menu(OWN, at, items, &mut self.cmds); }
-        self.moving = true;
+        self.tell_menu(at, items);
     }
     pub(crate) fn tab_picked(&mut self, item: i32) {
+        if item >= crate::pins::MENU { self.pin_picked(item); return; }
         let id = self.dock.menu_of;
         let Some(t) = self.tab(id) else { return };
         let deck = self.deck(t.private);
         let i = deck.iter().position(|x| *x == id).unwrap_or(0);
         match item {
-            1 => { if self.selected == Some(id) { self.reload(false); } else if t.live { if let Some(t) = self.tab_mut(id) { t.loading = true; t.error = None; } self.cmds.push(Cmd::Reload { id, hard: false }); } }
+            1 => self.reload_tab(id),
             2 => self.duplicate(id),
             3 => self.flip_sound(id),
             4 => { let u = urls::clean(&t.url); self.cmds.push(Cmd::CopyText(u)); self.popups.toast(icon::LINK, tr("Skopiowano adres", "Address copied")); }
@@ -928,6 +972,7 @@ impl Frost {
                 for x in deck.iter().enumerate().filter(|(k, x)| if item == 6 { **x != id } else { *k > i }).map(|x| *x.1).collect::<Vec<_>>() { self.close(x); }
             }
             8 => self.undo_close(),
+            9 => self.pin_tab(id, usize::MAX),
             _ => {}
         }
     }
@@ -935,7 +980,7 @@ impl Frost {
     // ---------------------------------------------------------------- what the mouse rests on
 
     fn tips(&mut self, ui: &Ui, d: &mut Dock) {
-        let hot = d.now.filter(|(h, _)| d.held.is_none() && d.pulling.is_none() && !self.busy() && !ui.input(|i| i.pointer.any_down()) && (self.store.prefs.previews || matches!(h, Hot::Tip(..)) || self.slim()));
+        let hot = d.now.filter(|(h, _)| d.held.is_none() && d.pulling.is_none() && !self.busy() && !ui.input(|i| i.pointer.any_down()) && (self.store.prefs.previews || matches!(h, Hot::Tip(..) | Hot::Pin(_)) || self.slim()));
         match (hot, d.hot) {
             (Some((h, r)), Some((was, _, at))) if h == was => d.hot = Some((h, r, at)),
             (Some((h, r)), _) => d.hot = Some((h, r, self.time)),
@@ -991,7 +1036,7 @@ impl Frost {
         };
         match what {
             Hot::Tip(name, key) => tip(name, key),
-            Hot::Link(i) => if let Some(l) = self.store.favorites.get(i) { tip(if l.title.is_empty() { &l.url } else { &l.title }, ""); },
+            Hot::Pin(id) => if let Some(i) = self.store.pins.iter().position(|p| p.id == id) { let l = &self.store.pins[i]; let key = if i < 9 { format!("Alt {}", i + 1) } else { String::new() }; tip(if l.title.is_empty() { &l.url } else { &l.title }, &key); },
             Hot::Tab(id) => {
                 let Some(t) = self.tab(id) else { return };
                 let snap = t.snap.clone().filter(|_| self.selected != Some(id) && self.store.prefs.previews);
@@ -1018,6 +1063,7 @@ impl Frost {
     }
 
     pub fn address_place(&self) -> Rect { self.dock.address }
+    pub(crate) fn dock_address(&self) -> Rect { self.dock.address }
     pub fn dock_place(&self) -> Rect { self.dock.home }
     pub fn menu_place(&self) -> Rect { self.dock.more }
     pub fn new_place(&self) -> Rect { self.dock.plus }
@@ -1059,7 +1105,7 @@ pub(crate) fn shortcuts() -> Vec<(&'static str, Vec<(&'static str, &'static str)
             ("Ctrl ⇧ PgDn", tr("Przesuń kartę dalej", "Move the tab forward")),
             ("Alt K", tr("Duplikuj kartę", "Duplicate the tab")),
             ("Ctrl M", tr("Wycisz kartę", "Mute the tab")),
-            ("Ctrl ⇧ A", tr("Wszystkie karty", "All tabs")),
+            ("Alt 1…9", tr("Stała karta o tym numerze", "The keeper with this number")),
             ("Ctrl ⇧ N", tr("Karta prywatna", "Private tab")),
         ]),
         (tr("ADRES I SZUKANIE", "ADDRESS AND SEARCH"), vec![

@@ -2,7 +2,7 @@
 
 drive.py <frost.exe> <folder for pictures> [scene...]
 """
-import re, ctypes, functools, http.server, os, subprocess, sys, threading, time
+import re, json, ctypes, functools, http.server, os, subprocess, sys, threading, time
 from ctypes import wintypes
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 import pyautogui as p
@@ -17,6 +17,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         if "ads.html" in self.path: print("asked for", self.path, time.strftime("%X"), flush=True)
+        if "slow" in self.path: time.sleep(5)
         super().do_GET()
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8765), functools.partial(Quiet, directory=site))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -88,8 +89,6 @@ def page():
     p.hotkey("ctrl", "l"); time.sleep(.8); f.shot("page-search"); type_("127.0.0.1:8765/two.html"); time.sleep(.4); f.shot("page-typed"); p.press("enter"); time.sleep(2); f.shot("page-two")
     p.hotkey("alt", "left"); time.sleep(1.5); f.shot("page-back-again")
     p.hotkey("ctrl", "t"); time.sleep(.7); type_("127.0.0.1:8765/two.html"); p.press("enter"); time.sleep(2.5); f.shot("page-tab-two")
-    p.hotkey("ctrl", "shift", "a"); time.sleep(1.4); f.shot("page-cards")
-    p.press("esc"); time.sleep(1); f.shot("page-after-cards")
     p.hotkey("ctrl", "tab"); time.sleep(1); f.shot("page-first-again")
     p.click(*f.at(700, 420), button="right"); time.sleep(1); f.shot("page-menu"); p.press("esc"); time.sleep(.5)
     p.hotkey("ctrl", "f"); time.sleep(.8); type_("Akapit"); time.sleep(1); f.shot("page-find"); p.press("esc"); time.sleep(.5)
@@ -106,15 +105,13 @@ def more():
     f.click(682, 413, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
     f.click(-162, 25, wait=1); f.shot("more-menu")                    # the three dots
     f.press(-240, 49 + 8 + 44 * 8 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
-    for i, n in enumerate(["bar", "tabs", "look", "start"]): f.click(436, 156 + 46 * i); f.shot("more-set-" + n)
+    for i, n in enumerate(["bar", "icons", "tabs", "look", "start"]): f.click(436, 156 + 46 * i); f.shot("more-set-" + n)
     p.press("esc"); time.sleep(.6)
     # the window is taken by the panel's head, and the panel by its edge
     x, y = f.at(120, 77); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 40, y + 20, duration=.3); p.mouseUp(); was = f.x; time.sleep(.5); f.rect(); print("moved by", f.x - was, flush=True); assert abs(f.x - was - 40) < 4
     x, y = f.at(269, 400); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 50, y, duration=.3); p.mouseUp(); time.sleep(.8); f.shot("more-wider"); p.moveTo(*f.at(319, 400)); p.doubleClick(); time.sleep(.8)
-    f.film("cards", lambda: p.hotkey("ctrl", "shift", "a")); time.sleep(.6)
-    f.film("other", lambda: f.click(500, 380, wait=0)); time.sleep(.8)
+    f.film("other", lambda: p.hotkey("ctrl", "tab")); time.sleep(.8)
     p.hotkey("ctrl", "w"); time.sleep(.8); f.film("last", lambda: p.hotkey("ctrl", "w")); time.sleep(1); f.shot("more-empty")
-    p.hotkey("ctrl", "shift", "a"); time.sleep(.8); f.shot("more-still-empty")
     f.close()
 
 def tabs():
@@ -136,6 +133,26 @@ def tabs():
     p.hotkey("ctrl", "shift", "w"); time.sleep(3)
     print("ctrl+shift+w:", f.proc.poll(), flush=True); assert f.proc.poll() == 0
 
+def pins():
+    "Pages with a place of their own, the narrow panel, the light while a page loads and the corners of the page."
+    data = os.path.join(os.environ["TEMP"], "frost-pins"); os.makedirs(data, exist_ok=True)
+    with open(os.path.join(data, "prefs.json"), "w") as z: z.write('{"style":"Cards","slim":true}')
+    kept = lambda: json.load(open(os.path.join(data, "pins.json"), encoding="utf8"))
+    f = Frost("pins", HOME).size(1280, 820); time.sleep(8); f.shot("pins-none")
+    corner = lambda n: ImageGrab.grab((f.x + 60, f.y + 40, f.x + 140, f.y + 90)).resize((1280, 800), 0).save(os.path.join(out, n + ".png"))
+    corner("pins-corner")
+    p.hotkey("ctrl", "t"); time.sleep(.7); type_("127.0.0.1:8765/two.html"); p.press("enter"); time.sleep(2.5)
+    tab = lambda i: (41, 166 + 44 * i)
+    p.moveTo(*f.at(*tab(0)), duration=.2); time.sleep(.6); f.shot("pins-cross")
+    p.click(button="right"); time.sleep(.8); f.shot("pins-menu"); f.press(41 + 60, 166 + 6 + 36 * 4 + 18 + 18); f.shot("pins-one")
+    time.sleep(1.5); assert [x["url"] for x in kept()] == [HOME], kept()
+    f.click(41, 120); time.sleep(.6); f.shot("pins-open")
+    p.hotkey("ctrl", "w"); time.sleep(1); f.shot("pins-asleep"); f.click(41, 120); time.sleep(3); f.shot("pins-awake")
+    p.hotkey("ctrl", "l"); time.sleep(.5); type_("127.0.0.1:8765/two.html?slow"); f.film("search-go", lambda: p.press("enter"), 10)
+    for i in range(3): time.sleep(.3); f.shot(f"pins-glow{i}")
+    time.sleep(5); p.hotkey("alt", "1"); time.sleep(.5); f.close()
+    f = Frost("pins").size(1280, 820); time.sleep(5); f.shot("pins-again"); assert len(kept()) == 1; f.close()
+
 def google():
     "Google as it is today; its side strip should be gone."
     f = Frost("google", "https://www.google.com/search?q=exploration+indie+game&hl=pl").size(1280, 820); time.sleep(9); f.shot("google"); f.close()
@@ -145,12 +162,11 @@ def clear():
     f = Frost("clear", HOME, clear="1").size(1280, 820); time.sleep(7); f.shot("clear-page")
     for i, u in enumerate(["127.0.0.1:8765/two.html", "https://pl.wikipedia.org/wiki/Szron", "https://github.com/rust-lang/rust", "https://www.youtube.com/"]):
         p.hotkey("ctrl", "l"); time.sleep(.6); type_(u); p.press("enter"); time.sleep(3 if i == 0 else 8); f.shot(f"clear-{i}")
-    p.hotkey("ctrl", "shift", "a"); time.sleep(1.2); f.shot("clear-cards")
     f.close()
 
 def dark():
     subprocess.run(["reg", "add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", "AppsUseLightTheme", "/t", "REG_DWORD", "/d", "0", "/f"], stdout=subprocess.DEVNULL)
-    f = Frost("page", HOME).size(1280, 820); time.sleep(6); f.shot("dark-page"); p.hotkey("ctrl", "shift", "a"); time.sleep(1.2); f.shot("dark-cards"); f.close()
+    f = Frost("page", HOME).size(1280, 820); time.sleep(6); f.shot("dark-page"); p.hotkey("ctrl", "l"); time.sleep(.8); f.shot("dark-search"); f.close()
 
 def big():
     f = Frost("page", HOME); p.hotkey("win", "up"); time.sleep(4); f.rect(); f.shot("big", True)
@@ -186,7 +202,7 @@ def zen():
             time.sleep(.2)
         f.shot("zen-stuck"); raise AssertionError("never saw " + what)
     p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-none"); p.press("esc"); time.sleep(.6)
-    p.hotkey("ctrl", ","); time.sleep(1); f.click(436, 156 + 46 * 9); until(r"Sources\("); time.sleep(.5); f.shot("zen-found")
+    p.hotkey("ctrl", ","); time.sleep(1); f.click(436, 156 + 46 * 10); until(r"Sources\("); time.sleep(.5); f.shot("zen-found")
     f.press(637, 518); until(r"Brought None new 4 changed 0 same 0 failed 1 contacts 4 favourites 4 visits 2"); time.sleep(.8); f.shot("zen-moved")
     p.press("esc"); time.sleep(.6); p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-list"); p.press("esc"); time.sleep(.8)
     kept = open(os.path.join(f.data, "Passwords"), "rb").read(); assert b"tajne-1" not in kept and b"github" not in kept, "not sealed"
@@ -223,7 +239,7 @@ def rest():
     assert spent < .5 and any(t > 8 for _, t in told)
 
 failed = 0
-for s in [start, page, rest, more, tabs, clear, big, web, google, ads, zen, install, dark]:
+for s in [start, page, rest, more, tabs, pins, clear, big, web, google, ads, zen, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:

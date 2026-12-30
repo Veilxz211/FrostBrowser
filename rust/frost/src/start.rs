@@ -48,7 +48,7 @@ impl Frost {
             draw::glyph(&painter, pos2(b.left() + 28.0, b.center().y), icon::MAGNIFYING_GLASS, 20.0, a(p.ink, e));
             draw::label(&painter, pos2(b.left() + 52.0, b.center().y), Align2::LEFT_CENTER, tr("Szukaj lub wpisz adres", "Search or type an address"), draw::text(16.0), a(p.secondary, e), b.width() - 150.0);
             crate::dock::keys(&painter, pos2(b.right() - 18.0, b.center().y), "Ctrl L", p, e);
-            if q.clicked() { self.search.open(true, false, ""); }
+            if q.clicked() { self.search.open(true, false, ""); self.search.from = Some(b); }
         }
         if !far_pages.is_empty() { self.far_row(ui, &far_pages, pos2(c, top + head + if !shown { 0.0 } else if tiles.is_empty() { 30.0 } else { rows as f32 * 108.0 + 8.0 }), (area.width() - 48.0).min(780.0), k); }
         if !shown { return; }

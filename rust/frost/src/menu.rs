@@ -64,7 +64,7 @@ impl Frost {
             v.push(Row { on: liked, ..r(Act::Like, icon::HEART, if liked { tr("Ulubiona", "Favourite") } else { tr("Dodaj do ulubionych", "Add to favourites") }, "Ctrl D") });
             v.push(r(Act::Find, icon::FILE_MAGNIFYING_GLASS, tr("Znajdź na stronie", "Find in page"), "Ctrl F"));
             v.push(r(Act::Tools, icon::SLIDERS_HORIZONTAL, tr("Narzędzia strony", "Page tools"), "›"));
-            if self.form == Form::Phone || !self.store.prefs.show_cards { v.push(Row { badge: Some(n.to_string()), ..r(Act::Tabs, icon::CARDS_THREE, tr("Wszystkie karty", "All tabs"), "") }); }
+            if self.form == Form::Phone { v.push(Row { badge: Some(n.to_string()), ..r(Act::Tabs, icon::CARDS_THREE, tr("Wszystkie karty", "All tabs"), "") }); }
         } else if !self.closed.is_empty() {
             v.push(r(Act::Undo, icon::ARROW_U_UP_LEFT, tr("Przywróć zamkniętą", "Reopen closed tab"), "Ctrl ⇧ T"));
         }

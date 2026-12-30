@@ -11,7 +11,8 @@ pub struct Source { pub browser: &'static str, pub name: String, pub path: PathB
 pub struct Want { pub passwords: bool, pub people: bool, pub favorites: bool, pub history: bool }
 
 #[derive(Debug, Default)]
-pub struct Haul { pub logins: Vec<Login>, pub mails: Vec<String>, pub people: Vec<Person>, pub favorites: Vec<Page>, pub history: Vec<Page>, /// Passwords that couldn't be read.
+pub struct Haul { pub logins: Vec<Login>, pub mails: Vec<String>, pub people: Vec<Person>, pub favorites: Vec<Page>, /// Those Zen keeps at the top of its panel; they are among the favourites too.
+    pub essentials: Vec<Page>, pub history: Vec<Page>, /// Passwords that couldn't be read.
     pub failed: usize, /// There are cards there, and those only Zen itself can open.
     pub cards: usize }
 
@@ -162,7 +163,7 @@ fn pages(c: &Copies, want: Want, h: &mut Haul) -> Result<(), Trouble> {
     let mut seen = HashSet::new();
     let mut put = |all: &mut Vec<Page>, url: String, title: String| if origin(&url).is_some() && seen.insert(url.clone()) { all.push(Page { title: if title.trim().is_empty() { url.clone() } else { title }, url, at: 0, times: 0 }); };
     // what is pinned in Zen comes first, as it does there
-    if want.favorites { for (url, title) in pinned(c.from) { put(&mut h.favorites, url, title); } }
+    if want.favorites { for (top, url, title) in pinned(c.from) { let n = h.favorites.len(); put(&mut h.favorites, url, title); if top { h.essentials.extend(h.favorites.get(n).cloned()); } } }
     let Some(db) = c.db("places.sqlite")? else { return Ok(()) };
     if want.favorites {
         // in the order they have in their folders; without the links the browser came with
@@ -183,7 +184,7 @@ fn pages(c: &Copies, want: Want, h: &mut Haul) -> Result<(), Trouble> {
     Ok(())
 }
 /// Zen's "essentials" and pinned tabs.
-fn pinned(profile: &Path) -> Vec<(String, String)> {
+fn pinned(profile: &Path) -> Vec<(bool, String, String)> {
     let mut all = vec![];
     for name in ["zen-sessions.jsonlz4", "sessionstore.jsonlz4", "sessionstore-backups/recovery.jsonlz4"] {
         let Some(v) = fs::read(profile.join(name)).ok().and_then(|b| unpack(&b)).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
@@ -195,12 +196,12 @@ fn pinned(profile: &Path) -> Vec<(String, String)> {
             let e = if first["url"].is_string() { Some(first) } else { now };
             let Some(url) = e.and_then(|e| e["url"].as_str()) else { continue };
             let title = t["zenStaticLabel"].as_str().filter(|s| !s.is_empty()).or_else(|| e?["title"].as_str()).unwrap_or("");
-            all.push((t["zenEssential"] != true, url.to_string(), title.to_string()));
+            all.push((t["zenEssential"] == true, url.to_string(), title.to_string()));
         }
         if !all.is_empty() { break; }
     }
-    all.sort_by_key(|a| a.0);
-    all.into_iter().map(|a| (a.1, a.2)).collect()
+    all.sort_by_key(|a| !a.0);
+    all
 }
 fn unpack(b: &[u8]) -> Option<Vec<u8>> {
     let b = b.strip_prefix(b"mozLz40\0")?;

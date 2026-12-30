@@ -20,7 +20,7 @@ pub enum Trouble { /// It has a primary password, and this isn't it.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Brought { pub trouble: Option<Trouble>, /// Out of a file, where the passwords lie open.
-    pub file: bool, pub new: usize, pub changed: usize, pub same: usize, pub failed: usize, pub contacts: usize, pub cards: usize, pub favorites: Vec<Link>, pub visits: Vec<Visit> }
+    pub file: bool, pub new: usize, pub changed: usize, pub same: usize, pub failed: usize, pub contacts: usize, pub cards: usize, pub favorites: Vec<Link>, pub pins: Vec<Link>, pub visits: Vec<Visit> }
 
 /// A login or somebody's address, without anything secret.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -72,6 +72,13 @@ impl Frost {
         let fresh: Vec<Link> = b.favorites.into_iter().filter(|f| have.insert(f.url.trim_end_matches('/').to_owned())).collect();
         let (likes, was) = (fresh.len(), self.store.history.len());
         if likes > 0 { let mut all = self.store.favorites.clone(); all.extend(fresh); self.store.set_favorites(all); }
+        // what lay at the top of the other browser lies at the top here
+        let mut kept = 0;
+        for l in b.pins {
+            if self.store.pins.iter().any(|p| p.url.trim_end_matches('/') == l.url.trim_end_matches('/')) { continue; }
+            self.store.keep(&l.url, &l.title, usize::MAX);
+            kept += 1;
+        }
         self.store.take_visits(b.visits);
         let visits = self.store.history.len().saturating_sub(was);
         let mut line = |n: usize, one, few, many| if n > 0 { said.push((true, format!("{n} {}", count(n, one, few, many)))); };
@@ -80,6 +87,7 @@ impl Frost {
         line(b.same, tr("hasło już tu było", "password was here already"), tr("hasła już tu były", "passwords were here already"), tr("haseł już tu było", "passwords were here already"));
         line(b.contacts, tr("adres (e-mail lub pocztowy)", "address (e-mail or postal)"), tr("adresy (e-mail i pocztowe)", "addresses (e-mail and postal)"), tr("adresów (e-mail i pocztowych)", "addresses (e-mail and postal)"));
         line(likes, tr("nowa strona w ulubionych", "new favourite"), tr("nowe strony w ulubionych", "new favourites"), tr("nowych stron w ulubionych", "new favourites"));
+        line(kept, tr("stała karta na górze paska", "keeper at the top of the bar"), tr("stałe karty na górze paska", "keepers at the top of the bar"), tr("stałych kart na górze paska", "keepers at the top of the bar"));
         line(visits, tr("strona w historii", "page of history"), tr("strony w historii", "pages of history"), tr("stron w historii", "pages of history"));
         if said.is_empty() { said.push((true, tr("Wszystko, co tam było, jest już we Froście", "Everything that was there is in Frost already").into())); }
         if b.failed > 0 { said.push((false, format!("{} {}", b.failed, count(b.failed, tr("hasła nie dało się odczytać", "password couldn't be read"), tr("haseł nie dało się odczytać", "passwords couldn't be read"), tr("haseł nie dało się odczytać", "passwords couldn't be read"))))); }

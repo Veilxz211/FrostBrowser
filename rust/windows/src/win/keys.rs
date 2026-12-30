@@ -51,7 +51,7 @@ impl Safe {
                 Err(t) => trouble(match t { zen::Trouble::Word => Trouble::Word, zen::Trouble::Busy => Trouble::Busy, zen::Trouble::Broken(why) => { eprintln!("couldn't move in: {why}"); Trouble::Broken } }),
                 Ok(h) => {
                     let link = |p: frost_keys::Page| Link { url: p.url, title: p.title };
-                    let rest = Brought { failed: h.failed, cards: h.cards, favorites: h.favorites.into_iter().map(link).collect(), visits: h.history.into_iter().map(|p| Visit { url: p.url, title: p.title, at: p.at, times: p.times }).collect(), ..Brought::default() };
+                    let rest = Brought { failed: h.failed, cards: h.cards, favorites: h.favorites.into_iter().map(link).collect(), pins: h.essentials.into_iter().map(link).collect(), visits: h.history.into_iter().map(|p| Visit { url: p.url, title: p.title, at: p.at, times: p.times }).collect(), ..Brought::default() };
                     me.put(h.logins, h.mails, h.people, rest)
                 }
             };

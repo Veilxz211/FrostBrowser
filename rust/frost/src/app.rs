@@ -188,10 +188,17 @@ pub struct Tab {
     pub blocked: u32,
     pub error: Option<PageError>,
     pub snap: Option<TextureHandle>,
-    snap_due: Option<f64>,
+    pub(crate) snap_due: Option<f64>,
     /// The tab it was opened from.
-    opener: Option<TabId>,
+    pub(crate) opener: Option<TabId>,
+    /// The place at the top of the panel it belongs to; it isn't in the row of tabs then.
+    pub pin: Option<u32>,
+    /// When it was last brought to the front.
+    pub(crate) used: f64,
 }
+/// Something that was closed: a page, or a place at the top of the panel.
+pub(crate) struct Gone { pub link: Link, pub place: Option<usize> }
+
 impl Tab {
     pub fn host(&self) -> String { urls::host(&self.url) }
     pub fn name(&self) -> String { if self.title.trim().is_empty() { self.host() } else { self.title.clone() } }
@@ -212,7 +219,7 @@ pub struct Frost {
     pub(crate) tabs: Vec<Tab>,
     pub(crate) selected: Option<TabId>,
     next_id: TabId,
-    pub(crate) closed: Vec<Link>,
+    pub(crate) closed: Vec<Gone>,
     pub(crate) icons: HashMap<String, Option<TextureHandle>>,
     icons_asked: HashSet<String>,
     pub(crate) cmds: Vec<Cmd>,
@@ -230,7 +237,8 @@ pub struct Frost {
     pub(crate) frosts: Vec<FrostRect>,
     pub(crate) keyboard: bool,
     pub(crate) slide: Option<Slide>,
-    rise: Option<(TabId, Spring)>,
+    /// Which one appears, over which one.
+    rise: Option<(TabId, Option<TabId>, Spring)>,
     leaving: Vec<(TabId, Spring)>,
     pub(crate) fullscreen: bool,
     strip: [f32; 3],
@@ -278,6 +286,7 @@ impl Frost {
                 f.tabs.push(new_tab(id, l.url, l.title, false));
             }
             f.selected = f.tabs.get(s.selected).or(f.tabs.last()).map(|t| t.id);
+            if let Some(p) = s.pin.and_then(|p| f.store.pin(p)).cloned().filter(|_| f.form == Form::Desktop) { let id = f.id(); f.tabs.insert(0, Tab { pin: Some(p.id), ..new_tab(id, p.url, p.title, false) }); f.selected = Some(id); }
             if let Some(id) = f.selected { f.wake(id); f.cmds.push(Cmd::Select { id: Some(id) }); }
         }
         f
@@ -285,7 +294,7 @@ impl Frost {
     pub(crate) fn speak(&mut self) {
         i18n::set_polish(match self.store.prefs.language { Language::System => self.system_polish, Language::Polish => true, Language::English => false });
     }
-    fn id(&mut self) -> TabId { self.next_id += 1; self.next_id - 1 }
+    pub(crate) fn id(&mut self) -> TabId { self.next_id += 1; self.next_id - 1 }
 
     // ---------------------------------------------------------------- tabs
 
@@ -293,8 +302,8 @@ impl Frost {
     pub(crate) fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> { self.tabs.iter_mut().find(|t| t.id == id) }
     pub fn current(&self) -> Option<&Tab> { self.selected.and_then(|id| self.tab(id)) }
     pub fn private(&self) -> bool { self.current().is_some_and(|t| t.private) }
-    /// The tabs of one deck, in order.
-    pub(crate) fn deck(&self, private: bool) -> Vec<TabId> { self.tabs.iter().filter(|t| t.private == private).map(|t| t.id).collect() }
+    /// The tabs of one deck, in order; those with a place at the top aren't among them.
+    pub(crate) fn deck(&self, private: bool) -> Vec<TabId> { self.tabs.iter().filter(|t| t.private == private && t.pin.is_none()).map(|t| t.id).collect() }
 
     fn wake(&mut self, id: TabId) {
         let Some(t) = self.tab_mut(id) else { return };
@@ -313,25 +322,38 @@ impl Frost {
     pub fn open(&mut self, url: &str, private: bool, background: bool) -> TabId {
         let url = if self.store.prefs.clean_links { urls::clean(url) } else { url.to_owned() };
         let id = self.id();
-        self.insert(new_tab(id, url, String::new(), private), background);
+        let opener = self.selected.filter(|_| background && self.form == Form::Desktop);
+        self.insert(Tab { opener, ..new_tab(id, url, String::new(), private) }, background);
         id
     }
     fn insert(&mut self, t: Tab, background: bool) {
         let id = t.id;
         // next to the page it came from
-        let at = self.selected.and_then(|s| self.tabs.iter().position(|x| x.id == s)).map_or(self.tabs.len(), |i| i + 1);
+        let mut at = match self.current().map(|c| (c.id, c.pin.is_some())) {
+            // from a page at the top of the panel it goes to the top of the row
+            Some((_, true)) => self.tabs.iter().position(|x| x.pin.is_none() && !x.private),
+            Some((id, _)) => self.tabs.iter().position(|x| x.id == id).map(|i| i + 1),
+            None => None,
+        }.unwrap_or(self.tabs.len());
+        // several from the same page lie in the order they were opened
+        if background && t.opener.is_some() { while self.tabs.get(at).is_some_and(|x| x.opener == t.opener && x.private == t.private && x.pin.is_none()) { at += 1; } }
         let same = self.current().is_none_or(|c| c.private == t.private);
         if same { self.tabs.insert(at, t); } else { self.tabs.push(t); }
         self.wake(id);
         if background { self.bar.bump(); } else {
-            self.bring(id);
-            let mut s = if self.form == Form::Desktop { Spring::new(0.0, 1.0, 700.0) } else { Spring::new(0.0, 0.9, 170.0) };
-            s.go(1.0);
-            self.slide = None;
-            self.rise = Some((id, s));
-            self.bar.unfold();
+            self.arrive(id);
         }
         self.remember();
+    }
+    /// A page comes up that wasn't open before.
+    pub(crate) fn arrive(&mut self, id: TabId) {
+        let from = self.selected.filter(|s| *s != id);
+        self.bring(id);
+        let mut s = if self.form == Form::Desktop { Spring::new(0.0, 1.0, 700.0) } else { Spring::new(0.0, 0.9, 170.0) };
+        s.go(1.0);
+        self.slide = None;
+        self.rise = Some((id, from, s));
+        self.bar.unfold();
     }
 
     /// Selects a tab without any movement.
@@ -340,13 +362,16 @@ impl Frost {
         if let Some(old) = self.selected { self.snap(old); }
         self.find_end();
         self.selected = Some(id);
+        let now = self.time;
+        if let Some(t) = self.tab_mut(id) { t.used = now; }
         self.wake(id);
         self.cmds.push(Cmd::Select { id: Some(id) });
         self.remember();
     }
     /// Selects a tab; its page slides in from the side it lies on.
     pub(crate) fn turn_to(&mut self, id: TabId) {
-        let Some(from) = self.selected.filter(|s| *s != id) else { return };
+        let Some(from) = self.selected else { self.arrive(id); return };
+        if from == id { return; }
         let ix = |x| self.tabs.iter().position(|t| t.id == x);
         let dir = if ix(id) > ix(from) { 1.0 } else { -1.0 };
         self.bring(id);
@@ -359,7 +384,9 @@ impl Frost {
     }
     pub(crate) fn neighbour(&self, step: i32, around: bool) -> Option<TabId> {
         let cur = self.current()?;
-        let deck = self.deck(cur.private);
+        let mut deck = self.deck(cur.private);
+        // the open ones from the top of the panel come first, as they lie there
+        if !cur.private && self.form == Form::Desktop { deck.splice(0..0, self.store.pins.iter().filter_map(|p| self.pin_page(p.id))); }
         let i = deck.iter().position(|x| *x == cur.id)? as i32 + step;
         let n = deck.len() as i32;
         if n < 2 { return None; }
@@ -372,12 +399,13 @@ impl Frost {
             let deck = self.deck(self.tabs[i].private);
             let k = deck.iter().position(|x| *x == id).unwrap_or(0);
             // back to the page it came from, or else to a neighbour
-            self.tabs[i].opener.as_ref().filter(|o| deck.contains(o)).or_else(|| deck.get(k + 1)).or_else(|| k.checked_sub(1).and_then(|k| deck.get(k))).copied()
+            let back = if self.tabs[i].pin.is_some() { self.tabs.iter().filter(|t| t.id != id && !t.private).max_by(|a, b| a.used.total_cmp(&b.used)).map(|t| t.id) } else { self.tabs[i].opener.filter(|o| deck.contains(o) || self.tab(*o).is_some_and(|t| t.pin.is_some() && !self.tabs[i].private)) };
+            back.as_ref().or_else(|| deck.get(k + 1)).or_else(|| k.checked_sub(1).and_then(|k| deck.get(k))).copied()
                 // the last private tab is gone: back to the ordinary ones
-                .or_else(|| self.tabs.iter().rev().find(|t| t.id != id).map(|t| t.id))
+                .or_else(|| self.tabs.iter().rev().find(|t| t.id != id && t.pin.is_none()).map(|t| t.id))
         } else { self.selected };
         let t = self.tabs.remove(i);
-        if !t.private && t.url.starts_with("http") { self.closed.push(Link { url: t.url.clone(), title: t.title.clone() }); }
+        if !t.private && t.pin.is_none() && t.url.starts_with("http") { self.closed.push(Gone { link: Link { url: t.url.clone(), title: t.title.clone() }, place: None }); }
         self.popups.forget_tab(id, &mut self.cmds);
         if self.selected == Some(id) {
             self.search.shut();
@@ -394,11 +422,14 @@ impl Frost {
             self.cmds.push(Cmd::Select { id: next });
         } else if t.live { self.cmds.push(Cmd::Close { id }); }
         if t.private && !self.tabs.iter().any(|t| t.private) { self.cmds.push(Cmd::ForgetPrivate); }
-        if self.tabs.is_empty() { self.over.shut(); self.crank.shut(); self.fullscreen = false; }
+        if self.selected.is_none() { self.over.shut(); self.crank.shut(); self.fullscreen = false; }
         self.bar.unfold();
         self.remember();
     }
-    pub(crate) fn undo_close(&mut self) { if let Some(l) = self.closed.pop() { self.open(&l.url, false, false); } }
+    pub(crate) fn undo_close(&mut self) {
+        let Some(g) = self.closed.pop() else { return };
+        match g.place { Some(at) => { self.store.keep(&g.link.url, &g.link.title, at); self.moving = true; } None => { self.open(&g.link.url, false, false); } }
+    }
 
     pub(crate) fn go(&mut self, url: &str) {
         let Some(id) = self.selected else { self.open(url, false, false); return };
@@ -426,11 +457,11 @@ impl Frost {
     pub(crate) fn remember(&mut self) {
         let mut tabs = vec![];
         let mut selected = 0;
-        for t in self.tabs.iter().filter(|t| !t.private && t.url.starts_with("http")) {
+        for t in self.tabs.iter().filter(|t| !t.private && t.pin.is_none() && t.url.starts_with("http")) {
             if self.selected == Some(t.id) { selected = tabs.len(); }
             tabs.push(Link { url: t.url.clone(), title: t.title.clone() });
         }
-        self.store.set_session(Session { tabs, selected });
+        self.store.set_session(Session { tabs, selected, pin: self.current().and_then(|t| t.pin) });
         self.link_tabs();
     }
 
@@ -489,6 +520,8 @@ impl Frost {
                 let private = self.tab(id).is_some_and(|t| t.private);
                 if !private && self.icons_asked.insert(host.clone()) { self.store.save_icon(&host, w, &rgba); }
                 let t = ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), egui::TextureOptions::LINEAR);
+                // a page with a place at the top may lead somewhere else at once, and would stay without a picture
+                if let Some(own) = self.tab(id).and_then(|t| t.pin).and_then(|p| self.store.pin(p)).map(|p| urls::host(&p.url)).filter(|h| *h != host) && self.icon(ctx, &own).is_none() { self.store.save_icon(&own, w, &rgba); self.icons.insert(own, Some(t.clone())); }
                 self.icons.insert(host, Some(t));
             }
             Event::Snapshot { id, w, h, rgba } => {
@@ -595,6 +628,10 @@ impl Frost {
                 let n = key as usize - Key::Num1 as usize;
                 if let Some(id) = if n == 8 { deck.last() } else { deck.get(n) } { self.turn_to(*id); }
             }
+            Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 if m.alt && !ctrl && self.form == Form::Desktop => {
+                let Some(p) = self.store.pins.get(key as usize - Key::Num1 as usize).map(|p| p.id) else { return false };
+                self.open_pin(p);
+            }
             Key::L if ctrl => self.edit_address(),
             Key::D if m.alt => self.edit_address(),
             Key::F6 => self.edit_address(),
@@ -628,7 +665,7 @@ impl Frost {
             Key::J if ctrl => self.panels.open(crate::panels::Which::Downloads),
             Key::Comma if ctrl => self.panels.open(crate::panels::Which::Settings),
             Key::P if ctrl => self.on_current(|id| Cmd::Print { id }),
-            Key::A if ctrl && m.shift => self.toggle_overview(),
+            Key::A if ctrl && m.shift && self.form == Form::Phone => self.toggle_overview(),
             Key::Plus | Key::Equals if ctrl => self.on_current(|id| Cmd::Zoom { id, by: 1.0 }),
             Key::Minus if ctrl => self.on_current(|id| Cmd::Zoom { id, by: -1.0 }),
             Key::Num0 if ctrl => self.on_current(|id| Cmd::Zoom { id, by: 0.0 }),
@@ -670,7 +707,7 @@ impl Frost {
     }
     pub(crate) fn toggle_overview(&mut self) {
         // with no tabs left there is nothing to look over
-        if self.tabs.is_empty() { return; }
+        if self.tabs.is_empty() || self.form == Form::Desktop { return; }
         if self.over.is_open() { self.over.shut(); } else { if let Some(id) = self.selected { self.snap(id); } self.find_end(); self.search.shut(); self.crank.shut(); self.over.open(self.private()); }
     }
     pub(crate) fn find_start(&mut self) { if self.selected.is_some() { self.popups.find_open = true; self.popups.find_fresh = true; } }
@@ -742,6 +779,11 @@ impl Frost {
         self.start_screen(ui);
         self.overview(ui);
         self.errors(ui, &pages);
+        if self.form == Form::Desktop && self.selected.is_some() {
+            // a thin line where the page ends, so its round corners are as smooth as everything else
+            if !self.fullscreen && !self.spread() { let c = if self.floor_dark() { Color32::WHITE } else { Color32::BLACK }; ui.painter().rect_stroke(self.area, draw::radius(self.store.prefs.page_round), egui::Stroke::new(1.0, crate::theme::a(c, 0.10)), egui::StrokeKind::Inside); }
+            self.page_glow(ui);
+        }
         if !self.fullscreen { self.strip(ui); }
         if self.fullscreen { self.bar.beat(self.dt, true, &mut self.moving); }
         else if self.form == Form::Desktop { self.dock(ui); }
@@ -861,9 +903,9 @@ impl Frost {
                 // on a computer it only fades away where it is, and the cards appear in its place
                 if hand && desktop { out.push(full(id, vec2(0.0, 0.0), 1.0 - o.min(1.0))); }
                 else if hand { let card = self.card_rect(id); out.push(PageLayer { rect: lerp_rect(area, card, o), radius: lerp(round, 18.0, ramp(o, 0.0, 0.3)), solid, ..full(id, vec2(0.0, 0.0), 1.0) }); }
-            } else if let Some((r, mut s)) = self.rise.take() {
+            } else if let Some((r, from, mut s)) = self.rise.take() {
                 self.run(&mut s);
-                let under = self.neighbour(-1, false).filter(|_| r == id);
+                let under = from.filter(|_| r == id);
                 if s.moving() && r == id {
                     if let Some(u) = under && self.tab(u).is_some_and(|t| t.live) { out.push(full(u, vec2(0.0, 0.0), if clear { 1.0 - ramp(s.x, 0.0, 0.4) } else { 1.0 })); }
                     // on a computer it only appears; a whole window flying up is too much
@@ -871,7 +913,7 @@ impl Frost {
                     let size = area.size() * (1.0 - small + small * s.x);
                     let rect = Rect::from_min_size(pos2(area.center().x - size.x / 2.0, area.top() + (1.0 - s.x) * area.height() * far), size);
                     out.push(PageLayer { rect, radius: if desktop { round } else { lerp(22.0, round, ramp(s.x, 0.8, 1.0)) }, ..full(id, vec2(0.0, 0.0), ramp(s.x, 0.0, if desktop { 0.95 } else { 0.45 })) });
-                    self.rise = Some((r, s));
+                    self.rise = Some((r, from, s));
                 } else { out.push(full(id, vec2(0.0, 0.0), 1.0)); }
             } else { out.push(full(id, vec2(0.0, 0.0), 1.0)); }
         }
@@ -931,7 +973,7 @@ impl Frost {
 }
 
 pub(crate) fn new_tab(id: TabId, url: String, title: String, private: bool) -> Tab {
-    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, ground: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None }
+    Tab { id, url, title, private, live: false, loading: false, painted: false, back: false, forward: false, top: None, ground: None, audio: false, muted: false, dark: false, zoom: 1.0, blocked: 0, error: None, snap: None, snap_due: None, opener: None, pin: None, used: 0.0 }
 }
 
 pub(crate) fn greeting() -> &'static str {
@@ -952,6 +994,10 @@ impl Frost {
     /// The place things in the middle are centred on.
     pub(crate) fn middle(&self) -> f32 { if self.form == Form::Desktop { self.area.center().x } else { self.screen.center().x } }
     pub fn overview_open(&self) -> bool { self.over.is_open() }
+    /// Tabs in the row, without those at the top of the panel.
+    pub fn row_count(&self) -> usize { self.deck(self.private()).len() }
+    pub fn show_trays(&mut self) { self.panels.open_at(crate::panels::Which::Settings, crate::panels::ICONS); }
+    pub fn tool_place(&self, t: crate::store::Tool) -> Option<Rect> { self.panels.tools.iter().find(|x| x.0 == t).map(|x| x.1) }
     pub fn card_place(&self, i: usize) -> Option<Rect> { self.deck(self.private()).get(i).map(|id| self.card_rect(*id)) }
     pub fn tab_count(&self) -> usize { self.tabs.len() }
 }

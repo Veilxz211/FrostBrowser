@@ -99,6 +99,38 @@ fn outline(r: Rect, rad: f32) -> Vec<Pos2> {
     v
 }
 
+/// Light or lines along a rounded rectangle. `bands` are how far from the edge (outwards) and how strong;
+/// the colour depends on the place along the edge, from 0 to 1 clockwise from the top left.
+pub fn rim(p: &Painter, r: Rect, rad: f32, bands: &[(f32, f32)], color: impl Fn(f32) -> Color32) {
+    let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let mut at: Vec<(Pos2, Vec2)> = vec![];
+    let corners = [(pos2(r.left() + rad, r.top() + rad), 0.5), (pos2(r.right() - rad, r.top() + rad), 0.75), (pos2(r.right() - rad, r.bottom() - rad), 0.0), (pos2(r.left() + rad, r.bottom() - rad), 0.25)];
+    let n = (rad * 0.8).clamp(4.0, 18.0) as usize;
+    for (i, (c, from)) in corners.into_iter().enumerate() {
+        for k in 0..=n { let v = Vec2::angled(TAU * (from + 0.25 * k as f32 / n as f32)); at.push((c + v * rad, v)); }
+        // the colour changes along the straight parts too
+        let (a, out) = *at.last().expect("just put there");
+        let (next, from) = corners[(i + 1) % 4];
+        let b = next + Vec2::angled(TAU * from) * rad;
+        let steps = ((b - a).length() / 14.0).clamp(1.0, 90.0) as usize;
+        for k in 1..steps { at.push((a + (b - a) * (k as f32 / steps as f32), out)); }
+    }
+    let mut far = vec![0.0];
+    for i in 0..at.len() { far.push(far[i] + (at[(i + 1) % at.len()].0 - at[i].0).length()); }
+    let long = far[at.len()].max(1.0);
+    let mut m = Mesh::default();
+    let (n, w) = (at.len() as u32, bands.len() as u32);
+    for (i, (q, v)) in at.iter().enumerate() {
+        let c = color(far[i] / long);
+        for (d, k) in bands { m.vertices.push(vert(*q + *v * *d, a(c, *k))); }
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        for b in 0..w - 1 { m.add_triangle(i * w + b, i * w + b + 1, j * w + b + 1); m.add_triangle(i * w + b, j * w + b + 1, j * w + b); }
+    }
+    p.add(Shape::mesh(m));
+}
+
 /// A round-cornered shape with a gradient from `c1` (top left) to `c2` (bottom right).
 pub fn gradient(p: &Painter, r: Rect, rad: f32, c1: Color32, c2: Color32) {
     shaded(p, r, rad, |q| mix(c1, c2, ((q.x - r.left()) / r.width() + (q.y - r.top()) / r.height()) / 2.0));

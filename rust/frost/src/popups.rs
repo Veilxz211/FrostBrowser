@@ -5,7 +5,7 @@ use egui::{Align2, Color32, Id, Key, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 struct Menu { token: u64, at: Pos2, items: Vec<MenuItem>, s: Spring, sub: Option<usize>, done: bool, up: bool }
 enum What { Permit { origin: String, kind: String, private: bool }, Login { host: String, name: String, password: String }, Keep { host: String, name: String, again: bool } }
 struct Ask { tab: TabId, token: u64, what: What, s: Spring, fresh: bool }
-enum Then { Nothing, Popup(u64), Files, }
+enum Then { Nothing, Popup(u64), Files, Undo }
 struct Toast { icon: &'static str, text: String, button: String, then: Then, s: Spring, until: f64 }
 
 pub(crate) struct Popups {
@@ -37,6 +37,7 @@ impl Popups {
         self.toast = Some(Toast { icon, text: text.into(), button: button.into(), then, s, until: -secs });
     }
     pub fn downloaded(&mut self, d: &Download) { self.say(icon::CHECK_CIRCLE, &d.name, tr("Pokaż", "Show"), Then::Files, 5.0); }
+    pub fn can_undo(&mut self, icon: &'static str, text: &str) { self.say(icon, text, tr("Cofnij", "Undo"), Then::Undo, 5.0); }
     pub fn blocked(&mut self, _from: TabId, token: u64, url: &str, cmds: &mut Vec<Cmd>) {
         if let Some(Toast { then: Then::Popup(t), .. }) = &self.toast { cmds.push(Cmd::PopupDrop { token: *t }); }
         self.say(icon::SHIELD_CHECK, &format!("{} {}", tr("Zablokowano okno", "Blocked a window:"), crate::urls::host(url)), tr("Otwórz", "Open"), Then::Popup(token), 6.0);
@@ -303,7 +304,7 @@ impl Frost {
             clip.rect_filled(q, draw::radius(16.0), a(p.accent, if resp.hovered() { 0.26 } else { 0.15 } * al));
             draw::put(&clip, b, q.center(), Align2::CENTER_CENTER);
             if resp.clicked() {
-                match std::mem::replace(&mut t.then, Then::Nothing) { Then::Popup(token) => self.cmds.push(Cmd::PopupAllow { token }), Then::Files => self.panels.open(crate::panels::Which::Downloads), Then::Nothing => {} }
+                match std::mem::replace(&mut t.then, Then::Nothing) { Then::Popup(token) => self.cmds.push(Cmd::PopupAllow { token }), Then::Files => self.panels.open(crate::panels::Which::Downloads), Then::Undo => self.undo_close(), Then::Nothing => {} }
                 t.until = self.time;
             }
         } else if body.clicked() { t.until = self.time; }

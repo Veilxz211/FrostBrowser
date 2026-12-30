@@ -34,6 +34,8 @@ fn check(name: &str, args: &[&str], word: &str) {
     ]);
     // the last visit was still in the journal
     assert_eq!(h.history.iter().map(|v| (v.url.as_str(), v.times, v.at)).collect::<Vec<_>>(), [("https://kot.example/", 7, 1_700_000_500), ("https://pl.wikipedia.org/wiki/Szron", 3, 1_700_000_400)]);
+    assert_eq!(h.essentials.len(), h.essentials.iter().filter(|e| h.favorites.iter().any(|f| f.url == e.url)).count());
+    assert_eq!(h.essentials.iter().map(|e| e.url.as_str()).collect::<Vec<_>>(), [h.favorites[0].url.as_str()]);
     let only = take(&p, Want { passwords: false, people: false, favorites: false, history: true }, "", &room).unwrap();
     assert!(only.logins.is_empty() && only.favorites.is_empty() && only.history.len() == 2);
     let _ = std::fs::remove_dir_all(dir);

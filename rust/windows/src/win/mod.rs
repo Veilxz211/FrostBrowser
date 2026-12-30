@@ -592,7 +592,8 @@ fn key_of(vk: u16) -> Option<Key> {
     const DIGITS: [Key; 10] = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
     const F: [Key; 12] = [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10, Key::F11, Key::F12];
     Some(match vk {
-        0x41..=0x5A => LETTERS[vk as usize - 0x41], 0x30..=0x39 => DIGITS[vk as usize - 0x30], 0x60..=0x69 => DIGITS[vk as usize - 0x60], 0x70..=0x7B => F[vk as usize - 0x70],
+        0x41..=0x5A => LETTERS[vk as usize - 0x41], 0x30..=0x39 => DIGITS[vk as usize - 0x30], // with Alt these write letters by their numbers
+        0x60..=0x69 if unsafe { GetKeyState(VK_MENU.0 as i32) } >= 0 => DIGITS[vk as usize - 0x60], 0x70..=0x7B => F[vk as usize - 0x70],
         0x08 => Key::Backspace, 0x09 => Key::Tab, 0x0D => Key::Enter, 0x1B => Key::Escape, 0x20 => Key::Space, 0x21 => Key::PageUp, 0x22 => Key::PageDown, 0x23 => Key::End, 0x24 => Key::Home,
         0x25 => Key::ArrowLeft, 0x26 => Key::ArrowUp, 0x27 => Key::ArrowRight, 0x28 => Key::ArrowDown, 0x2D => Key::Insert, 0x2E => Key::Delete,
         0x6B | 0xBB => Key::Plus, 0x6D | 0xBD => Key::Minus, 0xBC => Key::Comma, 0xBE => Key::Period, _ => return None,

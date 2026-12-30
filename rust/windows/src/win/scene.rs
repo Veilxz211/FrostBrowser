@@ -134,8 +134,11 @@ impl Scene {
         let visual = self.c.CreateContainerVisual()?;
         let round = Round::new(&self.c)?;
         visual.SetClip(&round.clip)?;
+        // otherwise the round corners are made of steps
+        visual.SetBorderMode(CompositionBorderMode::Soft)?;
         let (inner, ground) = (self.c.CreateContainerVisual()?, self.c.CreateSpriteVisual()?);
         let paint = self.c.CreateColorBrushWithColor(color(Color32::BLACK))?;
+        inner.SetBorderMode(CompositionBorderMode::Hard)?;
         ground.SetBrush(&paint)?;
         ground.SetIsVisible(false)?;
         fill(&ground.cast()?)?;
@@ -185,6 +188,7 @@ impl Scene {
             v.SetBrush(&brush)?;
             let round = Round::new(&self.c)?;
             v.SetClip(&round.clip)?;
+            v.SetBorderMode(CompositionBorderMode::Soft)?;
             self.blurs.Children()?.InsertAtTop(&v)?;
             self.pool.push((v, round));
         }

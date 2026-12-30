@@ -1,21 +1,24 @@
 //! History, downloads, favourites and settings: a card in the middle on a computer, a sheet on a phone.
-use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Language, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
+use crate::{app::{Cmd, Form, Frost, local_secs}, draw::{self, icon}, i18n::{count, tr}, math::{Spring, ramp}, menu::switch, overview::Scroll, store::{DownloadState, Glow, Language, Prefs, Side, Style, TabLook, Turn, now}, theme::{Accent, BarSize, Palette, ThemeMode, a, mix}, urls::{self, Engine}};
 use egui::{Align2, Color32, Id, Painter, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Which { History, Downloads, Favorites, Phone, Keys, Settings }
 
-pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, search: String, fresh: bool, sure: Option<(&'static str, f64)>, page: usize, late: bool }
+pub(crate) struct Panels { s: Spring, open: bool, which: Which, scroll: Scroll, search: String, fresh: bool, sure: Option<(&'static str, f64)>, page: usize, late: bool, /// The button that is being dragged about, and where it was taken.
+    pub carry: Option<(crate::store::Tool, Vec2)>, pub tools: Vec<(crate::store::Tool, Rect)> }
 /// The page of the settings with all shortcuts.
-pub(crate) const KEYS: usize = 7;
+pub(crate) const KEYS: usize = 8;
+/// Where the buttons of the bar are moved about.
+pub(crate) const ICONS: usize = 1;
 /// The one for moving in from another browser.
-pub(crate) const MOVE: usize = 9;
+pub(crate) const MOVE: usize = 10;
 
 impl Panels {
-    pub fn new() -> Self { Panels { s: Spring::new(0.0, 0.84, 300.0), open: false, which: Which::History, scroll: Scroll::new(), search: String::new(), fresh: false, sure: None, page: 0, late: false } }
+    pub fn new() -> Self { Panels { s: Spring::new(0.0, 0.84, 300.0), open: false, which: Which::History, scroll: Scroll::new(), search: String::new(), fresh: false, sure: None, page: 0, late: false, carry: None, tools: vec![] } }
     pub fn open(&mut self, w: Which) { self.open = true; self.which = w; self.scroll = Scroll::new(); self.search.clear(); self.fresh = true; self.sure = None; self.s.go(1.0); }
     pub fn open_at(&mut self, w: Which, page: usize) { self.open(w); self.page = page; }
-    pub fn shut(&mut self) { self.open = false; self.s.go(0.0); }
+    pub fn shut(&mut self) { self.open = false; self.carry = None; self.s.go(0.0); }
     pub fn is_open(&self) -> bool { self.open }
     pub fn which(&self) -> Which { self.which }
     /// Another one in the same place.
@@ -31,6 +34,7 @@ impl List<'_> {
         self.i += 1;
         r.intersects(self.view).then_some(r)
     }
+    pub fn live(&self) -> bool { self.live }
     pub fn field(&mut self, r: Rect, e: egui::TextEdit) -> egui::Response {
         let mut ui = self.ui.new_child(egui::UiBuilder::new().max_rect(r));
         ui.set_clip_rect(self.view);
@@ -248,10 +252,10 @@ impl Frost {
         let painter = ui.painter().clone();
         let phone = self.form == Form::Phone;
         let mut pages = vec![
-            (Page::Bar, icon::SIDEBAR_SIMPLE, tr("Pasek i układ", "Bar and layout")), (Page::Tabs, icon::CARDS_THREE, tr("Karty", "Tabs")), (Page::Look, icon::PAINT_BRUSH, tr("Wygląd", "Look")), (Page::Start, icon::HOUSE, tr("Ekran startowy", "Start screen")),
+            (Page::Bar, icon::SIDEBAR_SIMPLE, tr("Pasek i układ", "Bar and layout")), (Page::Icons, icon::DOTS_SIX, tr("Ikonki na pasku", "Icons on the bar")), (Page::Tabs, icon::CARDS_THREE, tr("Karty", "Tabs")), (Page::Look, icon::PAINT_BRUSH, tr("Wygląd", "Look")), (Page::Start, icon::HOUSE, tr("Ekran startowy", "Start screen")),
             (Page::Search, icon::MAGNIFYING_GLASS, tr("Szukanie", "Search")), (Page::Privacy, icon::SHIELD_CHECK, tr("Prywatność", "Privacy")), (Page::Web, icon::BROWSER, tr("Strony", "Pages")), (Page::Keys, icon::KEYBOARD, tr("Skróty", "Shortcuts")), (Page::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone")), (Page::Move, icon::DOWNLOAD, tr("Przenoszenie", "Moving in")), (Page::About, icon::INFO, tr("O Froście", "About Frost")),
         ];
-        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Tabs | Page::Start | Page::Keys | Page::Phone | Page::Move)); }
+        if phone { pages.retain(|p| !matches!(p.0, Page::Bar | Page::Icons | Page::Tabs | Page::Start | Page::Keys | Page::Phone | Page::Move)); }
         let cur = self.panels.page.min(pages.len() - 1);
         let mut list = view;
         if phone { list.min.y += 52.0; } else { list.min.x += 196.0; }
@@ -273,6 +277,7 @@ impl Frost {
         let was = pr.clone();
         match pages[cur].0 {
             Page::Bar => self.bar_page(&mut l, &mut pr),
+            Page::Icons => self.trays(&mut l, &mut pr),
             Page::Tabs => {
                 self.scenes(&mut l, tr("Wybrana karta", "The chosen tab"), &mut pr.tab_look, &[(TabLook::Soft, tr("Miękka", "Soft")), (TabLook::Color, tr("Kolorowa", "Colour")), (TabLook::Line, tr("Kreska", "Line")), (TabLook::Outline, tr("Obrys", "Outline"))], &|p, r, look, pal, al| {
                     let row = |i: f32| Rect::from_min_size(r.min + vec2(14.0, 14.0 + 20.0 * i), vec2(r.width() - 28.0, 16.0));
@@ -311,6 +316,7 @@ impl Frost {
                     self.flip(&mut l, tr("Chowaj pasek przy przewijaniu", "Hide the bar while scrolling"), tr("Chowa się do plusa i wraca, gdy przewiniesz w górę", "It goes into the plus and comes back when you scroll up"), &mut pr.hide_on_scroll);
                     self.flip(&mut l, tr("Powitanie na ekranie startowym", "Greeting on the start screen"), "", &mut pr.greeting);
                 } else { self.slide(&mut l, tr("Wielkość interfejsu", "Size of the interface"), &mut pr.size, 80.0, 140.0, 5.0, "%"); }
+                if !phone { self.pick(&mut l, tr("Światło, gdy strona się wczytuje", "Light while a page loads"), &mut pr.glow, &[(Glow::Address, tr("Wokół adresu", "Around the address")), (Glow::Page, tr("Wokół strony", "Around the page")), (Glow::Line, tr("Kreska", "A line")), (Glow::Off, tr("Brak", "None"))]); }
                 self.slide(&mut l, tr("Szybkość animacji", "Speed of motion"), &mut pr.pace, 50.0, 200.0, 5.0, "%");
                 self.flip(&mut l, tr("Mniej ruchu", "Less motion"), tr("Wszystko zmienia się od razu", "Everything changes at once"), &mut pr.reduce_motion);
                 self.pick(&mut l, tr("Język", "Language"), &mut pr.language, &[(Language::System, tr("Systemowy", "System")), (Language::Polish, "Polski"), (Language::English, "English")]);
@@ -422,13 +428,8 @@ impl Frost {
 
         self.section(l, tr("CO JEST NA PASKU", "WHAT IS ON THE BAR"));
         self.flip(l, "Logo", "", &mut pr.brand);
-        if side.upright() { self.pick(l, tr("Kafelki ulubionych", "Tiles of favourites"), &mut pr.tiles, &[(0, tr("Brak", "None")), (4, "4"), (8, "8"), (12, "12"), (16, "16")]); }
+        if side.upright() && !slim { self.pick(l, tr("Stałe karty w rzędzie", "Keepers side by side"), &mut pr.pin_cols, &[(2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6")]); }
         if side.upright() && !slim && !pr.top_bar { self.flip(l, tr("Cały adres strony", "The whole address"), tr("Wyłączone: tylko nazwa strony", "Off: only the name of the site"), &mut pr.whole_address); }
-        self.flip(l, tr("Wszystkie karty", "All tabs"), "", &mut pr.show_cards);
-        self.flip(l, tr("Historia", "History"), "", &mut pr.show_history);
-        self.flip(l, tr("Ulubione", "Favourites"), "", &mut pr.show_favorites);
-        self.flip(l, tr("Pobrane", "Downloads"), tr("Wyłączone: tylko gdy coś się pobiera", "Off: only while something is coming down"), &mut pr.show_downloads);
-        if side.upright() { self.flip(l, tr("Karta prywatna", "Private tab"), "", &mut pr.show_private); }
         if side != Side::Bottom && !slim && !pr.top_bar { self.flip(l, tr("Przyciski okna w rogu", "Window buttons in the corner"), tr("Wyłączone: są na pasku, a strona ma więcej miejsca", "Off: they are on the bar and the page has more room"), &mut pr.corner); }
     }
 
@@ -551,7 +552,7 @@ impl Frost {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Page { Bar, Tabs, Look, Start, Search, Privacy, Web, Keys, Phone, Move, About }
+enum Page { Bar, Icons, Tabs, Look, Start, Search, Privacy, Web, Keys, Phone, Move, About }
 
 /// A window in small: the bar and the page as they would lie.
 fn little(p: &Painter, r: Rect, (side, style, slim): (Side, Style, bool), pal: Palette, al: f32) {

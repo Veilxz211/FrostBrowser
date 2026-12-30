@@ -24,6 +24,15 @@ pub enum TabLook { #[default] Soft, Color, Line, Outline }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Turn { #[default] Fade, Slide, Off }
 
+/// Where the light runs while a page loads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Glow { #[default] Address, Page, Line, Off }
+
+/// A button that can be put on the bar of a computer.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Tool { Settings, Downloads, History, Favorites, Phone, Private, Safe, Undo, Dark, Copy, Send }
+impl Tool { pub const ALL: [Tool; 11] = [Tool::Settings, Tool::Downloads, Tool::History, Tool::Favorites, Tool::Phone, Tool::Private, Tool::Safe, Tool::Undo, Tool::Dark, Tool::Copy, Tool::Send]; }
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -82,14 +91,23 @@ pub struct Prefs {
     /// Buttons of the window in the corner instead of on the bar.
     pub corner: bool,
     pub brand: bool,
+    /// How many favourites were on the panel, before pages got a place of their own there.
     pub tiles: u8,
+    /// How many kept pages lie side by side.
+    pub pin_cols: u8,
+    /// The buttons at the end of the bar, in order; nothing until somebody moves one.
+    pub foot: Option<Vec<Tool>>,
+    /// The same for the narrow bar.
+    pub foot_slim: Option<Vec<Tool>>,
+    /// The buttons next to the menu along the top.
+    pub top_tools: Vec<Tool>,
+    pub glow: Glow,
     pub whole_address: bool,
     pub show_history: bool,
     pub show_favorites: bool,
     pub show_downloads: bool,
     pub show_private: bool,
     pub show_phone: bool,
-    pub show_cards: bool,
     pub tab_height: f32,
     pub tab_round: f32,
     pub tab_look: TabLook,
@@ -122,6 +140,13 @@ impl Prefs {
             refuse_cookies: self.refuse_cookies, clean_links: self.clean_links, save_passwords: self.save_passwords, dark_pages: self.dark_pages, hide_rail: self.hide_rail, share_tabs: self.share_tabs, share_history: self.share_history, share_favorites: self.share_favorites, restore: self.restore, ask_where: self.ask_where, tour: self.tour, ..d
         }
     }
+    pub fn narrow(&self) -> bool { self.slim && self.side.upright() }
+    /// What lies at the end of the bar as it is now.
+    pub fn foot(&self) -> Vec<Tool> {
+        if self.narrow() { return self.foot_slim.clone().unwrap_or_else(|| vec![Tool::Settings, Tool::Downloads, Tool::Phone]); }
+        self.foot.clone().unwrap_or_else(|| [(true, Tool::Settings), (self.show_downloads, Tool::Downloads), (self.show_history, Tool::History), (self.show_favorites, Tool::Favorites), (self.show_phone, Tool::Phone), (self.show_private, Tool::Private)].into_iter().filter(|x| x.0).map(|x| x.1).collect())
+    }
+    pub fn set_foot(&mut self, all: Vec<Tool>) { if self.narrow() { self.foot_slim = Some(all); } else { self.foot = Some(all); } }
     /// A file changed by hand can't bring the window out of shape.
     fn sane(mut self) -> Self {
         let c = |v: &mut f32, a: f32, b: f32, d: f32| *v = if v.is_finite() { v.clamp(a, b) } else { d };
@@ -129,6 +154,7 @@ impl Prefs {
         c(&mut self.width, 200.0, 380.0, 256.0); c(&mut self.address, 320.0, 1200.0, 680.0); c(&mut self.gap, 0.0, 24.0, 10.0); c(&mut self.round, 0.0, 36.0, 24.0); c(&mut self.page_round, 0.0, 32.0, 16.0);
         c(&mut self.fill, 0.0, 100.0, 72.0); c(&mut self.tint, 0.0, 100.0, 0.0); c(&mut self.tab_height, 30.0, 54.0, 40.0); c(&mut self.tab_round, 0.0, 27.0, 14.0);
         c(&mut self.aurora, 0.0, 100.0, 60.0); c(&mut self.hue, 0.0, 360.0, 210.0); c(&mut self.pace, 50.0, 200.0, 100.0); c(&mut self.size, 80.0, 140.0, 100.0);
+        self.pin_cols = self.pin_cols.clamp(2, 8);
         self
     }
 }
@@ -139,8 +165,8 @@ impl Default for Prefs {
             language: Language::System, engine: Engine::Google, suggestions: true, keep_history: true, block_ads: true, block_popups: true,
             refuse_cookies: true, clean_links: true, save_passwords: true, dark_pages: false, hide_rail: true, share_tabs: true, share_history: true, share_favorites: true, restore: true, ask_where: false, greeting: true, tour: 0,
             glass: 40.0, page_glass: 30.0, blur: 24.0,
-            side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, top_bar: true, address: 680.0, corner: false, brand: true, tiles: 8,
-            whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_phone: true, show_cards: true,
+            side: Side::Left, style: Style::Over, slim: false, width: 256.0, gap: 10.0, round: 24.0, page_round: 16.0, fill: 84.0, tint: 0.0, shadow: true, top_bar: true, address: 680.0, corner: false, brand: true, tiles: 8, pin_cols: 4, foot: None, foot_slim: None, top_tools: vec![], glow: Glow::Address,
+            whole_address: false, show_history: true, show_favorites: true, show_downloads: true, show_private: true, show_phone: true,
             tab_height: 40.0, tab_round: 14.0, tab_look: TabLook::Soft, cross_always: false, previews: true, new_first: true, turn: Turn::Fade,
             start_search: true, start_tiles: true, start_phone: true, aurora: 60.0, hue: 210.0, pace: 100.0, size: 100.0,
         }
@@ -150,12 +176,17 @@ impl Default for Prefs {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Link { pub url: String, pub title: String }
 
+/// A page with a place of its own at the top of the panel. It is a tab already, open or not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pin { pub id: u32, pub url: String, pub title: String }
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Visit { pub url: String, pub title: String, pub at: u64, pub times: u32 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Session { pub tabs: Vec<Link>, pub selected: usize }
+pub struct Session { pub tabs: Vec<Link>, pub selected: usize, /// The kept page that was in sight.
+    pub pin: Option<u32> }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum DownloadState { Running, Done, Failed }
@@ -171,6 +202,7 @@ pub struct Store {
     dir: PathBuf,
     pub prefs: Prefs,
     pub favorites: Vec<Link>,
+    pub pins: Vec<Pin>,
     /// Newest last.
     pub history: Vec<Visit>,
     pub session: Session,
@@ -186,6 +218,7 @@ const HISTORY: u8 = 4;
 const SESSION: u8 = 8;
 const DOWNLOADS: u8 = 16;
 const PERMITS: u8 = 32;
+const PINS: u8 = 64;
 
 fn read<T: DeserializeOwned + Default>(dir: &Path, name: &str) -> T {
     let path = dir.join(name);
@@ -208,9 +241,15 @@ impl Store {
         let _ = fs::create_dir_all(dir.join("icons"));
         let mut downloads: Vec<Download> = read(dir, "downloads.json");
         for d in &mut downloads { if d.state == DownloadState::Running { d.state = DownloadState::Failed; } }
+        let (prefs, favorites) = (read::<Prefs>(dir, "prefs.json").sane(), read::<Vec<Link>>(dir, "favorites.json"));
+        // the tiles were favourites once: what was in sight there stays
+        let (pins, dirty) = if dir.join("pins.json").exists() || favorites.is_empty() { (read(dir, "pins.json"), 0) } else {
+            let most = if prefs.narrow() { prefs.tiles.min(4) } else { prefs.tiles } as usize;
+            (favorites.iter().take(most).enumerate().map(|(i, l)| Pin { id: i as u32 + 1, url: l.url.clone(), title: l.title.clone() }).collect(), PINS)
+        };
         Store {
-            prefs: read::<Prefs>(dir, "prefs.json").sane(), favorites: read(dir, "favorites.json"), history: read(dir, "history.json"),
-            session: read(dir, "session.json"), permits: read(dir, "permits.json"), downloads, dir: dir.into(), dirty: 0,
+            prefs, favorites, pins, history: read(dir, "history.json"),
+            session: read(dir, "session.json"), permits: read(dir, "permits.json"), downloads, dir: dir.into(), dirty,
         }
     }
     pub fn dir(&self) -> &Path { &self.dir }
@@ -222,6 +261,7 @@ impl Store {
         let d = std::mem::take(&mut self.dirty);
         if d & PREFS != 0 { write(&self.dir, "prefs.json", &self.prefs); }
         if d & FAVORITES != 0 { write(&self.dir, "favorites.json", &self.favorites); }
+        if d & PINS != 0 { write(&self.dir, "pins.json", &self.pins); }
         if d & HISTORY != 0 { write(&self.dir, "history.json", &self.history); }
         if d & SESSION != 0 { write(&self.dir, "session.json", &self.session); }
         if d & PERMITS != 0 { write(&self.dir, "permits.json", &self.permits); }
@@ -232,6 +272,16 @@ impl Store {
     pub fn load<T: DeserializeOwned + Default>(&self, name: &str) -> T { read(&self.dir, name) }
     pub fn history_changed(&mut self) { if self.history.len() > MOST_VISITS { self.history.drain(..self.history.len() - MOST_VISITS); } self.dirty |= HISTORY; }
     pub fn set_favorites(&mut self, all: Vec<Link>) { self.favorites = all; self.dirty |= FAVORITES; }
+
+    pub fn pin(&self, id: u32) -> Option<&Pin> { self.pins.iter().find(|p| p.id == id) }
+    /// Gives a page a place of its own, and says which.
+    pub fn keep(&mut self, url: &str, title: &str, at: usize) -> u32 {
+        let id = self.pins.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+        self.pins.insert(at.min(self.pins.len()), Pin { id, url: url.into(), title: title.into() });
+        self.dirty |= PINS;
+        id
+    }
+    pub fn touch_pins(&mut self) { self.dirty |= PINS; }
 
     pub fn set_session(&mut self, s: Session) { self.session = s; self.dirty |= SESSION; }
     pub fn permit(&mut self, origin: &str, kind: &str) -> Option<bool> { self.permits.get(&format!("{origin} {kind}")).copied() }
@@ -334,6 +384,33 @@ mod tests {
         assert!(Store::open(s.dir()).prefs.block_ads);
         assert!(s.dir().join("prefs.json.broken").exists());
         let _ = fs::remove_dir_all(s.dir());
+    }
+    #[test]
+    fn tiles_become_pages_with_a_place() {
+        let mut s = store("pins");
+        for i in 0..6 { s.toggle_favorite(&format!("https://{i}.example/"), "x"); }
+        s.prefs.slim = true;
+        s.touch_prefs();
+        s.save();
+        let mut t = Store::open(s.dir());
+        assert_eq!(t.pins.iter().map(|p| p.url.as_str()).collect::<Vec<_>>(), ["https://0.example/", "https://1.example/", "https://2.example/", "https://3.example/"]);
+        t.pins.clear();
+        t.touch_pins();
+        t.save();
+        // once they are gone they don't come back
+        assert!(Store::open(s.dir()).pins.is_empty());
+        let _ = fs::remove_dir_all(s.dir());
+    }
+    #[test]
+    fn the_foot_goes_on_from_the_old_switches() {
+        let p: Prefs = serde_json::from_str(r#"{"show_history":false,"show_private":false,"show_cards":true}"#).unwrap();
+        assert_eq!(p.foot(), [Tool::Settings, Tool::Downloads, Tool::Favorites, Tool::Phone]);
+        let mut p = p;
+        p.slim = true;
+        p.set_foot(vec![Tool::Phone]);
+        assert_eq!(p.foot(), [Tool::Phone]);
+        p.slim = false;
+        assert_eq!(p.foot().len(), 4);
     }
     #[test]
     fn finds_what_is_visited_often() {

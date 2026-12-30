@@ -117,7 +117,7 @@ fn page(id: u32, w: usize, h: usize, dark: bool) -> Vec<u8> {
     v
 }
 
-struct Stage { ctx: Context, frost: Frost, tex: HashMap<TextureId, Tex>, pages: HashMap<u32, Tex>, time: f64, events: Vec<egui::Event>, size: egui::Vec2, scale: f32, out: PathBuf, last: Option<(Frame, Vec<egui::ClippedPrimitive>)>, grounds: HashMap<u32, [u8; 3]>, log: Vec<Cmd>, pointer: Pos2 }
+struct Stage { ctx: Context, frost: Frost, tex: HashMap<TextureId, Tex>, pages: HashMap<u32, Tex>, time: f64, events: Vec<egui::Event>, size: egui::Vec2, scale: f32, out: PathBuf, last: Option<(Frame, Vec<egui::ClippedPrimitive>)>, grounds: HashMap<u32, [u8; 3]>, log: Vec<Cmd>, pointer: Pos2, slow: bool }
 
 impl Stage {
     fn new(name: &str, out: PathBuf, form: Form, dark: bool, fill: impl FnOnce(&mut frost::store::Store)) -> Self {
@@ -129,7 +129,7 @@ impl Stage {
         frost.system_dark = dark;
         if form == Form::Phone { frost.insets = (30.0, 16.0); }
         let size = if form == Form::Phone { vec2(400.0, 860.0) } else { vec2(1280.0, 800.0) };
-        Stage { ctx, frost, tex: HashMap::new(), pages: HashMap::new(), time: 0.0, events: vec![], size, scale: if form == Form::Phone { 1.5 } else { 1.0 }, out, last: None, grounds: HashMap::new(), log: vec![], pointer: pos2(0.0, 0.0) }
+        Stage { ctx, frost, tex: HashMap::new(), pages: HashMap::new(), time: 0.0, events: vec![], size, scale: if form == Form::Phone { 1.5 } else { 1.0 }, out, last: None, grounds: HashMap::new(), slow: false, log: vec![], pointer: pos2(0.0, 0.0) }
     }
     fn step(&mut self, n: usize) { for _ in 0..n { self.one(); } }
     fn one(&mut self) {
@@ -172,7 +172,7 @@ impl Stage {
                 self.frost.event(&ctx, Event::TopColor { id, rgb: [px[0], px[1], px[2]] });
                 self.frost.event(&ctx, Event::History { id, back: true, forward: false });
                 self.frost.event(&ctx, Event::Painted { id });
-                self.frost.event(&ctx, Event::Finished { id, error: None });
+                if !self.slow { self.frost.event(&ctx, Event::Finished { id, error: None }); }
             }
             Cmd::Snap { id } => if let Some(t) = self.pages.get(&id) { let rgba = t.px.iter().flat_map(|c| c.to_array()).collect(); let (w, h) = (t.w, t.h); self.frost.event(&ctx, Event::Snapshot { id, w, h, rgba }); },
             Cmd::Suggest { turn, .. } => self.frost.event(&ctx, Event::Suggestions { turn, words: vec!["kotlet schabowy".into(), "kot brytyjski".into(), "koty do adopcji".into()] }),
@@ -245,7 +245,7 @@ fn some(s: &mut frost::store::Store) {
 fn tabs(s: &mut frost::store::Store) {
     some(s);
     let l = |u: &str, t: &str| Link { url: u.into(), title: t.into() };
-    s.set_session(frost::store::Session { tabs: vec![l("https://onet.pl/", "Onet – Jesteś na bieżąco"), l("https://github.com/Veilxz211/FrostBrowser", "Veilxz211/FrostBrowser"), l("https://www.youtube.com/watch?v=1", "Lofi do nauki – YouTube"), l("https://pl.wikipedia.org/wiki/Szron", "Szron – Wikipedia"), l("https://allegro.pl/", "Allegro – atrakcyjne ceny")], selected: 0 });
+    s.set_session(frost::store::Session { tabs: vec![l("https://onet.pl/", "Onet – Jesteś na bieżąco"), l("https://github.com/Veilxz211/FrostBrowser", "Veilxz211/FrostBrowser"), l("https://www.youtube.com/watch?v=1", "Lofi do nauki – YouTube"), l("https://pl.wikipedia.org/wiki/Szron", "Szron – Wikipedia"), l("https://allegro.pl/", "Allegro – atrakcyjne ceny")], pin: None, selected: 0 });
 }
 
 fn main() {
@@ -253,7 +253,7 @@ fn main() {
     let out = PathBuf::from(args.next().unwrap_or("shots-out".into()));
     std::fs::create_dir_all(&out).unwrap();
     let only: Vec<String> = args.collect();
-    let scenes: [(&str, fn(PathBuf)); 15] = [("safe", s_safe), ("link", s_link), ("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
+    let scenes: [(&str, fn(PathBuf)); 18] = [("pins", s_pins), ("glow", s_glow), ("trays", s_trays), ("safe", s_safe), ("link", s_link), ("calm", s_calm), ("top", s_top), ("tabs", s_tabs), ("clear", s_clear), ("page", s_page), ("looks", s_looks), ("start", s_start), ("menu", s_menu), ("cards", s_cards), ("search", s_search), ("panels", s_panels), ("popups", s_popups), ("phone", s_phone)];
     std::thread::scope(|t| for (name, f) in scenes { if only.is_empty() || only.iter().any(|o| o == name) { let out = out.clone(); t.spawn(move || f(out)); } });
 }
 
@@ -296,7 +296,7 @@ fn s_safe(out: PathBuf) {
         s.frost.event(&c, Event::Brought(Brought { trouble: Some(frost::safe::Trouble::Word), ..Default::default() })); s.step(20); s.shot(&format!("{n}_word"));
         let item = |id, t: &str, sub: &str| Item { id, title: t.into(), sub: sub.into(), url: format!("https://{t}") };
         s.frost.event(&c, Event::Keys { logins: vec![item(1, "accounts.google.com", "ola@example.com"), item(2, "allegro.pl", "ola_k"), item(3, "github.com", "ola"), item(4, "router.lan", ""), item(5, "youtube.com", "ola@example.com")], mails: vec!["ola@example.com".into(), "druga@example.org".into()], people: vec![Item { id: 9, title: "Ola Kos".into(), sub: "Długa 1, m. 2, 90-001, Łódź".into(), url: String::new() }] });
-        s.frost.event(&c, Event::Brought(Brought { new: 184, same: 3, failed: 1, cards: 1, contacts: 4, favorites: vec![Link { url: "https://music.example/".into(), title: "Muzyka".into() }], ..Default::default() })); s.step(20); s.shot(&format!("{n}_done"));
+        s.frost.event(&c, Event::Brought(Brought { new: 184, same: 3, failed: 1, cards: 1, contacts: 4, favorites: vec![Link { url: "https://music.example/".into(), title: "Muzyka".into() }], pins: vec![Link { url: "https://music.example/".into(), title: "Muzyka".into() }], ..Default::default() })); s.step(20); s.shot(&format!("{n}_done"));
         s.to(pos2(774.0, 500.0)); s.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -900.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }); s.step(60); s.shot(&format!("{n}_done2"));
         s.key(Key::Escape, Modifiers::NONE); s.step(40); s.key(Key::U, Modifiers::ALT); s.step(60);
         s.to(pos2(1050.0, 292.0)); s.step(20); s.shot(&format!("{n}_list"));
@@ -333,7 +333,7 @@ fn s_link(out: PathBuf) {
         s.key(Key::Escape, none); s.step(40); s.shot(&format!("{n}_bar"));
         for _ in 0..8 { s.key(Key::W, Modifiers::CTRL); s.step(30); }
         s.step(60); s.shot(&format!("{n}_start"));
-        s.key(Key::Comma, Modifiers::CTRL); s.step(60); s.click(frost::egui::pos2(436.0, 135.0 + 46.0 * 8.0)); s.step(30); s.shot(&format!("{n}_settings"));
+        s.key(Key::Comma, Modifiers::CTRL); s.step(60); s.click(frost::egui::pos2(436.0, 135.0 + 46.0 * 9.0)); s.step(30); s.shot(&format!("{n}_settings"));
     }
 }
 /// How things appear, picture after picture: they fade where they are.
@@ -341,7 +341,7 @@ fn s_calm(out: PathBuf) {
     let (ctrl, none) = (Modifiers::CTRL, Modifiers::NONE);
     let mut s = Stage::new("calm", out, Form::Desktop, true, tabs);
     s.step(90);
-    for (name, k, m) in [("search", Key::T, ctrl), ("settings", Key::Comma, ctrl), ("menu", Key::F, Modifiers::ALT), ("cards", Key::A, ctrl | Modifiers::SHIFT), ("find", Key::F, ctrl), ("turn", Key::Tab, ctrl)] {
+    for (name, k, m) in [("search", Key::T, ctrl), ("settings", Key::Comma, ctrl), ("menu", Key::F, Modifiers::ALT), ("find", Key::F, ctrl), ("turn", Key::Tab, ctrl)] {
         s.key(k, m);
         for i in 0..3 { s.step(if i == 0 { 2 } else { 3 }); s.shot(&format!("calm_{name}{i}")); }
         s.step(60); s.key(Key::Escape, none); s.step(4); s.shot(&format!("calm_{name}3")); s.step(60);
@@ -431,7 +431,6 @@ fn s_clear(out: PathBuf) {
         s.frost.can_clear = true;
         s.step(90); s.shot(&n("page"));
         s.key(Key::Tab, Modifiers::CTRL); s.step(6); s.shot(&n("turn")); s.step(80);
-        s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(12); s.shot(&n("mid")); s.step(100); s.shot(&n("cards"));
         let mut s = Stage::new(if dark { "ed" } else { "el" }, out.clone(), Form::Desktop, dark, |_| {});
         s.frost.can_clear = true;
         s.step(120); s.shot(&n("start"));
@@ -442,9 +441,6 @@ fn s_start(out: PathBuf) {
         let mut s = Stage::new(if dark { "sd" } else { "sl" }, out.clone(), Form::Desktop, dark, some);
         s.step(120);
         s.shot(if dark { "start_dark" } else { "start_light" });
-        // with no tabs there is nothing to look over
-        s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(30);
-        assert!(!s.frost.overview_open());
         // the field opens the search
         s.click(pos2(s.frost.area.center().x, s.frost.area.center().y - 60.0)); s.step(8); s.shot(if dark { "start_field_dark" } else { "start_field" }); s.step(60);
     }
@@ -456,23 +452,119 @@ fn s_menu(out: PathBuf) {
         s.click(s.frost.menu_place().center()); s.step(5); s.shot(&format!("menu_{i}_mid")); s.step(60); s.shot(&format!("menu_{i}"));
     }
 }
+/// The last page goes away and the start screen comes.
 fn s_cards(out: PathBuf) {
     let mut s = Stage::new("cards", out, Form::Desktop, false, tabs);
     s.step(90);
-    for _ in 0..5 { s.key(Key::Tab, Modifiers::CTRL); s.step(100); }
-    s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(12); s.shot("cards_mid"); s.step(100); s.shot("cards");
-    let r = s.frost.card_place(1).unwrap();
-    s.to(r.center()); s.step(20);
-    s.click(pos2(r.right() - 20.0, r.top() + 20.0)); s.step(7); s.shot("cards_close"); s.step(60);
-    assert_eq!(s.frost.tab_count(), 4);
-    s.key(Key::Escape, Modifiers::NONE); s.step(10); s.shot("cards_back"); s.step(90);
+    s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(30);
+    assert!(!s.frost.overview_open(), "a computer has no such view");
     s.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT); s.step(60); s.type_in("szron.pl"); s.enter(); s.step(100); s.shot("cards_private");
-    s.key(Key::A, Modifiers::CTRL | Modifiers::SHIFT); s.step(100); s.shot("cards_private_all");
-    s.key(Key::Escape, Modifiers::NONE); s.step(90);
-    for _ in 0..5 { s.key(Key::W, Modifiers::CTRL); s.step(12); }
+    for _ in 0..6 { s.key(Key::W, Modifiers::CTRL); s.step(12); }
     s.shot("cards_last"); s.step(100);
     assert_eq!(s.frost.tab_count(), 0);
     s.shot("cards_none");
+}
+/// Pages with a place of their own at the top of the panel.
+fn s_pins(out: PathBuf) {
+    let ctrl = Modifiers::CTRL;
+    for (n, dark, slim, side) in [("slim", true, true, Side::Left), ("wide", false, false, Side::Left), ("top", true, false, Side::Top)] {
+        let n = |s: &str| format!("pins_{n}_{s}");
+        let up = side.upright();
+        let mut s = Stage::new(&n("x"), out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = slim; st.prefs.side = side; });
+        s.step(100); s.shot(&n("rest"));
+        let (row, all) = (s.frost.row_count(), s.frost.tab_count());
+        // pressed, it is the page itself, and the row stays as it was
+        s.click(s.frost.pin_place(0).unwrap().center()); s.step(60);
+        { let t = s.frost.current().unwrap(); assert!(t.pin.is_some() && t.host() == "youtube.com", "{:?} {} {:?}", t.pin, t.url, s.frost.store.pins); }
+        assert_eq!((s.frost.row_count(), s.frost.tab_count()), (row, all + 1));
+        s.to(pos2(700.0, 500.0)); s.step(30); s.shot(&n("open"));
+        // away and back again: still the same page
+        let id = s.frost.current().unwrap().id;
+        s.click(s.frost.tab_place(1).unwrap().center()); s.step(60);
+        assert!(s.frost.current().unwrap().pin.is_none());
+        s.click(s.frost.pin_place(0).unwrap().center()); s.step(60);
+        assert_eq!(s.frost.current().unwrap().id, id);
+        s.key(Key::Num2, Modifiers::ALT); s.step(60);
+        assert_eq!(s.frost.current().unwrap().host(), "github.com");
+        // the page is closed, its place stays
+        s.key(Key::W, ctrl); s.step(60);
+        assert_eq!((s.frost.current().unwrap().id, s.frost.row_count()), (id, row));
+        // a tab is added from its menu
+        let r = s.frost.tab_place(2).unwrap(); s.to(r.center()); s.step(30); s.shot(&n("cross"));
+        s.button(true, PointerButton::Secondary); s.one(); s.button(false, PointerButton::Secondary); s.step(50); s.shot(&n("tab_menu"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(30);
+        let kept = s.frost.store.pins.len();
+        // and by hand
+        let (a, b) = (s.frost.tab_place(0).unwrap().center(), s.frost.pin_place(1).unwrap().center());
+        s.drag(a, b, 20, None); s.step(3); s.shot(&n("carry_in")); s.drop(); s.step(60);
+        assert_eq!((s.frost.store.pins.len(), s.frost.row_count()), (kept + 1, row - 1)); assert_eq!(s.frost.store.pins[1].url, "https://onet.pl/");
+        // another order
+        let (a, b) = (s.frost.pin_place(1).unwrap().center(), s.frost.pin_place(0).unwrap().center());
+        s.drag(a, b, 14, None); s.step(3); s.shot(&n("order")); s.drop(); s.step(60);
+        assert_eq!(s.frost.store.pins[0].url, "https://onet.pl/");
+        // back into the row
+        let a = s.frost.pin_place(0).unwrap().center();
+        s.drag(a, s.frost.tab_place(2).unwrap().center(), 20, None); s.step(3); s.shot(&n("carry_out")); s.drop(); s.step(60);
+        assert_eq!((s.frost.store.pins.len(), s.frost.row_count()), (kept, row));
+        // its menu
+        let r = s.frost.pin_place(1).unwrap(); s.to(r.center()); s.step(30); s.shot(&n("hover")); s.button(true, PointerButton::Secondary); s.one(); s.button(false, PointerButton::Secondary); s.step(50); s.shot(&n("menu"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(30);
+        // the cross takes it away, and it can come back
+        let r = s.frost.pin_place(1).unwrap(); s.to(r.center()); s.step(20); s.click(r.right_top() + vec2(-7.0, 7.0)); s.step(40); s.shot(&n("gone"));
+        assert_eq!(s.frost.store.pins.len(), kept - 1);
+        s.key(Key::T, ctrl | Modifiers::SHIFT); s.step(60);
+        assert_eq!((s.frost.store.pins.len(), s.frost.store.pins[1].url.as_str()), (kept, "https://github.com/"));
+        // the cross of a tab
+        let r = s.frost.tab_place(1).unwrap(); s.to(r.center()); s.step(20);
+        s.click(if slim { r.right_top() + vec2(-7.0, 7.0) } else { pos2(r.right() - 18.0, r.center().y) }); s.step(60);
+        assert_eq!(s.frost.row_count(), row - 1);
+        // no tab left in the row: the start screen, unless one of these is in sight
+        while s.frost.row_count() > 0 { s.click(s.frost.tab_place(0).unwrap().center()); s.step(20); s.key(Key::W, ctrl); s.step(40); }
+        s.step(60); s.shot(&n("only"));
+        s.click(s.frost.pin_place(0).unwrap().center()); s.step(60); s.shot(&n("alone"));
+        assert!(s.frost.current().is_some_and(|t| t.pin.is_some()));
+        for i in 0..14 { s.frost.store.keep(&format!("https://strona{i}.example/"), "Strona", usize::MAX); }
+        s.to(pos2(700.0, 500.0)); s.step(60); s.shot(&n("many"));
+        if up { s.size = vec2(700.0, 480.0); s.step(60); s.shot(&n("small")); }
+    }
+    // everything is there after a restart
+}
+/// The light while a page loads, round the address and round the page.
+fn s_glow(out: PathBuf) {
+    use frost::store::Glow;
+    for (n, dark, g) in [("address", true, Glow::Address), ("address_light", false, Glow::Address), ("page", true, Glow::Page), ("page_light", false, Glow::Page), ("line", false, Glow::Line), ("off", true, Glow::Off)] {
+        let mut s = Stage::new(&format!("glow{n}"), out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = true; st.prefs.glow = g; });
+        s.step(90);
+        s.slow = true;
+        s.key(Key::L, Modifiers::CTRL); s.step(40); s.type_in("szron.pl"); s.enter(); s.step(4); s.shot(&format!("glow_{n}_from")); s.step(36);
+        for i in 0..3 { s.step(18); s.shot(&format!("glow_{n}{i}")); }
+        let id = s.frost.current().unwrap().id; let c = s.ctx.clone();
+        s.frost.event(&c, Event::Finished { id, error: None }); s.step(60); s.shot(&format!("glow_{n}_done"));
+    }
+}
+/// The buttons of the bar are dragged about in the settings.
+fn s_trays(out: PathBuf) {
+    use frost::store::Tool;
+    for (n, dark, slim) in [("slim", true, true), ("wide", false, false)] {
+        let mut s = Stage::new(&format!("trays{n}"), out.clone(), Form::Desktop, dark, |st| { tabs(st); st.prefs.slim = slim; });
+        s.step(60); s.frost.show_trays(); s.step(80); s.shot(&format!("trays_{n}"));
+        let place = |s: &Stage, t: Tool| s.frost.tool_place(t).unwrap_or_else(|| panic!("{t:?} isn't in sight")).center();
+        let was = s.frost.store.prefs.foot();
+        // from the bar to the top
+        let (a, b) = (place(&s, Tool::Phone), place(&s, Tool::Downloads));
+        s.drag(a, b, 16, None); s.step(8); s.shot(&format!("trays_{n}_drag")); s.drop(); s.step(40);
+        let now = s.frost.store.prefs.foot();
+        assert!(now.len() == was.len() && now.iter().position(|t| *t == Tool::Phone) == was.iter().position(|t| *t == Tool::Downloads), "{was:?} {now:?}");
+        let a = place(&s, Tool::Phone); s.drag(a, a + vec2(0.0, 112.0), 16, None); s.step(8); s.shot(&format!("trays_{n}_top")); s.drop(); s.step(40);
+        assert_eq!(s.frost.store.prefs.top_tools, [Tool::Phone]);
+        // a click puts away and brings back
+        let a = place(&s, Tool::Downloads); s.click(a); s.step(40);
+        assert!(!s.frost.store.prefs.foot().contains(&Tool::Downloads));
+        let a = place(&s, Tool::Dark); s.click(a); s.step(40);
+        assert!(s.frost.store.prefs.foot().contains(&Tool::Dark));
+        s.shot(&format!("trays_{n}_after"));
+        s.key(Key::Escape, Modifiers::NONE); s.step(60); s.shot(&format!("trays_{n}_bar"));
+    }
 }
 fn s_search(out: PathBuf) {
     let mut s = Stage::new("search", out, Form::Desktop, false, tabs);
@@ -480,11 +572,22 @@ fn s_search(out: PathBuf) {
     s.key(Key::L, Modifiers::CTRL); s.step(6); s.shot("search_edit_mid"); s.step(80); s.shot("search_edit"); s.key(Key::Escape, Modifiers::NONE); s.step(60);
     s.key(Key::T, Modifiers::CTRL); s.step(9); s.shot("search_mid"); s.step(80); s.shot("search_empty");
     s.type_in("kot"); s.step(60); s.shot("search_typed");
+    // the end of a well-known address is there at once, and goes away with the next letter that doesn't fit
+    s.key(Key::Escape, Modifiers::NONE); s.step(40); s.key(Key::T, Modifiers::CTRL); s.step(30); s.type_in("yo"); s.step(20); s.shot("search_rest");
+    s.type_in("ga"); s.step(20); s.shot("search_rest_not"); s.key(Key::Escape, Modifiers::NONE); s.step(40);
+    s.key(Key::T, Modifiers::CTRL); s.step(30); s.type_in("yo"); s.step(4); s.enter(); s.step(60);
+    assert_eq!(s.frost.current().unwrap().host(), "youtube.com");
+    s.key(Key::W, Modifiers::CTRL); s.step(60);
+    s.key(Key::T, Modifiers::CTRL); s.step(30); s.type_in("kot"); s.step(40);
     s.enter();
     s.step(8); s.shot("search_rise"); s.step(90);
     assert_eq!(s.frost.current().unwrap().url, "https://www.google.com/search?q=kot");
     s.shot("search_done");
     s.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT); s.step(60); s.type_in("12*(3+4)"); s.step(40); s.shot("search_private");
+    for (i, side) in [Side::Left, Side::Bottom, Side::Top].into_iter().enumerate() {
+        let mut s = Stage::new(&format!("search{i}"), s.out.clone(), Form::Desktop, true, |st| { tabs(st); st.prefs.side = side; st.prefs.top_bar = false; });
+        s.step(90); s.key(Key::T, Modifiers::CTRL); s.step(5); s.shot(&format!("search_side{i}_mid")); s.step(60); s.type_in("kot"); s.step(30); s.shot(&format!("search_side{i}"));
+    }
 }
 fn s_panels(out: PathBuf) {
     for (i, k) in [Key::H, Key::Comma].into_iter().enumerate() {
@@ -494,7 +597,7 @@ fn s_panels(out: PathBuf) {
         if i == 1 {
             let w = |s: &mut Stage, by: f32| { s.to(pos2(800.0, 450.0)); s.one(); s.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, by), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE }); s.step(60); };
             for k in 1..4 { w(&mut s, -9.0); s.shot(&format!("panel_10{k}")); }
-            for p in 1..9 { s.click(pos2(s.frost.area.center().x - 340.0, 40.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(14); s.shot(&format!("panel_1{p}")); if p == 2 { w(&mut s, -9.0); s.shot("panel_12b"); } }
+            for p in 1..10 { s.click(pos2(s.frost.area.center().x - 340.0, 40.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(14); s.shot(&format!("panel_1{p}")); if p == 2 { w(&mut s, -9.0); s.shot("panel_12b"); } }
         }
     }
 }
