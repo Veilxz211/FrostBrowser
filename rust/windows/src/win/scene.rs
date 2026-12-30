@@ -47,12 +47,26 @@ impl IGraphicsEffectD2D1Interop_Impl for Blur_Impl {
     fn GetSourceCount(&self) -> Result<u32> { Ok(1) }
 }
 
-/// Something with round corners.
-struct Round { geo: CompositionRoundedRectangleGeometry, clip: CompositionGeometricClip }
+/// Something with round corners. Windows smooths the corners of a rectangle; those of any other shape, which
+/// is all that older versions know, are made of steps.
+enum Round { Smooth(RectangleClip), Steps(CompositionRoundedRectangleGeometry, CompositionGeometricClip) }
 impl Round {
-    fn new(c: &Compositor) -> Result<Self> { let geo = c.CreateRoundedRectangleGeometry()?; let clip = c.CreateGeometricClipWithGeometry(&geo)?; Ok(Round { geo, clip }) }
-    fn set(&self, w: f32, h: f32, r: f32) -> Result<()> { self.geo.SetSize(Vector2::new(w, h))?; self.geo.SetCornerRadius(Vector2::new(r, r)) }
+    fn new(c: &Compositor) -> Result<Self> {
+        if way() != 4 && let Ok(r) = c.CreateRectangleClip() { return Ok(Round::Smooth(r)); }
+        let geo = c.CreateRoundedRectangleGeometry()?;
+        let clip = c.CreateGeometricClipWithGeometry(&geo)?;
+        Ok(Round::Steps(geo, clip))
+    }
+    fn clip(&self) -> Result<CompositionClip> { match self { Round::Smooth(r) => r.cast(), Round::Steps(_, c) => c.cast() } }
+    fn set(&self, w: f32, h: f32, r: f32) -> Result<()> {
+        let r = Vector2::new(r, r);
+        match self {
+            Round::Smooth(c) => { c.SetRight(w)?; c.SetBottom(h)?; c.SetTopLeftRadius(r)?; c.SetTopRightRadius(r)?; c.SetBottomLeftRadius(r)?; c.SetBottomRightRadius(r) }
+            Round::Steps(geo, _) => { geo.SetSize(Vector2::new(w, h))?; geo.SetCornerRadius(r) }
+        }
+    }
 }
+fn way() -> u32 { std::env::var("FROST_CLIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0) }
 
 /// A page and its own colour underneath, for when the page itself is see-through.
 pub struct PageVisual { visual: ContainerVisual, pub inner: ContainerVisual, ground: SpriteVisual, paint: CompositionColorBrush, round: Round, was: Option<(PageLayer, f32)> }
@@ -131,14 +145,14 @@ impl Scene {
     }
 
     pub fn page(&self) -> Result<PageVisual> {
-        let visual = self.c.CreateContainerVisual()?;
+        let visual: ContainerVisual = if matches!(way(), 3 | 4) { self.c.CreateLayerVisual()?.cast()? } else { self.c.CreateContainerVisual()? };
         let round = Round::new(&self.c)?;
-        visual.SetClip(&round.clip)?;
+        visual.SetClip(&round.clip()?)?;
         // otherwise the round corners are made of steps
-        visual.SetBorderMode(CompositionBorderMode::Soft)?;
+        if way() != 1 { visual.SetBorderMode(CompositionBorderMode::Soft)?; }
         let (inner, ground) = (self.c.CreateContainerVisual()?, self.c.CreateSpriteVisual()?);
         let paint = self.c.CreateColorBrushWithColor(color(Color32::BLACK))?;
-        inner.SetBorderMode(CompositionBorderMode::Hard)?;
+        if way() != 2 { inner.SetBorderMode(CompositionBorderMode::Hard)?; }
         ground.SetBrush(&paint)?;
         ground.SetIsVisible(false)?;
         fill(&ground.cast()?)?;
@@ -187,7 +201,7 @@ impl Scene {
             brush.SetSourceParameter(h!("backdrop"), &self.c.CreateBackdropBrush()?)?;
             v.SetBrush(&brush)?;
             let round = Round::new(&self.c)?;
-            v.SetClip(&round.clip)?;
+            v.SetClip(&round.clip()?)?;
             v.SetBorderMode(CompositionBorderMode::Soft)?;
             self.blurs.Children()?.InsertAtTop(&v)?;
             self.pool.push((v, round));

@@ -133,7 +133,7 @@ impl Frost {
             let mut w = self.safe.want;
             self.flip(l, tr("Hasła", "Passwords"), tr("Loginy i hasła do wszystkich stron", "Names and passwords for every site"), &mut w[0]);
             self.flip(l, tr("Maile i adresy", "E-mails and addresses"), tr("Frost podpowie je w formularzach", "Frost will offer them in forms"), &mut w[1]);
-            self.flip(l, tr("Zakładki i przypięte karty", "Bookmarks and pinned tabs"), tr("Trafią do ulubionych", "They go to the favourites"), &mut w[2]);
+            self.flip(l, tr("Zakładki i przypięte karty", "Bookmarks and pinned tabs"), tr("Trafią do ulubionych, a „essentials” z Zen na górę paska", "They go to the favourites, and the essentials of Zen to the top of the bar"), &mut w[2]);
             self.flip(l, tr("Historia", "History"), "", &mut w[3]);
             self.safe.want = w;
             let mut enter = false;

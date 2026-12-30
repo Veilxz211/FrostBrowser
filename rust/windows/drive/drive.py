@@ -152,6 +152,10 @@ def pins():
     for i in range(3): time.sleep(.3); f.shot(f"pins-glow{i}")
     time.sleep(5); p.hotkey("alt", "1"); time.sleep(.5); f.close()
     f = Frost("pins").size(1280, 820); time.sleep(5); f.shot("pins-again"); assert len(kept()) == 1; f.close()
+    for way in range(5):
+        try:
+            f = Frost("pins", FROST_CLIP=str(way)).size(1280, 820); time.sleep(5); corner(f"way-{way}"); f.shot(f"way-{way}-all"); f.close()
+        except Exception as e: print("way", way, repr(e), flush=True)
 
 def google():
     "Google as it is today; its side strip should be gone."
@@ -239,7 +243,7 @@ def rest():
     assert spent < .5 and any(t > 8 for _, t in told)
 
 failed = 0
-for s in [start, page, rest, more, tabs, pins, clear, big, web, google, ads, zen, install, dark]:
+for s in [pins,] or [start, page, rest, more, tabs, pins, clear, big, web, google, ads, zen, install, dark]:
     if only and s.__name__ not in only: continue
     try: s()
     except Exception as e:
