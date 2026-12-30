@@ -282,7 +282,6 @@ fn s_looks(out: PathBuf) {
         s.step(100); s.to(s.frost.tab_place(1).unwrap().center()); s.step(60); s.shot(if dark { "looks_slim_dark" } else { "looks_slim" });
     }
 }
-/// The phone: before it is met, while it is met, and after.
 /// Passwords and addresses: moving in from Zen, the list, what comes up under a field and the question afterwards.
 fn s_safe(out: PathBuf) {
     use frost::safe::{Brought, Item, Kind, Offer, Source};
@@ -334,7 +333,7 @@ fn s_link(out: PathBuf) {
         s.key(Key::Escape, none); s.step(40); s.shot(&format!("{n}_bar"));
         for _ in 0..8 { s.key(Key::W, Modifiers::CTRL); s.step(30); }
         s.step(60); s.shot(&format!("{n}_start"));
-        s.key(Key::Comma, Modifiers::CTRL); s.step(60); s.click(frost::egui::pos2(436.0, 135.0 + 46.0 * 9.0)); s.step(30); s.shot(&format!("{n}_settings"));
+        s.key(Key::Comma, Modifiers::CTRL); s.step(60); s.click(frost::egui::pos2(436.0, 171.0 + 36.0 * 9.0 + 27.0)); s.step(30); s.shot(&format!("{n}_settings"));
     }
 }
 /// How things appear, picture after picture: they fade where they are.
@@ -615,7 +614,10 @@ fn s_panels(out: PathBuf) {
         if i == 1 {
             let w = |s: &mut Stage, by: f32| { s.to(pos2(800.0, 450.0)); s.one(); s.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, by), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE }); s.step(60); };
             for k in 1..4 { w(&mut s, -9.0); s.shot(&format!("panel_10{k}")); }
-            for p in 1..10 { s.click(pos2(s.frost.area.center().x - 340.0, 40.0 + 101.0 + 46.0 * p as f32 + 10.0)); s.step(14); s.shot(&format!("panel_1{p}")); if p == 2 { w(&mut s, -9.0); s.shot("panel_12b"); } }
+            for p in 1..12 { s.click(pos2(s.frost.area.center().x - 340.0, 171.0 + 36.0 * p as f32 + 9.0 * [3, 5, 8, 11].iter().filter(|g| p >= **g).count() as f32)); s.step(14); s.shot(&format!("panel_1{p}")); if p == 2 { w(&mut s, -9.0); s.shot("panel_12b"); } }
+            for (n, t) in ["cie", "tel", "zzz"].into_iter().enumerate() {
+                s.click(pos2(s.frost.area.center().x - 340.0, 124.0)); s.step(4); s.key(Key::A, Modifiers::COMMAND); s.type_in(t); s.step(20); s.shot(&format!("panel_find{n}"));
+            }
         }
     }
 }

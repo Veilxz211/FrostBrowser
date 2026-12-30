@@ -133,7 +133,7 @@ impl Frost {
         if k > 1.0 && !desktop { r.min.y -= (k - 1.0) * 60.0; }
         let rad = if desktop { let r = self.store.prefs.tab_round.max(4.0).min(from.height() / 2.0); lerp(r, (r + 4.0).min(24.0), o) } else { lerp(from.height() / 2.0, 26.0, o) };
         let alpha = ramp(o, 0.0, if desktop { 0.35 } else { 0.20 });
-        draw::shadow(&painter, r, rad, 48.0, if p.dark { 0.5 } else { 0.20 } * alpha);
+        draw::lift(&painter, r, rad, p.dark, alpha);
         draw::panel(&painter, r, rad, a(p.pop, alpha), a(p.outline, alpha));
         if desktop {
             // a light that rests while somebody types; it starts to run once the page is on its way
@@ -231,7 +231,7 @@ impl Frost {
             if q.hovered() && ui.input(|i| i.pointer.is_moving()) { self.search.at = i; self.search.moved = true; }
             let on = i == self.search.at && (self.search.moved || !self.search.text.trim().is_empty() && self.search.text != self.search.asked);
             let lit = ui.ctx().animate_bool_with_time(q.id.with("on"), on, 0.08);
-            clip.rect_filled(row.shrink2(vec2(0.0, 1.5)), draw::radius(if desktop { 12.0 } else { 16.0 }), a(p.accent, 0.15 * lit * e));
+            clip.rect_filled(row.shrink2(vec2(0.0, 1.5)), draw::radius(if desktop { 10.0 } else { 16.0 }), a(p.content, 0.075 * lit * e));
             let c = pos2(row.left() + 23.0, row.center().y);
             let (g, title, sub): (&str, String, String) = match hit {
                 Hit::Go(u) => (icon::GLOBE, u.trim_start_matches("https://").trim_start_matches("http://").to_owned(), tr("Otwórz adres", "Open address").into()),
@@ -245,8 +245,8 @@ impl Frost {
             if g.is_empty() {
                 let host = match hit { Hit::Jump(id) => self.tab(*id).map(|t| t.host()).unwrap_or_default(), Hit::Page { url, .. } => urls::host(url), _ => String::new() };
                 let tex = self.icon(&ui.ctx().clone(), &host);
-                draw::favicon(&clip, Rect::from_center_size(c, Vec2::splat(22.0)), tex.as_ref(), &host, e);
-            } else { draw::glyph(&clip, c, g, 19.0, a(if on { p.ink } else { p.secondary }, e)); }
+                draw::favicon(&clip, Rect::from_center_size(c, Vec2::splat(if desktop { 19.0 } else { 22.0 })), tex.as_ref(), &host, e);
+            } else { draw::glyph(&clip, c, g, if desktop { 17.0 } else { 19.0 }, a(if on { p.content } else { p.secondary }, e)); }
             let end = draw::line(&clip, &sub, draw::text(12.5), a(if matches!(hit, Hit::Jump(_)) { p.ink } else { p.secondary }, e), row.width() * 0.36);
             let ew = end.size().x;
             draw::put(&clip, end, pos2(row.right() - 16.0, c.y), Align2::RIGHT_CENTER);

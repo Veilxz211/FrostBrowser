@@ -160,8 +160,11 @@ impl Frost {
         let (p, pr) = (self.p, &self.store.prefs);
         if pr.style == Style::Plain { return; }
         let k = pr.fill / 100.0;
-        if pr.shadow { draw::shadow(painter, r, rad, 30.0, if p.dark { 0.38 } else { 0.15 } * (0.35 + 0.65 * k)); }
-        let c = mix(p.pop, p.accent, pr.tint / 100.0 * 0.42);
+        if pr.shadow {
+            draw::shadow(painter, r, rad, 34.0, if p.dark { 0.34 } else { 0.13 } * (0.35 + 0.65 * k));
+            draw::shadow(painter, r, rad, 8.0, if p.dark { 0.20 } else { 0.05 } * (0.35 + 0.65 * k));
+        }
+        let c = mix(p.dock, p.accent, pr.tint / 100.0 * 0.42);
         draw::panel(painter, r, rad, a(c, k), a(p.outline, 0.5 + 0.5 * k));
     }
 
@@ -562,7 +565,7 @@ impl Frost {
         d.address_hover = ease(d.address_hover, if over { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
         let rad = self.store.prefs.tab_round.max(4.0).min(r.height() / 2.0);
         painter.rect_filled(r, draw::radius(rad), a(p.chip, 1.0 + 0.5 * d.address_hover));
-        painter.rect_stroke(r, draw::radius(rad), Stroke::new(1.0, mix(p.outline, a(p.accent, 0.7), 0.7 * d.address_hover)), StrokeKind::Inside);
+        painter.rect_stroke(r, draw::radius(rad), Stroke::new(1.0, a(p.outline, 0.8 + 0.8 * d.address_hover)), StrokeKind::Inside);
         let (g, ink, words, rest) = match urls::search_query(&url) {
             _ if !some => (icon::MAGNIFYING_GLASS, p.secondary, tr("Szukaj lub wpisz adres", "Search or type an address").to_owned(), String::new()),
             Some(q) => (icon::MAGNIFYING_GLASS, p.secondary, q, String::new()),
@@ -647,12 +650,15 @@ impl Frost {
 
     // ---------------------------------------------------------------- the tabs
 
-    fn lamp_color(&self) -> Color32 { mix(self.p.pop, self.p.accent, if self.p.dark { 0.34 } else { 0.13 }) }
+    fn lamp_color(&self) -> Color32 { if self.store.prefs.tab_look == TabLook::Soft { self.p.raised } else { mix(self.p.pop, self.p.accent, if self.p.dark { 0.34 } else { 0.13 }) } }
     /// What marks the chosen one.
     pub(crate) fn lamp(&self, c: &Painter, k: Rect, rad: f32, up: bool, o: f32) {
         let p = self.p;
         match self.store.prefs.tab_look {
-            TabLook::Soft => { c.rect_filled(k, draw::radius(rad), a(self.lamp_color(), o)); c.rect_stroke(k, draw::radius(rad), Stroke::new(1.0, a(p.accent, 0.32 * o)), StrokeKind::Inside); }
+            TabLook::Soft => {
+                draw::shadow(c, k, rad, 7.0, if p.dark { 0.24 } else { 0.10 } * o);
+                draw::panel(c, k, rad, a(p.raised, o), a(p.outline, if p.dark { 0.7 } else { 0.6 } * o));
+            }
             TabLook::Color => draw::gradient(c, k, rad, a(p.accent2, o), a(p.accent, o)),
             TabLook::Line => {
                 c.rect_filled(k, draw::radius(rad), a(p.hover, 1.3 * o));
@@ -824,7 +830,7 @@ impl Frost {
             if busy { draw::spinner(&inner, ic, 7.5, self.time, a(ink(p.ink), k)); self.moving = true; } else {
                 let host = v.host.clone();
                 let tex = self.icon(&ctx, &host);
-                draw::favicon(&inner, Rect::from_center_size(ic, Vec2::splat(if slim { 20.0 } else { 18.0 })), tex.as_ref(), &host, k * if awake || sel { 1.0 } else { 0.72 });
+                draw::favicon(&inner, Rect::from_center_size(ic, Vec2::splat(if slim { 20.0 } else { 18.0 })), tex.as_ref(), &host, k * if awake || sel { 1.0 } else { 0.86 });
             }
             if slim {
                 if !v.gone && d.held.is_none() && r.height() > 20.0 && (v.hover > 0.01 || over || pr.cross_always) {
@@ -1040,8 +1046,8 @@ impl Frost {
             let g = draw::line(&painter, name, draw::semi(12.5), a(p.content, o), 260.0);
             let kw = keys_width(&painter, key);
             let r = fit(g.size().x + kw + if kw > 0.0 { 34.0 } else { 26.0 }, 34.0);
-            draw::shadow(&painter, r, 14.0, 22.0, if p.dark { 0.45 } else { 0.16 } * o);
-            draw::panel(&painter, r, 14.0, a(p.pop, o), a(p.outline, o));
+            draw::shadow(&painter, r, 11.0, 18.0, if p.dark { 0.40 } else { 0.14 } * o);
+            draw::panel(&painter, r, 11.0, a(p.pop, o), a(p.outline, o));
             draw::put(&painter, g, pos2(r.left() + 13.0, r.center().y), Align2::LEFT_CENTER);
             keys(&painter, pos2(r.right() - 9.0, r.center().y), key, p, o);
         };
@@ -1058,13 +1064,13 @@ impl Frost {
                 let title = painter.layout_job(job);
                 let th = title.size().y;
                 let r = fit(w, if snap.is_some() { shot + 6.0 } else { 0.0 } + th + 40.0);
-                draw::shadow(&painter, r, 18.0, 34.0, if p.dark { 0.5 } else { 0.2 } * o);
-                draw::panel(&painter, r, 18.0, a(p.pop, o), a(p.outline, o));
+                draw::lift(&painter, r, 16.0, p.dark, o);
+                draw::panel(&painter, r, 16.0, a(p.pop, o), a(p.outline, o));
                 let mut y = r.top() + 11.0;
                 if let Some(tex) = snap {
                     let q = Rect::from_min_size(r.min + vec2(6.0, 6.0), vec2(w - 12.0, shot));
-                    painter.rect_filled(q, draw::radius(13.0), a(t.ground.unwrap_or(p.base), o));
-                    draw::picture(&painter, &tex, q, 13.0, o, true);
+                    painter.rect_filled(q, draw::radius(11.0), a(t.ground.unwrap_or(p.base), o));
+                    draw::picture(&painter, &tex, q, 11.0, o, true);
                     y += shot + 4.0;
                 }
                 painter.with_clip_rect(Rect::from_min_size(pos2(r.left(), y), vec2(w, th))).galley(pos2(r.left() + 14.0, y), title, p.content);

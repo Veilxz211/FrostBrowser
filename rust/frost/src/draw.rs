@@ -78,6 +78,12 @@ pub fn shadow(p: &Painter, r: Rect, rad: f32, size: f32, alpha: f32) {
     p.add(s.as_shape(r, radius(rad)));
 }
 
+/// What lies above everything: a wide soft shadow and a tight one close to the edge.
+pub fn lift(p: &Painter, r: Rect, rad: f32, dark: bool, alpha: f32) {
+    shadow(p, r, rad, 44.0, if dark { 0.44 } else { 0.17 } * alpha);
+    shadow(p, r, rad, 10.0, if dark { 0.22 } else { 0.05 } * alpha);
+}
+
 /// A soft-cornered surface with a thin even edge.
 pub fn panel(p: &Painter, r: Rect, rad: f32, fill: Color32, edge: Color32) {
     p.add(RectShape::new(r, radius(rad), fill, Stroke::new(1.0, edge), StrokeKind::Inside));
@@ -149,6 +155,14 @@ pub fn rim(p: &Painter, r: Rect, rad: f32, bands: &[(f32, f32)], color: impl Fn(
 /// A round-cornered shape with a gradient from `c1` (top left) to `c2` (bottom right).
 pub fn gradient(p: &Painter, r: Rect, rad: f32, c1: Color32, c2: Color32) {
     shaded(p, r, rad, |q| mix(c1, c2, ((q.x - r.left()) / r.width() + (q.y - r.top()) / r.height()) / 2.0));
+}
+
+/// The button that is meant to be pressed.
+pub fn main_button(p: &Painter, r: Rect, rad: f32, pal: crate::theme::Palette, hovered: bool, alpha: f32) {
+    let k = p.ctx().animate_bool_with_time(egui::Id::unique(("main button", r.left() as i32, r.top() as i32)), hovered, 0.10);
+    shadow(p, r, rad, 10.0, 0.14 * alpha);
+    let c = mix(pal.accent, Color32::WHITE, 0.10 * k);
+    shaded(p, r, rad, |q| a(mix(mix(c, Color32::WHITE, 0.10), c, (q.y - r.top()) / r.height()), alpha));
 }
 
 /// A round-cornered shape whose colour depends on the place, with a soft edge one pixel wide.
@@ -284,6 +298,21 @@ pub fn favicon(p: &Painter, r: Rect, tex: Option<&egui::TextureHandle>, host: &s
     gradient(p, r, rad, a(mix(base, Color32::WHITE, 0.18), alpha), a(mix(base, Color32::BLACK, 0.12), alpha));
     let l = host.chars().next().unwrap_or('•').to_uppercase().to_string();
     p.text(r.center(), Align2::CENTER_CENTER, l, bold(r.width() * 0.56), a(Color32::WHITE, alpha));
+}
+
+/// The same picture in white, if it is nothing but a dark mark on nothing.
+pub fn inverse(px: &[u8]) -> Option<Vec<u8>> {
+    let (mut seen, mut dark, mut gaps) = (0u32, 0u32, 0u32);
+    for c in px.chunks_exact(4) {
+        if c[3] < 40 { gaps += 1; continue; }
+        if c[3] < 160 { continue; }
+        seen += 1;
+        let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        dark += (hi < 80 && hi - lo < 28) as u32;
+    }
+    let all = px.len() as u32 / 4;
+    if seen * 50 < all || gaps * 10 < all || dark * 100 < seen * 97 { return None; }
+    Some(px.chunks_exact(4).flat_map(|c| { let v = 255 - c[0].max(c[1]).max(c[2]) / 3; [v, v, v, c[3]] }).collect())
 }
 
 /// A ring of light running outwards, with small beads that fly off and fade.

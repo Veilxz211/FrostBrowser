@@ -45,6 +45,14 @@ pub struct Palette {
     pub bar: Color32,
     /// Menus and questions: solid.
     pub pop: Color32,
+    /// The panels in the middle, a side of theirs, and the cards on them.
+    pub sheet: Color32,
+    pub side: Color32,
+    pub card: Color32,
+    /// The panel with the tabs.
+    pub dock: Color32,
+    /// What is chosen lies a little higher than the rest.
+    pub raised: Color32,
     /// Fill of buttons and fields on a surface.
     pub chip: Color32,
     pub hover: Color32,
@@ -66,16 +74,24 @@ impl Palette {
         let navy = Color32::from_rgb(0x10, 0x20, 0x4A);
         let w = Color32::WHITE;
         let c = Color32::from_rgb;
+        // greys with a breath of the chosen colour, so that everything belongs together
+        let grey = |r, g, b, k| mix(c(r, g, b), a1, k);
+        let pop = if dark { grey(0x20, 0x21, 0x25, 0.035) } else { w };
         Palette {
             dark,
-            content: if dark { c(0xF2, 0xF4, 0xF8) } else { c(0x12, 0x15, 0x1C) },
-            secondary: if dark { c(0xA3, 0xAB, 0xBA) } else { c(0x5D, 0x65, 0x75) },
-            base: if dark { c(0x0C, 0x0E, 0x13) } else { c(0xF1, 0xF3, 0xF8) },
-            bar: if dark { a(c(0x1B, 0x1E, 0x26), 0.74) } else { a(w, 0.76) },
-            pop: if dark { c(0x23, 0x27, 0x31) } else { w },
-            chip: if dark { a(w, 0.08) } else { a(navy, 0.055) },
-            hover: if dark { a(w, 0.07) } else { a(navy, 0.05) },
-            outline: if dark { a(w, 0.09) } else { a(navy, 0.08) },
+            content: if dark { grey(0xEE, 0xEF, 0xF2, 0.02) } else { grey(0x18, 0x19, 0x1D, 0.03) },
+            secondary: if dark { grey(0xA0, 0xA2, 0xAA, 0.05) } else { grey(0x65, 0x68, 0x71, 0.05) },
+            base: if dark { grey(0x0E, 0x0F, 0x12, 0.03) } else { grey(0xF4, 0xF4, 0xF6, 0.025) },
+            bar: if dark { a(grey(0x1B, 0x1C, 0x20, 0.035), 0.76) } else { a(w, 0.78) },
+            pop,
+            sheet: if dark { grey(0x1B, 0x1C, 0x20, 0.03) } else { grey(0xF6, 0xF6, 0xF8, 0.018) },
+            side: if dark { a(Color32::BLACK, 0.20) } else { a(navy, 0.028) },
+            card: if dark { a(w, 0.038) } else { w },
+            dock: if dark { pop } else { grey(0xF3, 0xF4, 0xF6, 0.02) },
+            raised: if dark { grey(0x3A, 0x3B, 0x41, 0.05) } else { w },
+            chip: if dark { a(w, 0.075) } else { a(navy, 0.055) },
+            hover: if dark { a(w, 0.055) } else { a(navy, 0.045) },
+            outline: if dark { a(w, 0.085) } else { a(navy, 0.085) },
             accent: a1,
             accent2: a2,
             ink: if dark { mix(a1, w, 0.42) } else { a1 },
@@ -90,6 +106,9 @@ impl Palette {
         p.accent2 = Color32::from_rgb(0xB3, 0x8B, 0xFF);
         p.base = Color32::from_rgb(0x12, 0x0D, 0x1F);
         p.pop = Color32::from_rgb(0x2A, 0x23, 0x3D);
+        p.dock = p.pop;
+        p.sheet = Color32::from_rgb(0x21, 0x1A, 0x32);
+        p.raised = Color32::from_rgb(0x45, 0x39, 0x63);
         p.bar = a(Color32::from_rgb(0x2A, 0x20, 0x45), 0.78);
         p.ink = Color32::from_rgb(0xC9, 0xB3, 0xFF);
         p

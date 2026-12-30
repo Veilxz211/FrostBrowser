@@ -225,6 +225,7 @@ pub struct Frost {
     next_id: TabId,
     pub(crate) closed: Vec<Gone>,
     pub(crate) icons: HashMap<String, Option<TextureHandle>>,
+    icons_light: HashMap<String, TextureHandle>,
     icons_asked: HashSet<String>,
     pub(crate) cmds: Vec<Cmd>,
     pub(crate) p: Palette,
@@ -276,7 +277,7 @@ impl Frost {
         let store = Store::open(&c.dir);
         let mut f = Frost {
             form: c.form, version: c.version, system_polish: c.system_polish, system_dark: false, tabs: vec![], selected: None, next_id: 1, closed: vec![],
-            icons: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent, store.prefs.hue),
+            icons: HashMap::new(), icons_light: HashMap::new(), icons_asked: HashSet::new(), cmds: vec![], p: Palette::new(false, store.prefs.accent, store.prefs.hue),
             screen: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), area: Rect::from_min_size(pos2(0.0, STRIP), vec2(1280.0, 800.0 - STRIP)),
             time: 0.0, dt: 0.0, moving: false, hits: vec![], holds: vec![], grips: vec![], veil: -1.0, frosts: vec![], keyboard: false, slide: None, rise: None, leaving: vec![],
             fullscreen: false, strip: [-1.0; 3], corner_max: Rect::NOTHING, insets: (0.0, 0.0), page_keys: false, can_clear: false, maximized: false, bar: Bar::new(), dock: Dock::new(), crank: Crank::new(), over: Overview::new(), search: Search::new(),
@@ -472,10 +473,19 @@ impl Frost {
     // ---------------------------------------------------------------- icons
 
     pub(crate) fn icon(&mut self, ctx: &Context, host: &str) -> Option<TextureHandle> {
+        if self.p.dark && let Some(i) = self.icons_light.get(host) { return Some(i.clone()); }
         if let Some(i) = self.icons.get(host) { return i.clone(); }
-        let t = self.store.load_icon(host).map(|(size, px)| ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied(size, &px), ICON));
+        let t = self.store.load_icon(host).map(|(size, px)| self.icon_ready(ctx, host, size, &px));
         self.icons.insert(host.into(), t.clone());
         t
+    }
+    fn icon_ready(&mut self, ctx: &Context, host: &str, size: [usize; 2], px: &[u8]) -> TextureHandle {
+        // a black mark would be lost on a dark Frost, so there it is white
+        match draw::inverse(px) {
+            Some(w) => { self.icons_light.insert(host.into(), ctx.load_texture(format!("light icon {host}"), egui::ColorImage::from_rgba_unmultiplied(size, &w), ICON)); }
+            None => { self.icons_light.remove(host); }
+        }
+        ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied(size, px), ICON)
     }
 
     // ---------------------------------------------------------------- the platform speaks
@@ -525,7 +535,7 @@ impl Frost {
                 // the small one from the engine doesn't push out a sharper one
                 let t = self.icon(ctx, &host).filter(|t| t.resolution()[0] > w).unwrap_or_else(|| {
                     if !private && (w > 32 || self.icons_asked.insert(host.clone())) { self.store.save_icon(&host, w, &rgba); }
-                    ctx.load_texture(format!("icon {host}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), ICON)
+                    self.icon_ready(ctx, &host, [w, h], &rgba)
                 });
                 // a page with a place at the top may lead somewhere else at once, and would stay without a picture
                 if let Some(own) = self.tab(id).and_then(|t| t.pin).and_then(|p| self.store.pin(p)).map(|p| urls::host(&p.url)).filter(|h| *h != host) && self.icon(ctx, &own).is_none() { self.store.save_icon(&own, w, &rgba); self.icons.insert(own, Some(t.clone())); }

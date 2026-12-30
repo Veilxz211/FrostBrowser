@@ -23,7 +23,6 @@ impl Frost {
         // on a phone the whole window, also while the last page is still on its way out
         let area = if desktop { self.area } else { Rect::from_min_max(self.area.min, self.screen.max) };
         let mut tiles: Vec<Link> = self.store.favorites.iter().take(16).cloned().collect();
-        let mine = tiles.len();
         for l in self.store.frequent(8) { if tiles.len() < 16 { tiles.push(l); } }
         let c = area.center().x;
         let cols = ((area.width() - 48.0) / 104.0).floor().clamp(4.0, 8.0) as usize;
@@ -36,17 +35,18 @@ impl Frost {
         let top = (area.center().y - (grid_h + 90.0) / 2.0 - 30.0).max(area.top() + 40.0);
         let far = if desktop { 0.0 } else { 1.0 };
         let rise = |i: usize| if desktop { k } else { ramp(k, 0.10 + 0.035 * i as f32, 0.52 + 0.035 * i as f32) };
-        if self.store.prefs.greeting { draw::label(&painter, pos2(c, top + 24.0 + 18.0 * far * (1.0 - rise(0))), Align2::CENTER_CENTER, greeting(), draw::bold(38.0), a(p.content, rise(0)), area.width() - 40.0); }
+        if self.store.prefs.greeting { draw::label(&painter, pos2(c, top + 24.0 + 18.0 * far * (1.0 - rise(0))), Align2::CENTER_CENTER, greeting(), draw::bold(if desktop { 34.0 } else { 38.0 }), a(p.content, rise(0)), area.width() - 40.0); }
         if field {
-            let b = Rect::from_center_size(pos2(c, top + 98.0), vec2((area.width() - 48.0).min(600.0), 56.0));
+            let b = Rect::from_center_size(pos2(c, top + 98.0), vec2((area.width() - 48.0).min(580.0), 52.0));
             let q = ui.interact(b, ui.scope_id().with("start search"), Sense::click());
             let v = ui.ctx().animate_bool_with_time(q.id, q.hovered(), 0.12);
             let e = rise(1);
             let rad = self.store.prefs.round.clamp(8.0, 28.0);
-            draw::shadow(&painter, b, rad, 26.0 + 8.0 * v, if p.dark { 0.34 } else { 0.12 } * e);
-            draw::panel(&painter, b, rad, a(p.pop, 0.92 * e), a(mix(p.outline, p.accent, 0.6 * v), e));
-            draw::glyph(&painter, pos2(b.left() + 28.0, b.center().y), icon::MAGNIFYING_GLASS, 20.0, a(p.ink, e));
-            draw::label(&painter, pos2(b.left() + 52.0, b.center().y), Align2::LEFT_CENTER, tr("Szukaj lub wpisz adres", "Search or type an address"), draw::text(16.0), a(p.secondary, e), b.width() - 150.0);
+            draw::shadow(&painter, b, rad, 34.0 + 6.0 * v, if p.dark { 0.32 } else { 0.11 } * e);
+            draw::shadow(&painter, b, rad, 7.0, if p.dark { 0.20 } else { 0.05 } * e);
+            draw::panel(&painter, b, rad, a(mix(p.pop, p.raised, 0.35 * v), 0.94 * e), a(p.outline, (1.0 + 0.5 * v) * e));
+            draw::glyph(&painter, pos2(b.left() + 27.0, b.center().y), icon::MAGNIFYING_GLASS, 18.0, a(p.secondary, e));
+            draw::label(&painter, pos2(b.left() + 48.0, b.center().y), Align2::LEFT_CENTER, tr("Szukaj lub wpisz adres", "Search or type an address"), draw::text(15.0), a(p.secondary, e), b.width() - 150.0);
             crate::dock::keys(&painter, pos2(b.right() - 18.0, b.center().y), "Ctrl L", p, e);
             if q.clicked() { self.search.open(true, false, ""); self.search.from = Some(b); }
         }
@@ -64,15 +64,15 @@ impl Frost {
             let cell = Rect::from_min_size(pos2(left + (i % cols) as f32 * 104.0, top + head + (i / cols) as f32 * 108.0 + 26.0 * far * (1.0 - e)), vec2(104.0, 104.0));
             let r = ui.interact(cell.shrink(4.0), ui.scope_id().with(("tile", i)), Sense::click());
             let hov = ui.ctx().animate_bool_with_time(r.id, r.hovered(), 0.12);
-            let size = 62.0 * if desktop { 1.0 } else { (0.7 + 0.3 * crate::math::pop_ease(e)) * (1.0 + 0.06 * hov) } * if r.is_pointer_button_down_on() { 0.94 } else { 1.0 };
+            let size = if desktop { 58.0 } else { 62.0 } * if desktop { 1.0 } else { (0.7 + 0.3 * crate::math::pop_ease(e)) * (1.0 + 0.06 * hov) } * if r.is_pointer_button_down_on() { 0.94 } else { 1.0 };
             let tile = Rect::from_center_size(cell.center_top() + vec2(0.0, 40.0), Vec2::splat(size));
             let host = crate::urls::host(&l.url);
-            draw::shadow(&painter, tile, 20.0, 20.0 + 10.0 * hov, if p.dark { 0.30 } else { 0.10 } * e);
-            draw::panel(&painter, tile, size * 0.32, a(if p.dark { p.pop } else { p.pop }, e), a(p.outline, e));
+            draw::shadow(&painter, tile, size * 0.30, 22.0 + 8.0 * hov, if p.dark { 0.26 } else { 0.09 } * e);
+            draw::shadow(&painter, tile, size * 0.30, 6.0, if p.dark { 0.16 } else { 0.04 } * e);
+            draw::panel(&painter, tile, size * 0.30, a(mix(p.pop, p.raised, 0.55 * hov), e), a(p.outline, (1.0 + 0.5 * hov) * e));
             let tex = self.icon(&ui.ctx().clone(), &host);
             draw::favicon(&painter, Rect::from_center_size(tile.center(), Vec2::splat(size * 0.52)), tex.as_ref(), &host, e);
-            if i < mine { draw::glyph_filled(&painter, tile.right_top() + vec2(-3.0, 4.0), draw::fill::HEART, 12.0, a(egui::Color32::from_rgb(0xFF, 0x4D, 0x6D), e)); }
-            draw::label(&painter, pos2(cell.center().x, tile.center().y + 46.0), Align2::CENTER_CENTER, &nice(&host), draw::text(12.5), a(p.content, 0.86 * e), 92.0);
+            draw::label(&painter, pos2(cell.center().x, tile.center().y + size / 2.0 + 16.0), Align2::CENTER_CENTER, &nice(&host), draw::text(12.5), a(mix(p.content, p.secondary, 0.35 * (1.0 - hov)), e), 92.0);
             if r.clicked() { go = Some(l.url.clone()); }
         }
         if let Some(u) = go { self.cmds.push(Cmd::Tick(0.5)); self.open(&u, false, false); }
@@ -89,8 +89,8 @@ impl Frost {
             let b = Rect::from_min_size(pos2(left + i as f32 * (w + 12.0), at.y + 28.0), vec2(w, 60.0));
             let q = ui.interact(b, ui.scope_id().with(("far", i)), Sense::click());
             let v = ui.ctx().animate_bool_with_time(q.id, q.hovered(), 0.12);
-            draw::shadow(&painter, b, 18.0, 18.0, if p.dark { 0.26 } else { 0.08 } * e);
-            draw::panel(&painter, b, 18.0, a(p.pop, 0.92 * e), a(mix(p.outline, p.accent, 0.6 * v), e));
+            draw::shadow(&painter, b, 16.0, 20.0, if p.dark { 0.26 } else { 0.08 } * e);
+            draw::panel(&painter, b, 16.0, a(mix(p.pop, p.raised, 0.4 * v), 0.94 * e), a(p.outline, (1.0 + 0.5 * v) * e));
             let host = crate::urls::host(&t.url);
             let tex = self.icon(&ui.ctx().clone(), &host);
             draw::favicon(&painter, Rect::from_center_size(pos2(b.left() + 28.0, b.center().y), Vec2::splat(24.0)), tex.as_ref(), &host, e);
@@ -129,16 +129,30 @@ impl Frost {
         painter.galley(at, g, p.secondary);
         let b = Rect::from_center_size(pos2(c.x, low + 40.0), vec2(168.0, 44.0));
         let r = ui.interact(b, ui.scope_id().with("retry"), Sense::click());
-        draw::gradient(&painter, if r.hovered() { b.expand(1.5) } else { b }, 22.0, p.accent2, p.accent);
+        draw::main_button(&painter, b, 14.0, p, r.hovered(), 1.0);
         draw::label(&painter, b.center(), Align2::CENTER_CENTER, tr("Spróbuj ponownie", "Try again"), draw::semi(15.0), egui::Color32::WHITE, 160.0);
         if r.clicked() { self.reload(false); }
     }
 }
 
-/// "docs.google.com" -> "Docs.google", "onet.pl" -> "Onet"
+/// What people call a site: "pl.wikipedia.org" -> "Wikipedia", "docs.google.com" -> "Docs", "onet.pl" -> "Onet"
 pub(crate) fn nice(host: &str) -> String {
-    let base = host.rsplit_once('.').map_or(host, |x| x.0);
-    let base = base.strip_suffix(".com").or(base.strip_suffix(".co")).unwrap_or(base);
-    let mut c = base.chars();
+    let mut parts: Vec<&str> = host.split('.').filter(|p| !p.is_empty()).collect();
+    if parts.last().is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit() || b == b':')) || parts.len() < 2 { return host.into(); }
+    parts.pop();
+    if parts.len() > 1 && matches!(parts[parts.len() - 1], "com" | "co" | "org" | "net" | "gov" | "edu" | "ac") { parts.pop(); }
+    // the language of a site and the like say nothing about it
+    while parts.len() > 1 && (parts[0].len() <= 2 || matches!(parts[0], "www" | "web" | "app" | "home")) { parts.remove(0); }
+    let name = parts[0];
+    for known in ["YouTube", "GitHub", "GitLab", "ChatGPT", "LinkedIn", "DeepL", "OpenAI", "PayPal", "TikTok", "WhatsApp", "SoundCloud", "HBO", "IMDb", "OLX", "TVN24", "BBC", "CNN", "IKEA", "StackOverflow"] { if known.eq_ignore_ascii_case(name) { return known.into(); } }
+    let mut c = name.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn names_of_sites() {
+        for (host, name) in [("youtube.com", "YouTube"), ("pl.wikipedia.org", "Wikipedia"), ("docs.google.com", "Docs"), ("onet.pl", "Onet"), ("bbc.co.uk", "BBC"), ("allegro.com.pl", "Allegro"), ("192.168.1.1", "192.168.1.1"), ("localhost:8080", "localhost:8080"), ("x.com", "X"), ("", "")] { assert_eq!(super::nice(host), name, "{host}"); }
+    }
 }

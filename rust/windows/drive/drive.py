@@ -112,8 +112,8 @@ def more():
     p.hotkey("ctrl", "tab"); time.sleep(1)
     f.click(682, 413, wait=1.2); f.shot("more-permit"); p.press("esc"); time.sleep(.8)
     f.click(-162, 25, wait=1); f.shot("more-menu")                    # the three dots
-    f.press(-240, 49 + 8 + 44 * 8 + 22); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
-    for i, n in enumerate(["bar", "icons", "tabs", "look", "start"]): f.click(436, 156 + 46 * i); f.shot("more-set-" + n)
+    f.press(-240, 49 + 7 + 36 * 10 + 11 * 3 + 18); f.shot("more-menu-picked")     # Settings, clicked no faster than a person does
+    for i, n in enumerate(["bar", "icons", "tabs", "look", "start"]): f.click(*entry(i)); f.shot("more-set-" + n)
     p.press("esc"); time.sleep(.6)
     # the window is taken by the panel's head, and the panel by its edge
     x, y = f.at(120, 77); p.moveTo(x, y); p.mouseDown(); p.moveTo(x + 40, y + 20, duration=.3); p.mouseUp(); was = f.x; time.sleep(.5); f.rect(); print("moved by", f.x - was, flush=True); assert abs(f.x - was - 40) < 4
@@ -152,7 +152,7 @@ def pins():
     p.hotkey("ctrl", "t"); time.sleep(.7); type_("127.0.0.1:8765/two.html"); p.press("enter"); time.sleep(2.5)
     tab = lambda i: (41, 122 + 44 * i)
     p.moveTo(*f.at(*tab(0)), duration=.2); time.sleep(.6); f.shot("pins-cross")
-    p.click(button="right"); time.sleep(.8); f.shot("pins-menu"); f.press(41 + 60, 122 + 6 + 36 * 4 + 18 + 18); f.shot("pins-one")
+    p.click(button="right"); time.sleep(.8); f.shot("pins-menu"); f.press(41 + 60, 122 + 6 + 34 * 4 + 18 + 17); f.shot("pins-one")
     time.sleep(1.5); assert [x["url"] for x in kept()] == [HOME], kept()
     f.click(41, 120); time.sleep(.6); f.shot("pins-open")
     p.hotkey("ctrl", "w"); time.sleep(1); f.shot("pins-asleep"); f.click(41, 120); time.sleep(3); f.shot("pins-awake")
@@ -205,6 +205,8 @@ def ads():
     print("ads:", [x.strip() for x in open(os.path.join(out, "ads.txt"), encoding="utf8") if "Title" in x][-1:], flush=True)
     assert "ukryta" in said()
 
+def entry(i): "Where the name of a page of the settings lies, in a window 820 high."; return 436, 175 + 36 * i + 9 * sum(i >= g for g in (3, 5, 8, 11))
+
 def zen():
     "Moves in from a made-up Zen, signs in with what came over, and keeps a new password."
     here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "appdata")
@@ -216,8 +218,8 @@ def zen():
             time.sleep(.2)
         f.shot("zen-stuck"); raise AssertionError("never saw " + what)
     p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-none"); p.press("esc"); time.sleep(.6)
-    p.hotkey("ctrl", ","); time.sleep(1); f.click(436, 156 + 46 * 10); until(r"Sources\("); time.sleep(.5); f.shot("zen-found")
-    f.press(637, 518); until(r"Brought None new 4 changed 0 same 0 failed 1 contacts 4 favourites 4 visits 2"); time.sleep(.8); f.shot("zen-moved")
+    p.hotkey("ctrl", ","); time.sleep(1); f.click(*entry(10)); until(r"Sources\("); time.sleep(.5); f.shot("zen-found")
+    f.press(637, 507); until(r"Brought None new 4 changed 0 same 0 failed 1 contacts 4 favourites 4 visits 2"); time.sleep(.8); f.shot("zen-moved")
     p.press("esc"); time.sleep(.6); p.hotkey("alt", "u"); time.sleep(1); f.shot("zen-list"); p.press("esc"); time.sleep(.8)
     kept = open(os.path.join(f.data, "Passwords"), "rb").read(); assert b"tajne-1" not in kept and b"github" not in kept, "not sealed"
     assert not [x for x in os.listdir(f.data) if x.startswith("moving")]

@@ -167,7 +167,7 @@ impl Frost {
             let hover = d.pin_views[k].hover;
             let host = urls::host(&l.url);
             let tex = self.icon(&ui.ctx().clone(), &host);
-            let quiet = if live { 1.0 } else { 0.78 };
+            let quiet = if live { 1.0 } else { 0.90 };
             let draw_one = |c: &Painter, r: Rect, alpha: f32| {
                 c.rect_filled(r, draw::radius(rad), a(p.chip, (1.0 + 0.9 * hover) * alpha));
                 if on { self.lamp(c, r, rad, up, alpha); }

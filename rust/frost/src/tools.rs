@@ -42,19 +42,19 @@ impl Frost {
 
         let (at, down) = l.ui.input(|i| (i.pointer.interact_pos(), i.pointer.primary_down()));
         let carry = self.panels.carry;
-        let cols = (((l.view.width() - 20.0) / W) as usize).max(1);
+        let cols = (((l.view.width() - 8.0) / W) as usize).max(1);
         self.panels.tools.clear();
         let mut target: Option<(Zone, usize)> = None;
         let mut click = None;
         for (z, name, all) in &zones {
-            if let Some(r) = l.row(34.0) { draw::label(&l.p, pos2(r.left() + 12.0, r.bottom() - 13.0), Align2::LEFT_CENTER, name, draw::semi(14.5), a(p.content, l.alpha), r.width() - 24.0); }
+            if let Some(r) = l.row(34.0) { draw::label(&l.p, pos2(r.left() + 16.0, r.bottom() - 13.0), Align2::LEFT_CENTER, name, draw::semi(12.5), a(p.secondary, l.alpha), r.width() - 24.0); }
             // without the one in the hand; what is under it makes room
             let mut shown: Vec<Option<Tool>> = all.iter().copied().filter(|t| carry.is_none_or(|c| c.0 != *t)).map(Some).collect();
-            let origin = pos2(l.view.left() + 10.0, l.y + 4.0);
+            let origin = pos2(l.view.left(), l.y + 2.0);
             let rows = |n: usize| n.max(1).div_ceil(cols) as f32;
             // the tray doesn't change its height while something is carried over it
             let n = if carry.is_some() { all.len().max(shown.len() + 1) } else { all.len() };
-            let tray = Rect::from_min_size(origin, vec2(l.view.width() - 20.0, rows(n) * H + 8.0));
+            let tray = Rect::from_min_size(origin, vec2(l.view.width(), rows(n) * H + 8.0));
             let mut hot = false;
             if carry.is_some() && let Some(q) = at && tray.expand2(vec2(10.0, 16.0)).contains(q) && target.is_none() {
                 let v = q - tray.min - vec2(4.0, 4.0);
@@ -65,8 +65,8 @@ impl Frost {
                 hot = true;
             }
             l.row(tray.height() + 8.0);
-            l.p.rect_filled(tray, draw::radius(18.0), a(p.chip, if *z == Zone::Off { 0.6 } else { 1.0 } * l.alpha));
-            l.p.rect_stroke(tray, draw::radius(18.0), Stroke::new(if hot { 1.8 } else { 1.0 }, a(if hot { p.accent } else { p.outline }, l.alpha)), StrokeKind::Inside);
+            l.p.rect_filled(tray, draw::radius(16.0), a(p.card, l.alpha));
+            l.p.rect_stroke(tray, draw::radius(16.0), Stroke::new(if hot { 1.8 } else { 1.0 }, a(if hot { p.accent } else { p.outline }, l.alpha)), StrokeKind::Inside);
             if shown.is_empty() { draw::label(&l.p, tray.center(), Align2::CENTER_CENTER, tr("Upuść tu ikonkę", "Drop an icon here"), draw::text(13.0), a(p.secondary, l.alpha), tray.width()); }
             for (i, t) in shown.iter().enumerate() {
                 let place = Rect::from_min_size(tray.min + vec2(4.0 + (i % cols) as f32 * W, 4.0 + (i / cols) as f32 * H), vec2(W, H)).shrink(2.0);

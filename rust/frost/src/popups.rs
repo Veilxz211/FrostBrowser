@@ -86,7 +86,7 @@ impl Frost {
         let ready = m.s.x > 0.3;
         let p = self.p;
         let painter = ui.painter().clone();
-        const ROW: f32 = 36.0;
+        const ROW: f32 = 34.0;
         let mut picked = None;
         let mut out = false;
         if !m.done {
@@ -104,8 +104,8 @@ impl Frost {
             let from = near.clamp(full.min, full.max);
             let r = Rect::from_min_max(from + (full.min - from) * lerp(0.55, 1.0, o), from + (full.max - from) * lerp(0.55, 1.0, o));
             let al = ramp(o, 0.0, 0.6);
-            draw::shadow(&painter, r, 18.0, 36.0, if p.dark { 0.5 } else { 0.2 } * al);
-            draw::panel(&painter, r, 18.0, a(p.pop, al), a(p.outline, al));
+            draw::lift(&painter, r, 14.0, p.dark, al);
+            draw::panel(&painter, r, 14.0, a(p.pop, al), a(p.outline, al));
             // presses on the menu stay with it, and don't count as presses beside it
             ui.interact(full, ui.scope_id().with(("menu body", tag)), Sense::click_and_drag());
             let clip = painter.with_clip_rect(r);
@@ -117,9 +117,9 @@ impl Frost {
                 y += ROW;
                 let q = ui.interact(row, ui.scope_id().with(("menu item", tag, i)), Sense::click());
                 let on = (q.hovered() || sub == Some(i)) && it.enabled;
-                if on { clip.rect_filled(row, draw::radius(12.0), a(p.accent, 0.15 * al)); }
+                if on { clip.rect_filled(row, draw::radius(9.0), a(p.hover, 1.3 * al)); }
                 if q.hovered() { hot = Some((i, row)); }
-                draw::label(&clip, pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, &it.label, draw::text(14.0), a(if it.enabled { p.content } else { p.secondary }, al * if it.enabled { 1.0 } else { 0.55 }), wide - 60.0);
+                draw::label(&clip, pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, &it.label, draw::text(13.5), a(if it.enabled { p.content } else { p.secondary }, al * if it.enabled { 1.0 } else { 0.55 }), wide - 60.0);
                 if it.checked { draw::glyph(&clip, pos2(row.right() - 16.0, row.center().y), icon::CHECK, 15.0, a(p.ink, al)); }
                 if !it.items.is_empty() { draw::glyph(&clip, pos2(row.right() - 16.0, row.center().y), icon::CARET_RIGHT, 13.0, a(p.secondary, al)); }
                 if q.clicked() && it.enabled && it.items.is_empty() && ready { picked = Some(it.id); }
@@ -161,8 +161,8 @@ impl Frost {
         let al = ramp(o, 0.0, 0.5);
         self.hits.push(r);
         ui.interact(r, ui.scope_id().with("ask body"), Sense::click());
-        draw::shadow(&painter, r, 26.0, 50.0, if p.dark { 0.55 } else { 0.22 } * al);
-        draw::panel(&painter, r, 26.0, a(p.pop, al), a(p.outline, al));
+        draw::lift(&painter, r, 20.0, p.dark, al);
+        draw::panel(&painter, r, 20.0, a(p.pop, al), a(p.outline, al));
         let (g, title, yes, no) = match &q.what {
             What::Permit { origin, kind, .. } => {
                 let h = crate::urls::host(origin);
@@ -195,7 +195,7 @@ impl Frost {
                 self.keyboard = true;
                 for (i, (v, hint)) in [(name, tr("Nazwa użytkownika", "User name")), (password, tr("Hasło", "Password"))].into_iter().enumerate() {
                     let f = Rect::from_min_size(pos2(r.left() + 22.0, r.top() + 88.0 + i as f32 * 54.0), vec2(w - 44.0, 44.0));
-                    painter.rect_filled(f, draw::radius(16.0), a(p.chip, al));
+                    painter.rect_filled(f, draw::radius(12.0), a(p.chip, al));
                     let e = ui.put(f.shrink2(vec2(16.0, 0.0)), egui::TextEdit::singleline(v).id(Id::unique(("login", i))).password(i == 1).frame(egui::Frame::NONE).font(draw::text(15.0)).hint_text(hint).desired_width(f32::INFINITY).align(Align2::LEFT_CENTER));
                     if q.fresh && i == 0 { e.request_focus(); }
                 }
@@ -215,7 +215,7 @@ impl Frost {
         for (i, name) in [no, yes].into_iter().enumerate() {
             let b = Rect::from_min_size(pos2(r.left() + 22.0 + i as f32 * (half + 10.0), foot - 62.0), vec2(half, 42.0));
             let resp = ui.interact(b, ui.scope_id().with(("answer", i)), Sense::click());
-            if i == 1 { draw::gradient(&painter, if resp.hovered() { b.expand(1.0) } else { b }, 21.0, a(p.accent2, al), a(p.accent, al)); } else { painter.rect_filled(b, draw::radius(21.0), a(p.chip, if resp.hovered() { al * 1.3 } else { al })); }
+            if i == 1 { draw::main_button(&painter, b, 13.0, p, resp.hovered(), al); } else { painter.rect_filled(b, draw::radius(13.0), a(p.chip, if resp.hovered() { al * 1.3 } else { al })); }
             draw::label(&painter, b.center(), Align2::CENTER_CENTER, name, draw::semi(14.5), a(if i == 1 { Color32::WHITE } else { p.content }, al), half - 16.0);
             // a question that has only just come up can't be answered by a click meant for the page
             if resp.clicked() && ready { answer = Some(i == 1); }
@@ -244,14 +244,14 @@ impl Frost {
         let painter = ui.painter().clone();
         let low = self.foot();
         let w = 420.0f32.min(self.screen.width() - 24.0);
-        let r = Rect::from_center_size(pos2(self.middle(), low - 36.0 + 40.0 * (1.0 - o)), vec2(w * lerp(0.8, 1.0, o), 50.0));
+        let r = Rect::from_center_size(pos2(self.middle(), low - 36.0 + 40.0 * (1.0 - o)), vec2(w * lerp(0.8, 1.0, o), 48.0));
         let al = ramp(o.clamp(0.0, 1.0), 0.0, 0.7);
-        draw::shadow(&painter, r, 25.0, 36.0, if p.dark { 0.5 } else { 0.18 } * al);
-        draw::panel(&painter, r, 25.0, a(p.pop, al), a(p.outline, al));
+        draw::lift(&painter, r, 16.0, p.dark, al);
+        draw::panel(&painter, r, 16.0, a(p.pop, al), a(p.outline, al));
         if !self.popups.find_open { return; }
         self.hits.push(r);
         self.keyboard = true;
-        draw::glyph(&painter, pos2(r.left() + 25.0, r.center().y), icon::MAGNIFYING_GLASS, 18.0, a(p.ink, al));
+        draw::glyph(&painter, pos2(r.left() + 25.0, r.center().y), icon::MAGNIFYING_GLASS, 17.0, a(p.secondary, al));
         let before = self.popups.find_text.clone();
         let (enter, back) = ui.input(|i| (i.key_pressed(Key::Enter), i.modifiers.shift));
         let mut t = std::mem::take(&mut self.popups.find_text);
@@ -283,15 +283,15 @@ impl Frost {
         let painter = ui.painter().clone();
         let al = ramp(o, 0.0, 0.5);
         let phone = self.form == Form::Phone;
-        let g = draw::line(&painter, &t.text, draw::semi(14.0), a(p.content, al), (self.screen.width() - 180.0).min(420.0));
-        let b = draw::line(&painter, &t.button, draw::semi(13.5), a(p.ink, al), 100.0);
+        let g = draw::line(&painter, &t.text, draw::text(14.0), a(p.content, al), (self.screen.width() - 180.0).min(420.0));
+        let b = draw::line(&painter, &t.button, draw::semi(13.5), a(p.content, al), 100.0);
         let bw = if t.button.is_empty() { 18.0 } else { b.size().x + 42.0 };
         let w = 46.0 + g.size().x + bw;
         // on a phone it drops out of the strip at the top
         let c = pos2(self.middle(), self.area.top() + if phone { 38.0 } else { 34.0 } - 70.0 * (1.0 - o));
         let r = Rect::from_center_size(c, vec2(w * lerp(0.7, 1.0, o), 44.0));
-        draw::shadow(&painter, r, 22.0, 34.0, if p.dark { 0.5 } else { 0.18 } * al);
-        draw::panel(&painter, r, 22.0, a(p.pop, al), a(p.outline, al));
+        draw::lift(&painter, r, 15.0, p.dark, al);
+        draw::panel(&painter, r, 15.0, a(p.pop, al), a(p.outline, al));
         draw::glyph(&painter, pos2(r.left() + 25.0, c.y), t.icon, 19.0, a(p.ink, al));
         let clip = painter.with_clip_rect(r);
         draw::put(&clip, g, pos2(r.left() + 44.0, c.y), Align2::LEFT_CENTER);
@@ -301,7 +301,7 @@ impl Frost {
         if !t.button.is_empty() {
             let q = Rect::from_min_size(pos2(r.right() - bw + 10.0, c.y - 16.0), vec2(bw - 16.0, 32.0));
             let resp = ui.interact(q, ui.scope_id().with("toast button"), Sense::click());
-            clip.rect_filled(q, draw::radius(16.0), a(p.accent, if resp.hovered() { 0.26 } else { 0.15 } * al));
+            clip.rect_filled(q, draw::radius(10.0), a(p.chip, if resp.hovered() { 1.8 } else { 1.1 } * al));
             draw::put(&clip, b, q.center(), Align2::CENTER_CENTER);
             if resp.clicked() {
                 match std::mem::replace(&mut t.then, Then::Nothing) { Then::Popup(token) => self.cmds.push(Cmd::PopupAllow { token }), Then::Files => self.panels.open(crate::panels::Which::Downloads), Then::Undo => self.undo_close(), Then::Nothing => {} }

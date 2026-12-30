@@ -348,7 +348,7 @@ impl Frost {
             for (i, (name, x)) in [(tr("Nie", "No"), mid - 82.0), (tr("Tak, te same", "Yes, the same"), mid + 82.0)].into_iter().enumerate() {
                 let b = Rect::from_center_size(pos2(x, r.center().y), vec2(152.0, 42.0));
                 let q = l.click(b, ("same", i));
-                if i == 1 { draw::gradient(&l.p, if q.hovered() { b.expand(1.0) } else { b }, 21.0, a(p.accent2, al), a(p.accent, al)); } else { l.p.rect_filled(b, draw::radius(21.0), a(p.chip, if q.hovered() { 1.0 } else { 0.8 } * al)); }
+                if i == 1 { draw::main_button(&l.p, b, 13.0, p, q.hovered(), al); } else { l.p.rect_filled(b, draw::radius(13.0), a(p.chip, if q.hovered() { 1.0 } else { 0.8 } * al)); }
                 draw::label(&l.p, b.center(), Align2::CENTER_CENTER, name, draw::semi(15.0), a(if i == 1 { Color32::WHITE } else { p.content }, al), 140.0);
                 if q.clicked() {
                     self.link_order(Order::Answer(i == 1));

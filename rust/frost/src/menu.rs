@@ -5,13 +5,13 @@ use egui::{Align2, Color32, Rect, Sense, Ui, Vec2, pos2, vec2};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Act { New, Private, Tabs, Like, History, Downloads, Favorites, Find, Tools, Settings, Main, Pdf, Print, Pip, Dark, Mute, Copy, Dev, Zoom, Undo, Keys, Phone, Send, Safe }
 
-pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, like: Shot, hover: [f32; 12] }
+pub(crate) struct Crank { s: Spring, open: bool, held: bool, tools: bool, notch: i32, like: Shot, hover: [f32; 16] }
 
-const ROW: f32 = 44.0;
-const PAD: f32 = 8.0;
+const PAD: f32 = 7.0;
+const RULE: f32 = 11.0;
 
 impl Crank {
-    pub fn new() -> Self { Crank { s: Spring::new(0.0, 0.74, 330.0), open: false, held: false, tools: false, notch: 0, like: Shot::new(0.7), hover: [0.0; 12] } }
+    pub fn new() -> Self { Crank { s: Spring::new(0.0, 0.74, 330.0), open: false, held: false, tools: false, notch: 0, like: Shot::new(0.7), hover: [0.0; 16] } }
     pub fn is_open(&self) -> bool { self.open || self.held }
     pub fn amount(&self) -> f32 { self.s.x.clamp(0.0, 1.0) }
     pub fn open(&mut self) { self.tools = self.tools && self.s.x > 0.02; self.open = true; self.s.go(1.0); }
@@ -34,13 +34,14 @@ impl Crank {
     pub fn liked(&mut self, on: bool) { if on { self.like.fire(); } }
 }
 
-struct Row { act: Act, icon: &'static str, label: &'static str, key: &'static str, on: bool, enabled: bool, badge: Option<String> }
+struct Row { /// A line above sets it apart from the row before.
+    rule: bool, act: Act, icon: &'static str, label: &'static str, key: &'static str, on: bool, enabled: bool, badge: Option<String> }
 
 impl Frost {
     fn crank_rows(&self) -> Vec<Row> {
         let page = self.selected.is_some();
         let t = self.current();
-        let r = |act, icon, label, key| Row { act, icon, label, key, on: false, enabled: true, badge: None };
+        let r = |act, icon, label, key| Row { rule: false, act, icon, label, key, on: false, enabled: true, badge: None };
         if self.crank.tools {
             let mut v = vec![
                 r(Act::Main, icon::CARET_LEFT, tr("Narzędzia strony", "Page tools"), ""),
@@ -68,15 +69,24 @@ impl Frost {
         } else if !self.closed.is_empty() {
             v.push(r(Act::Undo, icon::ARROW_U_UP_LEFT, tr("Przywróć zamkniętą", "Reopen closed tab"), "Ctrl ⇧ T"));
         }
-        v.push(r(Act::History, icon::CLOCK_COUNTER_CLOCKWISE, tr("Historia", "History"), "Ctrl H"));
+        let desktop = self.form == Form::Desktop;
+        let first = Row { rule: desktop && !v.is_empty(), ..r(Act::History, icon::CLOCK_COUNTER_CLOCKWISE, tr("Historia", "History"), "Ctrl H") };
+        v.push(first);
         v.push(r(Act::Downloads, icon::DOWNLOAD_SIMPLE, tr("Pobrane", "Downloads"), "Ctrl J"));
-        if self.form == Form::Desktop { v.push(r(Act::Safe, icon::KEY, tr("Hasła", "Passwords"), "Alt U")); v.push(r(Act::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone"), "Alt T")); v.push(r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1")); }
+        if desktop { v.push(r(Act::Safe, icon::KEY, tr("Hasła", "Passwords"), "Alt U")); v.push(r(Act::Phone, icon::DEVICE_MOBILE, tr("Telefon", "Phone"), "Alt T")); }
+        let end = [r(Act::Private, icon::DETECTIVE, tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"), r(Act::New, icon::PLUS, tr("Nowa karta", "New tab"), "Ctrl T")];
+        if desktop {
+            // what is wanted most comes first
+            v.splice(0..0, end.into_iter().rev());
+            if let Some(r) = v.get_mut(2) { r.rule = true; }
+            v.push(Row { rule: true, ..r(Act::Keys, icon::KEYBOARD, tr("Skróty klawiszowe", "Shortcuts"), "F1") });
+        }
         v.push(r(Act::Settings, icon::GEAR_SIX, tr("Ustawienia", "Settings"), "Ctrl ,"));
-        v.push(r(Act::Private, icon::DETECTIVE, tr("Karta prywatna", "Private tab"), "Ctrl ⇧ N"));
-        v.push(r(Act::New, icon::PLUS, tr("Nowa karta", "New tab"), "Ctrl T"));
+        if !desktop { v.extend([r(Act::Private, icon::DETECTIVE, tr("Karta prywatna", "Private tab"), ""), r(Act::New, icon::PLUS, tr("Nowa karta", "New tab"), "")]); }
         v
     }
-    pub(crate) fn crank_height(&self) -> f32 { self.crank_rows().len() as f32 * ROW + 2.0 * PAD }
+    fn crank_row(&self) -> f32 { if self.form == Form::Desktop { 36.0 } else { 44.0 } }
+    pub(crate) fn crank_height(&self) -> f32 { let all = self.crank_rows(); all.len() as f32 * self.crank_row() + all.iter().filter(|r| r.rule).count() as f32 * RULE + 2.0 * PAD }
 
     /// Called with the popups, so it lies above everything of the page.
     pub(crate) fn crank_ui(&mut self, ui: &mut Ui) {
@@ -92,8 +102,9 @@ impl Frost {
         let up = from.center().y > self.screen.center().y;
         let to_left = from.center().x > self.screen.center().x;
         let rows = self.crank_rows();
-        let w = 272.0f32.min(self.screen.width() - 32.0);
-        let h = rows.len() as f32 * ROW + 2.0 * PAD;
+        let high = self.crank_row();
+        let w = if desktop { 264.0 } else { 272.0f32.min(self.screen.width() - 32.0) };
+        let h = self.crank_height();
         let foot = pos2(if to_left { from.right() } else { from.left() }, if up { from.top() - near } else { from.bottom() + near });
         if self.crank.open {
             self.hits.push(self.screen);
@@ -113,35 +124,40 @@ impl Frost {
         // presses on the menu stay with it: a row only listens to clicks, and the drag would go to what lies outside
         if self.crank.open { ui.interact(r, ui.scope_id().with("crank body"), Sense::click_and_drag()); }
         let painter = ui.painter().clone();
-        let rad = 24.0;
-        draw::shadow(&painter, r, rad, 40.0, if p.dark { 0.46 } else { 0.17 } * alpha);
+        let rad = if desktop { 16.0 } else { 24.0 };
+        draw::lift(&painter, r, rad, p.dark, alpha);
         draw::panel(&painter, r, rad, a(p.pop, alpha), a(p.outline, alpha));
         let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
         let n = rows.len();
         let mut chosen = None;
+        let mut below = 0.0;
         for (i, row) in rows.iter().enumerate() {
+            if row.rule { below += RULE; }
+            // from the top of the menu, however it hangs
+            let down = PAD + i as f32 * high + below;
             // the row next to the bubble jumps out first
             let from = if up { n - 1 - i } else { i } as f32 / n as f32;
             let e = ((o - from * 0.86) / (1.0 / n as f32 * 1.6)).clamp(0.0, 1.0);
             if e <= 0.0 { continue; }
             let pop = pop_ease(e);
-            let place = Rect::from_min_size(pos2(if to_left { foot.x - w } else { foot.x } + PAD, if up { foot.y - PAD - (n - i) as f32 * ROW + (1.0 - pop) * 16.0 } else { foot.y + PAD + i as f32 * ROW - (1.0 - pop) * 16.0 }), vec2(w - 2.0 * PAD, ROW));
+            let place = Rect::from_min_size(pos2(if to_left { foot.x - w } else { foot.x } + PAD, if up { foot.y - h + down + (1.0 - pop) * 16.0 } else { foot.y + down - (1.0 - pop) * 16.0 }), vec2(w - 2.0 * PAD, high));
+            if row.rule { clip.rect_filled(Rect::from_min_size(place.min + vec2(9.0, -RULE / 2.0), vec2(place.width() - 18.0, 1.0)), 0.0, a(p.outline, e)); }
             let resp = ui.interact(place.intersect(r), ui.scope_id().with(("crank", i, self.crank.tools)), Sense::click());
             let live = self.crank.open && s.x > 0.8;
-            let v = crate::bar::ease(self.crank.hover[i.min(11)], if resp.hovered() && live { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
-            self.crank.hover[i.min(11)] = v;
-            if v > 0.0 { clip.rect_filled(place.shrink2(vec2(0.0, 1.0)), draw::radius(16.0), a(p.hover, v)); }
+            let v = crate::bar::ease(self.crank.hover[i.min(15)], if resp.hovered() && live { 1.0 } else { 0.0 }, self.dt, &mut self.moving);
+            self.crank.hover[i.min(15)] = v;
+            if v > 0.0 { clip.rect_filled(place, draw::radius(if desktop { 10.0 } else { 16.0 }), a(p.hover, 1.3 * v)); }
             let c = if row.on { p.ink } else { p.content };
-            let dot = pos2(place.left() + 24.0, place.center().y);
+            let dot = pos2(place.left() + if desktop { 19.0 } else { 24.0 }, place.center().y);
             let like = self.crank.like.now();
             let beat = if row.act == Act::Like && self.crank.like.at < 1.0 && !desktop { 1.0 + 0.45 * (std::f32::consts::PI * like).sin() * (1.0 - like) } else { 1.0 };
-            let size = 20.0 * (0.5 + 0.5 * pop) * beat;
+            let size = if desktop { 17.5 } else { 20.0 } * (0.5 + 0.5 * pop) * beat;
             if row.act == Act::Like && row.on {
                 draw::glyph_filled(&clip, dot, fill::HEART, size, a(Color32::from_rgb(0xFF, 0x4D, 0x6D), e));
                 draw::splash(&painter, dot, 9.0, if self.crank.like.at < 1.0 && !desktop { like } else { 1.0 }, Color32::from_rgb(0xFF, 0x4D, 0x6D), Color32::from_rgb(0xFF, 0xA3, 0xB5), 7, 0.8);
-            } else { draw::glyph(&clip, dot, row.icon, size, a(mix(c, p.ink, v), e)); }
+            } else { draw::glyph(&clip, dot, row.icon, size, a(if desktop { mix(mix(p.secondary, p.content, 0.4), c, v) } else { mix(c, p.ink, v) }, e)); }
             let bold = row.act == Act::Main;
-            draw::label(&clip, pos2(place.left() + 48.0, place.center().y), Align2::LEFT_CENTER, row.label, if bold { draw::semi(14.5) } else { draw::text(14.5) }, a(c, e), place.width() - 110.0);
+            draw::label(&clip, pos2(place.left() + if desktop { 40.0 } else { 48.0 }, place.center().y), Align2::LEFT_CENTER, row.label, if bold { draw::semi(14.0) } else { draw::text(if desktop { 13.5 } else { 14.5 }) }, a(c, e), place.width() - 110.0);
             let end = pos2(place.right() - 14.0, place.center().y);
             if row.act == Act::Zoom {
                 let z = self.current().map_or(1.0, |t| t.zoom);
@@ -199,7 +215,9 @@ impl Frost {
 
 pub(crate) fn switch(p: &egui::Painter, c: egui::Pos2, on: bool, pal: crate::theme::Palette, alpha: f32) {
     let k = p.ctx().animate_bool_with_time(egui::Id::unique(("switch", c.x as i32, c.y as i32)), on, 0.16);
-    let r = Rect::from_center_size(c, vec2(40.0, 24.0));
-    p.rect_filled(r, draw::radius(12.0), a(mix(a(pal.content, 0.18), pal.accent, k), alpha));
-    p.circle_filled(pos2(r.left() + 12.0 + 16.0 * k, c.y), 9.0, a(Color32::WHITE, alpha));
+    let r = Rect::from_center_size(c, vec2(38.0, 22.0));
+    p.rect_filled(r, draw::radius(11.0), a(mix(a(pal.content, 0.17), pal.accent, k), alpha));
+    let knob = Rect::from_center_size(pos2(r.left() + 11.0 + 16.0 * k, c.y), Vec2::splat(17.0));
+    draw::shadow(p, knob, 8.5, 5.0, 0.30 * alpha);
+    p.circle_filled(knob.center(), 8.5, a(Color32::WHITE, alpha));
 }

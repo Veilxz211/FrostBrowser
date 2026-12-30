@@ -94,7 +94,8 @@ impl Frost {
         if b.cards > 0 { said.push((false, tr("Karty płatnicze zostały: tylko tamta przeglądarka może je otworzyć", "Payment cards stayed behind: only that browser can open them").into())); }
         if b.file { said.push((false, tr("W pliku CSV hasła są zapisane otwartym tekstem. Usuń go, gdy już wszystko działa", "The passwords in the CSV file can be read by anyone. Delete it once everything works").into())); }
         self.safe.done = Some(said);
-        self.popups.toast(icon::CHECK_CIRCLE, tr("Przeniesiono", "Moved in"));
+        // the list of what came says it already, where it can be seen
+        if !self.panels.is_open() { self.popups.toast(icon::CHECK_CIRCLE, tr("Przeniesiono", "Moved in")); }
     }
     pub(crate) fn found_sources(&mut self, all: Vec<Source>) { self.safe.from = self.safe.from.min(all.len().saturating_sub(1)); self.safe.sources = Some(all); }
 
@@ -109,11 +110,11 @@ impl Frost {
             None => self.note(l, tr("Szukam przeglądarek…", "Looking for browsers…")),
             Some(v) if v.is_empty() => self.note(l, tr("Nie widzę tu Zen ani Firefoksa. Hasła możesz wczytać z pliku CSV, niżej.", "There is no Zen or Firefox here. Passwords can be loaded from a CSV file, below.")),
             Some(v) => for (i, s) in v.iter().enumerate() {
-                let Some(r) = l.row(58.0) else { continue };
+                let Some(r) = l.item(58.0) else { continue };
                 let q = l.click(r, ("source", i));
                 let on = i == self.safe.from;
-                let b = r.shrink2(vec2(0.0, 2.0));
-                if on || q.hovered() { l.p.rect_filled(b, draw::radius(16.0), a(if on { a(p.accent, 0.13) } else { p.hover }, l.alpha)); }
+                let b = r.shrink(5.0);
+                if q.hovered() && !on { l.p.rect_filled(b, draw::radius(11.0), a(p.hover, l.alpha)); }
                 let c = pos2(r.left() + 30.0, r.center().y);
                 l.p.circle_filled(c, 17.0, a(p.accent, 0.16 * l.alpha));
                 draw::label(&l.p, c, Align2::CENTER_CENTER, &s.browser[..1], draw::bold(16.0), a(p.ink, l.alpha), 30.0);
@@ -137,7 +138,7 @@ impl Frost {
             self.flip(l, tr("Historia", "History"), "", &mut w[3]);
             self.safe.want = w;
             let mut enter = false;
-            if self.safe.needs_word && let Some(r) = l.row(58.0) {
+            if self.safe.needs_word && let Some(r) = l.item(60.0) {
                 let f = Rect::from_min_size(r.min + vec2(8.0, 7.0), vec2(r.width() - 16.0, 44.0));
                 l.p.rect_filled(f, draw::radius(16.0), a(p.chip, l.alpha));
                 draw::glyph(&l.p, pos2(f.left() + 22.0, f.center().y), icon::KEY, 17.0, a(p.secondary, l.alpha));
@@ -145,14 +146,15 @@ impl Frost {
                 let e = l.field(f.shrink2(vec2(42.0, 0.0)), egui::TextEdit::singleline(&mut self.safe.word).id(id).password(true).frame(egui::Frame::NONE).font(draw::text(15.0)).hint_text(tr("Hasło główne", "Primary password")).desired_width(f32::INFINITY).align(Align2::LEFT_CENTER));
                 enter = e.lost_focus() && l.ui.input(|i| i.key_pressed(Key::Enter));
             }
-            if let Some(r) = l.row(66.0) {
+            l.close();
+            if let Some(r) = l.row(56.0) {
                 let any = w.iter().any(|x| *x) && !self.safe.running;
                 let name = if self.safe.running { tr("Przenoszę…", "Moving…").to_owned() } else { format!("{} {}", tr("Przenieś z", "Move from"), s.browser) };
                 let g = draw::line(&l.p, &name, draw::semi(15.0), a(Color32::WHITE, l.alpha), 260.0);
-                let b = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 14.0), vec2(g.size().x + 52.0, 42.0));
+                let b = Rect::from_min_size(pos2(r.left(), r.top() + 4.0), vec2(g.size().x + 44.0, 40.0));
                 let q = l.click(b, "move in");
                 let k = l.alpha * if any { 1.0 } else { 0.55 };
-                draw::gradient(&l.p, if q.hovered() && any { b.expand(1.0) } else { b }, 21.0, a(p.accent2, k), a(p.accent, k));
+                draw::main_button(&l.p, b, 13.0, p, q.hovered() && any, k);
                 draw::put(&l.p, g, b.center(), Align2::CENTER_CENTER);
                 if self.safe.running { draw::spinner(&l.p, pos2(b.right() + 26.0, b.center().y), 9.0, self.time, a(p.ink, l.alpha)); self.moving = true; }
                 if (q.clicked() || enter) && any {
@@ -198,7 +200,7 @@ impl Frost {
             let g = draw::line(&l.p, tr("Przenieś z Zen", "Move from Zen"), draw::semi(14.5), a(Color32::WHITE, l.alpha), 260.0);
             let b = Rect::from_center_size(c + vec2(0.0, 120.0), vec2(g.size().x + 48.0, 42.0));
             let q = l.click(b, "to move");
-            draw::gradient(&l.p, if q.hovered() { b.expand(1.0) } else { b }, 21.0, a(p.accent2, l.alpha), a(p.accent, l.alpha));
+            draw::main_button(&l.p, b, 13.0, p, q.hovered(), l.alpha);
             draw::put(&l.p, g, b.center(), Align2::CENTER_CENTER);
             if q.clicked() { self.open_move(); }
             return None;
@@ -317,8 +319,8 @@ impl Frost {
         let y = if o.field.bottom() + 6.0 + h > self.area.bottom() - 8.0 && o.field.top() - 6.0 - h > self.area.top() { o.field.top() - 6.0 - h } else { o.field.bottom() + 6.0 };
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h));
         o.place = r;
-        draw::shadow(&painter, r, 18.0, 34.0, if p.dark { 0.5 } else { 0.2 });
-        draw::panel(&painter, r, 18.0, p.pop, p.outline);
+        draw::lift(&painter, r, 16.0, p.dark, 1.0);
+        draw::panel(&painter, r, 16.0, p.pop, p.outline);
         let mut chosen = None;
         if !o.gone {
             self.hits.push(r);
@@ -338,7 +340,7 @@ impl Frost {
         for (i, x) in o.list.iter().enumerate() {
             let row = Rect::from_min_size(r.min + vec2(6.0, 6.0 + ROW * i as f32), vec2(w - 12.0, ROW));
             let q = ui.interact(if o.gone { Rect::NOTHING } else { row }, ui.scope_id().with(("offer", i)), Sense::click());
-            if q.hovered() || o.pick == Some(i) { painter.rect_filled(row, draw::radius(13.0), a(p.accent, 0.15)); }
+            if q.hovered() || o.pick == Some(i) { painter.rect_filled(row, draw::radius(11.0), a(p.hover, 1.3)); }
             let c = pos2(row.left() + 23.0, row.center().y);
             painter.circle_filled(c, 15.0, a(p.accent, 0.14));
             draw::glyph(&painter, c, match x.kind { Kind::Login => icon::KEY, Kind::Mail => icon::ENVELOPE_SIMPLE, Kind::Person => icon::USER }, 16.0, p.ink);
