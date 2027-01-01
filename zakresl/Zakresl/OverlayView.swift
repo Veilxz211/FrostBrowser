@@ -27,6 +27,7 @@ struct OverlayView: View {
                 .presentationBackgroundInteraction(.enabled(upThrough: Self.half))
                 .presentationContentInteraction(.scrolls)
                 .presentationCornerRadius(34)
+                .presentationBackground(Color(.systemBackground))
         }
         .onChange(of: session.showsResults) { _, shown in if shown { detent = Self.half } }
     }
@@ -70,6 +71,18 @@ struct OverlayView: View {
             .accessibilityLabel("Zrzut ekranu")
             .accessibilityHint("Zakreśl lub stuknij to, co chcesz znaleźć")
             .accessibilityIdentifier("canvas")
+            .background {
+                // Its mirror image below, so sliding up leaves no black strip around the results.
+                Image(uiImage: session.image)
+                    .resizable()
+                    .frame(width: layout.rect.width, height: layout.rect.height)
+                    .overlay(.black.opacity(0.5))
+                    .scaleEffect(y: -1)
+                    .offset(y: geometry.size.height)
+                    .opacity(session.showsResults ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .offset(y: -lift(in: geometry.size))
             .animation(.spring(response: 0.45, dampingFraction: 0.9), value: lift(in: geometry.size))
             .overlay { EdgeGlow(active: !session.showsResults) }
