@@ -8,24 +8,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: zakresl-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: zakresl
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
 jobs:
-  ios:
+  ipa:
     runs-on: macos-26
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: zakresl
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Generate the Xcode project
         run: |
-          xcodebuild -version
           brew install xcodegen
           xcodegen
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build for iPhone (unsigned)
         run: |
-          set -o pipefail
           xcodebuild -project Zakresl.xcodeproj -scheme Zakresl -configuration Release -sdk iphoneos \
             -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
           mkdir Payload
@@ -35,6 +41,21 @@ jobs:
         with:
           name: Zakresl-ipa
           path: zakresl/Zakresl.ipa
+
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [UnitTests, UITests]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Test in the simulator
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c "
@@ -42,12 +63,12 @@ jobs:
           found = [d for k, v in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in k for d in v if d['name'].startswith('iPhone') and 'Pro' in d['name']]
           print(found[-1]['udid'])")
           xcodebuild -project Zakresl.xcodeproj -scheme Zakresl -destination "id=$id" -derivedDataPath build \
-            -resultBundlePath tests.xcresult test -quiet
+            -only-testing:${{ matrix.suite }} -resultBundlePath tests.xcresult test
       - name: Export screenshots
-        if: always()
+        if: always() && matrix.suite == 'UITests'
         run: xcrun xcresulttool export attachments --path tests.xcresult --output-path shots
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.suite == 'UITests'
         with:
           name: screenshots
           path: zakresl/shots

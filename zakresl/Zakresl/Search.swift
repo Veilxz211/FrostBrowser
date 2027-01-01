@@ -16,7 +16,8 @@ enum Search: Equatable {
         let query = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         parts?.queryItems = [URLQueryItem(name: "q", value: String(query.prefix(1500)))]
         // URLComponents leaves "+" alone, which Google would read as a space.
-        parts?.percentEncodedQuery = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let encoded = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        parts?.percentEncodedQuery = encoded
         return parts?.url.map { URLRequest(url: $0) }
     }
 
