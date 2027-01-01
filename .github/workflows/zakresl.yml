@@ -1,0 +1,53 @@
+name: Zakresl (iPhone)
+
+on:
+  push:
+    paths: ["zakresl/**", ".github/workflows/zakresl.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: zakresl
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Zakresl.xcodeproj -scheme Zakresl -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Zakresl.app Payload/
+          zip -qry Zakresl.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zakresl-ipa
+          path: zakresl/Zakresl.ipa
+      - name: Test in the simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = [d for k, v in sorted(json.load(sys.stdin)['devices'].items()) if 'iOS' in k for d in v if d['name'].startswith('iPhone') and 'Pro' in d['name']]
+          print(found[-1]['udid'])")
+          xcodebuild -project Zakresl.xcodeproj -scheme Zakresl -destination "id=$id" -derivedDataPath build \
+            -resultBundlePath tests.xcresult test -quiet
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path tests.xcresult --output-path shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: zakresl/shots

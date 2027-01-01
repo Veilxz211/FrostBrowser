@@ -18,3 +18,7 @@ keystore.properties
 
 # private working notes
 CLAUDE.md
+# Zakresl (iPhone); the Xcode project is generated from project.yml
+zakresl/*.xcodeproj/
+zakresl/Zakresl/Info.plist
+zakresl/build/
